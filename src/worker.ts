@@ -76,6 +76,7 @@ export interface RadarSettings {
 }
 
 export interface RadarSnapshot {
+  version: string;
   updatedAt: number;
   counts: {
     interrupted: number;
@@ -326,7 +327,9 @@ export default function activate(orca: OrcaWorkerApi) {
   const lastKnownBucket = new Map<string, BucketKind>();
   const lastNotifyAt = new Map<string, number>();
   let justCompletedMap: Record<string, number> = {};
+  const PLUGIN_VERSION = '2.0.4';
   let latestSnapshot: RadarSnapshot = {
+    version: PLUGIN_VERSION,
     updatedAt: Date.now(),
     counts: { interrupted: 0, needsYou: 0, working: 0, closable: 0, closableDirect: 0, justCompleted: 0, homeIdle: 0, totalBots: 0 },
     platform: process.platform,
@@ -1229,6 +1232,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const closableEntries = entries.filter((e) => e.bucket === 'closable');
 
     const snapshot: RadarSnapshot = {
+      version: PLUGIN_VERSION,
       updatedAt: Date.now(),
       counts: {
         interrupted: entries.filter((e) => e.bucket === 'interrupted').length,

@@ -556,7 +556,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">--:--:--</span>
+      <span id="footerTime">v2.0.4</span>
     </div>
   </div>
 
@@ -1396,7 +1396,7 @@
       if (state.view !== 'graph') $('inspector').classList.remove('open');
 
       $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条可安全关闭`;
-      $('footerTime').textContent = fmtClock(snap.updatedAt);
+      $('footerTime').textContent = snap.version ? `v${snap.version}` : '';
 
       if (state.view === 'list') renderTreeList(snap);
       else renderGraph(snap);
