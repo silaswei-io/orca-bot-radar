@@ -960,8 +960,9 @@ export default function activate(orca: OrcaWorkerApi) {
         });
       }
 
-      // Fallback only when psAgents was empty
-      if (seenKeys.size === 0) {
+      // Fallback ONLY when `orca agent list` CLI is unavailable AND psAgents yielded nothing
+      // (When openAgentsMap is available, seenKeys.size === 0 means the last open chat was genuinely closed — never resurrect it from hostAgents!)
+      if (seenKeys.size === 0 && !openAgentsMap) {
         for (const ag of hostAgents) {
           const sid = ag.sessionId ? ag.sessionId.toLowerCase() : null;
           if (sid && seenSessions.has(sid)) continue;
