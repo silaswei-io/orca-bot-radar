@@ -326,8 +326,11 @@ export default function activate(orca: OrcaWorkerApi) {
   const liveEvents = new Map<string, LiveEventRecord>();
   const lastKnownBucket = new Map<string, BucketKind>();
   const lastNotifyAt = new Map<string, number>();
+  const DISMISSED_STORAGE_KEY = 'botRadar.dismissed.v1';
+  const DISMISSED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   let justCompletedMap: Record<string, number> = {};
-  const PLUGIN_VERSION = '2.0.4';
+  let dismissedMap: Record<string, number> = {};
+  const PLUGIN_VERSION = '2.0.5';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -458,6 +461,31 @@ export default function activate(orca: OrcaWorkerApi) {
     justCompletedMap = pruned;
     try {
       await orca.storage.set(JUST_COMPLETED_STORAGE_KEY, pruned);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function loadDismissed(): Promise<void> {
+    try {
+      const saved = await orca.storage.get(DISMISSED_STORAGE_KEY);
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        dismissedMap = saved as Record<string, number>;
+      }
+    } catch {
+      dismissedMap = {};
+    }
+  }
+
+  async function saveDismissed(): Promise<void> {
+    const cutoff = Date.now() - DISMISSED_TTL_MS;
+    const pruned: Record<string, number> = {};
+    for (const [k, ts] of Object.entries(dismissedMap)) {
+      if (typeof ts === 'number' && ts >= cutoff) pruned[k] = ts;
+    }
+    dismissedMap = pruned;
+    try {
+      await orca.storage.set(DISMISSED_STORAGE_KEY, pruned);
     } catch {
       // ignore
     }
@@ -1181,6 +1209,65 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
+    // Filter out sessions already closed/dismissed by the user when Orca's `agent list` still retains them in memory;
+    // automatically un-dismiss if the session receives new activity or resumes working/needs_you.
+    let dismissedChanged = false;
+    const activeEntries: RadarEntry[] = [];
+    for (const e of entries) {
+      const dismissedAt = dismissedMap[e.key];
+      if (!e.isHome && typeof dismissedAt === 'number') {
+        const hasNewActivity = e.updatedAt > dismissedAt + 1000 || e.bucket === 'working' || e.bucket === 'needs_you';
+        if (hasNewActivity) {
+          delete dismissedMap[e.key];
+          dismissedChanged = true;
+          activeEntries.push(e);
+        }
+        continue;
+      }
+      activeEntries.push(e);
+    }
+    if (dismissedChanged) {
+      await saveDismissed();
+    }
+    entries.length = 0;
+    entries.push(...activeEntries);
+
+    // Ensure every permanent Bot still has a home_idle anchor if all its side chats were dismissed
+    for (const w of wsList) {
+      const ps = psByPath.get(w.path) || psById.get(w.id);
+      const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
+      if (isBot && !entries.some((e) => e.workspaceId === w.id)) {
+        const displayName = ps?.bot || ps?.displayName || w.name || 'Bot';
+        entries.push({
+          key: `${w.id}::home`,
+          workspaceId: w.id,
+          terminalId: null,
+          sessionId: null,
+          name: displayName,
+          botName: displayName,
+          project: w.project || ps?.repo || 'Bots',
+          isBot: true,
+          isHome: true,
+          canDirectClose: false,
+          agentType: null,
+          title: 'Home 主入口',
+          bucket: 'home_idle',
+          rawState: 'idle',
+          outcome: null,
+          interruptReason: null,
+          justCompletedAt: null,
+          waitingOnChildren: false,
+          toolName: null,
+          lastMessage: '',
+          delegatedFrom: null,
+          delegatedFromSessionId: null,
+          delegationLabel: '',
+          updatedAt: w.status?.lastActivityAt || 0,
+          stateStartedAt: 0,
+        });
+      }
+    }
+
     // Safety protection: only promote the exact parent session that spawned an active child (never unrelated old chats)
     const activeParentSessionIds = new Set<string>();
     for (const e of entries) {
@@ -1641,6 +1728,11 @@ export default function activate(orca: OrcaWorkerApi) {
         permissionError = Boolean(res.permissionError);
       }
     }
+    if (!permissionError && target && !target.isHome) {
+      dismissedMap[target.key] = Math.max(target.updatedAt || 0, Date.now());
+      await saveDismissed();
+      closed = true;
+    }
     await keepPanelOpen();
     const snap = await refreshNow();
     return { snapshot: snap, closed, permissionError };
@@ -1709,10 +1801,11 @@ export default function activate(orca: OrcaWorkerApi) {
             permissionError = true;
             break;
           }
-          if (res.ok) closedChats++;
-          else failedCount++;
+          dismissedMap[t.key] = Math.max(t.updatedAt || 0, Date.now());
+          closedChats++;
         }
       }
+      await saveDismissed();
     } finally {
       batchRunning = false;
       batchCancelRequested = false;
@@ -1792,6 +1885,7 @@ export default function activate(orca: OrcaWorkerApi) {
 
   void (async () => {
     await loadJustCompleted();
+    await loadDismissed();
     const s = await readSettings();
     await refreshNow();
     if (!disposed) resetPollTimer(s.pollIntervalSeconds);
