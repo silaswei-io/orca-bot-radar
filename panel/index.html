@@ -707,9 +707,8 @@
         ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} title="向该异常中断的会话发送续跑指令" data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
         ops.push(`<button class="mini-btn" title="忽略本次异常提示（不发消息、不关会话）" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
         if (!e.isHome) {
-          const closeLabel = e.canDirectClose ? '关闭' : '移出';
-          const closeTip = e.canDirectClose ? '精确关闭该终端标签' : '从工作台移出（不发送快捷键，绝不误关其他对话）';
-          ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} title="${closeTip}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '处理中...' : closeLabel}</button>`);
+          const closeTip = e.canDirectClose ? '精确关闭该终端标签' : `精确聚焦并关闭该左侧支线对话（${closeShortcut}，4 道门禁防误关）`;
+          ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} title="${closeTip}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中...' : '关闭'}</button>`);
         }
       } else if (e.bucket === 'needs_you') {
         ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
@@ -719,14 +718,14 @@
       } else if (e.bucket === 'closable') {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
-          ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键清理整组已完成会话（终端精确关闭，原生对话安全移出工作台，绝不误关进行中会话）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">清整组 (${groupCloseKeys.length})</button>`);
+          ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键精准关闭整组已完成对话与左侧标签（共 ${groupCloseKeys.length} 条，4 道门禁防误关）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
         } else {
           const isClosing = state.closingKeys.has(e.key);
           const disabledAttr = isClosing ? ' disabled style="opacity:0.5;cursor:default"' : '';
           if (e.canDirectClose) {
             ops.push(`<button class="mini-btn danger"${disabledAttr} title="按精确终端句柄关闭该已完成标签" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="1">${isClosing ? '关闭中...' : '关闭'}</button>`);
           } else {
-            ops.push(`<button class="mini-btn danger"${disabledAttr} title="安全移出工作台（Orca 暂不支持按会话 ID 关原生对话，绝不盲发 ⌘W 防误关）" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="0">${isClosing ? '移出中...' : '移出'}</button>`);
+            ops.push(`<button class="mini-btn danger"${disabledAttr} title="精确聚焦并关闭该左侧支线标签（${closeShortcut}，校验通过才发快捷键）" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="0">${isClosing ? '关闭中...' : '关闭'}</button>`);
           }
         }
       }
@@ -1641,12 +1640,12 @@
           });
           if (res?.snapshot) {
             state.snapshot = res.snapshot;
-            if (res.error) {
+            if (res.permissionError) {
+              showToast('需要 macOS 辅助功能权限才能关闭左侧标签：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
+            } else if (res.error) {
               showToast(res.error);
-            } else if (res.archivedOnly) {
-              showToast('已安全移出工作台（未发送快捷键，如需关左侧标签请在左侧手动关）');
             } else if (res.closed) {
-              showToast('已精确关闭该终端标签');
+              showToast('已关闭该对话与左侧标签');
             }
           }
         } finally {
