@@ -1,0 +1,1699 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bot 工作台</title>
+  <style>
+    :root {
+      --bg: var(--orca-background, #0f1117);
+      --fg: var(--orca-foreground, #e5e7eb);
+      --muted: var(--orca-muted-foreground, #9ca3af);
+      --card: var(--orca-card, #171a23);
+      --card-hover: var(--orca-accent, rgba(255, 255, 255, 0.06));
+      --border: var(--orca-border, rgba(255, 255, 255, 0.1));
+      --primary: var(--orca-primary, #3b82f6);
+      --accent-blue: #2563eb;
+      --accent-blue-bg: rgba(37, 99, 235, 0.12);
+      --accent-blue-border: rgba(37, 99, 235, 0.35);
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.14);
+      --ok: #22c55e;
+      --ok-bg: rgba(34, 197, 94, 0.13);
+      --info: #38bdf8;
+      --info-bg: rgba(56, 189, 248, 0.13);
+      --danger: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.12);
+      --radius: 10px;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+      font-size: 12.5px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      overflow: hidden;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      padding: 10px 10px 8px;
+      gap: 8px;
+    }
+
+    /* Header */
+    .header { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .brand-icon {
+      width: 22px; height: 22px; border-radius: 6px;
+      background: linear-gradient(135deg, #38bdf8, #2563eb);
+      display: inline-flex; align-items: center; justify-content: center;
+      flex-shrink: 0; color: #fff;
+    }
+    .brand-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    /* Unified Button System */
+    .seg {
+      display: inline-flex; align-items: center; height: 28px;
+      background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px;
+    }
+    .seg-btn {
+      appearance: none; border: none; background: transparent; color: var(--muted);
+      height: 22px; font-size: 11px; font-weight: 500; padding: 0 9px; border-radius: 5px;
+      cursor: pointer; transition: background 0.14s, color 0.14s;
+    }
+    .seg-btn:hover { color: var(--fg); }
+    .seg-btn.active { background: var(--accent-blue-bg); color: var(--accent-blue); font-weight: 600; }
+
+    .icon-btn {
+      appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--muted);
+      border-radius: 7px; height: 28px; min-width: 28px; padding: 0 8px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      font-size: 11px; font-weight: 500; cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
+    }
+    .icon-btn:hover { background: var(--card-hover); color: var(--fg); }
+    .icon-btn.active {
+      border-color: var(--accent-blue-border);
+      background: var(--accent-blue-bg);
+      color: var(--accent-blue);
+    }
+    .icon-btn.muted { opacity: 0.6; }
+    .icon-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+    /* KPI Strip (6 compact filter tabs — unified soft-active style, no harsh borders) */
+    .kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; flex-shrink: 0; }
+    .kpi {
+      position: relative;
+      appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      border-radius: 8px; padding: 6px 1px 5px; text-align: center; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      transition: background 0.14s, border-color 0.14s;
+    }
+    .kpi:hover { background: var(--card-hover); }
+    .kpi.selected {
+      background: var(--accent-blue-bg);
+      border-color: var(--accent-blue-border);
+    }
+    .kpi.selected .kpi-label { color: var(--accent-blue); font-weight: 600; }
+    .kpi-num { font-size: 14px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); opacity: 0.5; }
+    .kpi.has-items .kpi-num { opacity: 1; }
+    .kpi.all.has-items .kpi-num { color: var(--fg); }
+    .kpi.all.selected .kpi-num { color: var(--accent-blue); opacity: 1; }
+    .kpi-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
+    .kpi.interrupted.has-items .kpi-num { color: var(--danger); }
+    .kpi.needs.has-items .kpi-num { color: var(--warn); }
+    .kpi.working.has-items .kpi-num { color: var(--ok); }
+    .kpi.just-done.has-items .kpi-num { color: #16a34a; }
+    .kpi.closable.has-items .kpi-num { color: var(--info); }
+    /* Subtle 5px corner dot only for actionable unread/alert tabs when > 0 */
+    .kpi.interrupted.has-items::after,
+    .kpi.needs.has-items::after,
+    .kpi.just-done.has-items::after {
+      content: ""; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%;
+    }
+    .kpi.interrupted.has-items::after { background: var(--danger); }
+    .kpi.needs.has-items::after { background: var(--warn); }
+    .kpi.just-done.has-items::after { background: #16a34a; }
+
+    /* Toast */
+    .toast {
+      display: none;
+      flex-shrink: 0;
+      padding: 6px 9px;
+      border-radius: 7px;
+      background: var(--info-bg);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      color: var(--fg);
+      font-size: 11px;
+    }
+    .toast.show { display: block; }
+
+    /* Newly Completed Banner */
+    .done-banner {
+      display: none;
+      flex-shrink: 0;
+      padding: 7px 9px;
+      border-radius: var(--radius);
+      background: rgba(34, 197, 94, 0.11);
+      border: 1px solid rgba(34, 197, 94, 0.36);
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .done-banner.show { display: flex; }
+    .done-banner-text {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+    }
+    .done-banner-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+    .tree-item.just-done {
+      border-color: rgba(34, 197, 94, 0.48);
+      background: rgba(34, 197, 94, 0.05);
+    }
+    .just-done-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      font-size: 10px;
+      font-weight: 600;
+      color: #16a34a;
+      background: rgba(34, 197, 94, 0.16);
+      padding: 0 5px;
+      border-radius: 4px;
+    }
+
+    /* Tree List View */
+    .list-shell {
+      flex: 1; min-height: 0; display: none; flex-direction: column; gap: 8px;
+      overflow-y: auto; padding-right: 2px;
+    }
+    .list-shell.open { display: flex; }
+
+    .toolbar { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .search {
+      flex: 1; min-width: 0; height: 28px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      padding: 0 9px; font-size: 12px; outline: none; transition: border-color 0.14s;
+    }
+    .search:focus { border-color: var(--primary); }
+    .batch-btn {
+      appearance: none; height: 28px; padding: 0 9px; border-radius: 7px;
+      border: 1px solid rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.09); color: var(--danger);
+      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+      display: none; align-items: center; justify-content: center; gap: 4px;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .batch-btn.show { display: inline-flex; }
+    .batch-btn:hover:not(:disabled) { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.5); }
+    .batch-btn:disabled { opacity: 0.48; cursor: default; border-color: var(--border); background: var(--card); color: var(--muted); }
+    .batch-retry-btn {
+      appearance: none; height: 28px; padding: 0 9px; border-radius: 7px;
+      border: 1px solid var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue);
+      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+      display: none; align-items: center; justify-content: center; gap: 4px;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .batch-retry-btn.show { display: inline-flex; }
+    .batch-retry-btn:hover:not(:disabled) { background: rgba(37, 99, 235, 0.2); }
+    .batch-retry-btn:disabled { opacity: 0.48; cursor: default; }
+    .batch-warn-btn {
+      appearance: none; height: 28px; padding: 0 9px; border-radius: 7px;
+      border: 1px solid rgba(245, 158, 11, 0.4); background: var(--warn-bg); color: var(--warn);
+      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+      display: none; align-items: center; justify-content: center; gap: 4px;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .batch-warn-btn.show { display: inline-flex; }
+    .batch-warn-btn:hover:not(:disabled) { background: rgba(245, 158, 11, 0.22); }
+    .batch-warn-btn:disabled { opacity: 0.48; cursor: default; }
+
+    /* Bot Tree Group — Clean, neutral structure; color reserved for status */
+    .tree-group { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow: hidden; }
+    .tree-group.interrupted { border-color: rgba(239, 68, 68, 0.42); }
+    .tree-group.needs_you { border-color: rgba(245, 158, 11, 0.42); }
+
+    .tree-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      padding: 8px 10px; cursor: pointer; user-select: none;
+    }
+    .tree-head:hover { background: var(--card-hover); }
+    .tree-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+    .tree-chevron {
+      width: 16px; height: 16px;
+      display: inline-flex; align-items: center; justify-content: center;
+      border-radius: 4px; flex-shrink: 0; color: var(--muted);
+      transition: transform 0.15s ease, color 0.14s;
+    }
+    .tree-chevron svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+    .tree-head:hover .tree-chevron { color: var(--fg); }
+    .tree-chevron.expanded { transform: rotate(90deg); }
+    .head-status-ico {
+      width: 15px; height: 15px;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .head-status-ico svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .head-status-ico.interrupted { color: var(--danger); }
+    .head-status-ico.needs_you { color: var(--warn); }
+    .head-status-ico.working { color: var(--ok); }
+    .head-status-ico.just_done { color: #16a34a; }
+    .head-status-ico.closable { color: var(--info); }
+    .head-status-ico.home_idle { color: var(--muted); }
+    .tree-bot-name {
+      font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      cursor: pointer; flex: 1; min-width: 0;
+    }
+    .tree-bot-name:hover { color: var(--accent-blue); }
+    .tree-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .sub-count { font-size: 10.5px; color: var(--muted); }
+
+    /* 1. 主会话 — Attached flat strip directly under header (no card box, never closable) */
+    .home-strip {
+      border-top: 1px solid var(--border);
+      padding: 7px 10px 7px 12px;
+      background: rgba(148, 163, 184, 0.05);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .home-strip:hover { background: var(--card-hover); }
+    .home-strip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .home-strip-title {
+      font-size: 11.5px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1;
+    }
+    .kind-badge {
+      display: inline-flex; align-items: center; gap: 3px;
+      font-size: 10px; font-weight: 500; padding: 0 5px; height: 17px; border-radius: 4px;
+      flex-shrink: 0; white-space: nowrap;
+      border: 1px solid var(--border); background: var(--card); color: var(--muted);
+    }
+    .kind-badge svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .kind-badge.home { background: rgba(148, 163, 184, 0.14); border-color: transparent; color: var(--fg); font-weight: 600; }
+    .home-strip-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
+
+    .tree-children {
+      border-top: 1px solid var(--border);
+      padding: 7px 8px 8px 10px;
+      display: flex; flex-direction: column; gap: 6px;
+      background: var(--bg);
+    }
+    .tree-item {
+      position: relative; padding: 7px 9px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--card); cursor: pointer;
+      transition: border-color 0.14s, background 0.14s;
+    }
+    .tree-item:hover { border-color: rgba(148, 163, 184, 0.7); background: var(--card-hover); }
+
+    /* Nested subtree branch container with crisp vertical tree guide */
+    .subtree-wrap { display: flex; flex-direction: column; gap: 5px; }
+    .subtree-branch {
+      margin-left: 10px;
+      padding-left: 10px;
+      border-left: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    /* 2. 临时会话 — Level-1 solid card */
+    .tree-item.kind-temp {
+      border-style: solid;
+    }
+    /* 3. 调用其他 Bot — Indented inside .subtree-branch, solid card */
+    .tree-item.kind-call-bot {
+      border-style: solid;
+      background: var(--bg);
+    }
+    .tree-item.kind-call-bot::before {
+      content: ""; position: absolute; left: -11px; top: 14px; width: 10px; height: 1px; background: var(--border);
+    }
+    /* 4. 子会话 / Worker — Indented inside .subtree-branch, dashed card */
+    .tree-item.kind-worker {
+      border-style: dashed;
+      background: var(--bg);
+    }
+    .tree-item.kind-worker::before {
+      content: ""; position: absolute; left: -11px; top: 14px; width: 10px; height: 1px; border-top: 1px dashed var(--border);
+    }
+
+    /* Urgent states only get a crisp thin left bar */
+    .tree-item.interrupted { border-left: 2.5px solid var(--danger); }
+    .tree-item.needs_you { border-left: 2.5px solid var(--warn); }
+
+    .route-pill {
+      display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 500;
+      color: var(--muted); margin-bottom: 4px;
+      max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    .item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .item-title { font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .item-msg {
+      margin-top: 3px; font-size: 11px; color: var(--muted);
+      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word;
+    }
+    .item-foot { margin-top: 5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
+    .item-meta { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
+    .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.14); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
+    .item-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600;
+      padding: 1px 6px; border-radius: 999px; flex-shrink: 0; white-space: nowrap;
+    }
+    .badge.interrupted { background: var(--danger-bg); color: var(--danger); }
+    .badge.needs_you { background: var(--warn-bg); color: var(--warn); }
+    .badge.working { background: var(--ok-bg); color: var(--ok); }
+    .badge.just_done { background: rgba(34, 197, 94, 0.16); color: #16a34a; }
+    .badge.closable { background: var(--info-bg); color: var(--info); }
+    .badge.home_idle { background: rgba(156, 163, 175, 0.14); color: var(--muted); }
+    .dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: currentColor; display: inline-block; }
+    .dot.pulse { animation: pulse 1.5s ease-in-out infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.7); } }
+
+    .mini-btn {
+      appearance: none; height: 22px; padding: 0 8px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--card); color: var(--fg);
+      font-size: 10.5px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .mini-btn:hover:not(:disabled) { background: var(--card-hover); }
+    .mini-btn:disabled { opacity: 0.48; cursor: default; }
+    .mini-btn.primary { border-color: var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue); }
+    .mini-btn.primary:hover:not(:disabled) { background: rgba(59, 130, 246, 0.18); }
+    .mini-btn.warn { border-color: rgba(245, 158, 11, 0.4); background: var(--warn-bg); color: var(--warn); }
+    .mini-btn.warn:hover:not(:disabled) { background: rgba(245, 158, 11, 0.22); }
+    .mini-btn.danger { border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.09); color: var(--danger); }
+    .mini-btn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.5); }
+
+    .fold-box { border: 1px dashed var(--border); border-radius: var(--radius); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+    .fold-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); cursor: pointer; user-select: none; }
+    .fold-head:hover { color: var(--fg); }
+
+    /* Graph View */
+    .graph-shell {
+      position: relative; flex: 1; min-height: 220px; border: 1px solid var(--border); border-radius: var(--radius);
+      background: radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.14) 1px, transparent 0);
+      background-size: 18px 18px; background-color: var(--card); overflow: hidden; display: none; flex-direction: column;
+    }
+    .graph-shell.open { display: flex; }
+    .graph-toolbar { position: absolute; top: 8px; right: 8px; z-index: 5; display: flex; gap: 4px; }
+    .graph-legend {
+      position: absolute; top: 8px; left: 8px; z-index: 5; display: flex; align-items: center; gap: 8px;
+      padding: 3px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border);
+      font-size: 10.5px; color: var(--muted); opacity: 0.92;
+    }
+    .legend-item { display: inline-flex; align-items: center; gap: 4px; }
+    .legend-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+
+    #graphSvg { width: 100%; height: 100%; cursor: grab; user-select: none; display: block; }
+    #graphSvg.dragging { cursor: grabbing; }
+    .edge-path { fill: none; stroke-linecap: round; }
+    .edge-active-working { stroke: #22c55e; stroke-width: 2.2; stroke-dasharray: 6 5; animation: flowDash 0.9s linear infinite; }
+    .edge-active-needs { stroke: #f59e0b; stroke-width: 2.4; stroke-dasharray: 6 4; animation: flowDash 0.75s linear infinite; }
+    .edge-recent { stroke: rgba(56, 189, 248, 0.55); stroke-width: 1.5; }
+    .edge-dim { stroke: rgba(148, 163, 184, 0.28); stroke-width: 1.2; }
+    @keyframes flowDash { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
+    .edge-label-bg { fill: var(--bg); stroke: var(--border); stroke-width: 1; opacity: 0.92; }
+    .edge-label-text { fill: var(--muted); font-size: 9.5px; text-anchor: middle; dominant-baseline: central; }
+
+    .g-node { cursor: pointer; }
+    .g-node-rect { fill: var(--bg); stroke: var(--border); stroke-width: 1.3; }
+    .g-node:hover .g-node-rect { stroke: var(--info); }
+    .g-node.selected .g-node-rect { stroke: var(--primary); stroke-width: 2.2; }
+    .g-node.interrupted .g-node-rect { stroke: #ef4444; stroke-width: 2; }
+    .g-node.needs_you .g-node-rect { stroke: #f59e0b; stroke-width: 2; }
+    .g-node.working .g-node-rect { stroke: #22c55e; stroke-width: 1.8; }
+    .g-node.closable .g-node-rect { stroke: #38bdf8; stroke-width: 1.6; }
+    .g-node.home_idle .g-node-rect { opacity: 0.82; }
+    .g-title { fill: var(--fg); font-size: 11.5px; font-weight: 600; }
+    .g-sub { fill: var(--muted); font-size: 10px; }
+    .g-badge-text { font-size: 9.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+    .pulse-dot { animation: pulseSvg 1.5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+    @keyframes pulseSvg { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.7); } }
+
+    .inspector {
+      flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius);
+      background: var(--card); padding: 8px 10px; display: none; flex-direction: column; gap: 4px;
+    }
+    .inspector.open { display: flex; }
+    .inspector-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .inspector-name { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .inspector-msg { font-size: 11px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+    .empty { border: 1px dashed var(--border); border-radius: var(--radius); padding: 20px 10px; text-align: center; color: var(--muted); font-size: 12px; }
+    .footer { flex-shrink: 0; font-size: 10.5px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="header">
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 8V4H8" />
+            <rect width="16" height="12" x="4" y="8" rx="2" />
+            <path d="M2 14h2" />
+            <path d="M20 14h2" />
+            <path d="M15 13v2" />
+            <path d="M9 13v2" />
+          </svg>
+        </span>
+        <span class="brand-title">Bot 工作台</span>
+      </div>
+      <div class="actions">
+        <div class="seg">
+          <button id="tabList" class="seg-btn active" data-view="list">列表</button>
+          <button id="tabGraph" class="seg-btn" data-view="graph">图谱</button>
+        </div>
+        <button id="btnNotify" class="icon-btn" title="开关桌面通知" aria-label="开关桌面通知"></button>
+        <button id="btnRefresh" class="icon-btn" title="立即刷新" aria-label="立即刷新"></button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <button class="kpi all selected" data-filter="all" title="查看全部活跃与可关闭会话（默认收起）">
+        <span id="kpiAll" class="kpi-num">0</span>
+        <span class="kpi-label">全部</span>
+      </button>
+      <button class="kpi interrupted" data-filter="interrupted">
+        <span id="kpiInterrupted" class="kpi-num">0</span>
+        <span class="kpi-label">异常</span>
+      </button>
+      <button class="kpi needs" data-filter="needs_you">
+        <span id="kpiNeeds" class="kpi-num">0</span>
+        <span class="kpi-label">待确认</span>
+      </button>
+      <button class="kpi working" data-filter="working">
+        <span id="kpiWorking" class="kpi-num">0</span>
+        <span class="kpi-label">进行中</span>
+      </button>
+      <button class="kpi just-done" data-filter="just_done" title="上次进行中、刚刚完成的主对话（不含子任务 Bot）">
+        <span id="kpiJustDone" class="kpi-num">0</span>
+        <span class="kpi-label">刚完成</span>
+      </button>
+      <button class="kpi closable" data-filter="closable">
+        <span id="kpiClosable" class="kpi-num">0</span>
+        <span class="kpi-label">可关闭</span>
+      </button>
+    </div>
+
+    <div id="toast" class="toast"></div>
+
+    <!-- Default: Hierarchical Tree List View -->
+    <div id="listShell" class="list-shell open">
+      <div class="toolbar">
+        <input id="searchInput" class="search" type="search" placeholder="搜 Bot / 任务..." />
+        <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
+        <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
+        <button id="btnAckAllDone" class="batch-retry-btn" title="将所有刚完成提醒标记为已读">全部已读</button>
+        <button id="btnBatchClose" class="batch-btn" title="自动聚焦并批量关闭所有可安全关闭的对话/标签">批量关闭 (0)</button>
+      </div>
+      <div id="treeContent" style="display:flex;flex-direction:column;gap:7px">
+        <div class="empty">正在扫描所有 Bot 对话状态...</div>
+      </div>
+    </div>
+
+    <!-- Graph View -->
+    <div id="graphShell" class="graph-shell">
+      <div class="graph-legend">
+        <span class="legend-item"><span class="legend-dot" style="background:#ef4444"></span>异常</span>
+        <span class="legend-item"><span class="legend-dot" style="background:#f59e0b"></span>待确认</span>
+        <span class="legend-item"><span class="legend-dot" style="background:#22c55e"></span>进行中</span>
+        <span class="legend-item"><span class="legend-dot" style="background:#38bdf8"></span>可关闭</span>
+      </div>
+      <div class="graph-toolbar">
+        <button id="btnOrient" class="icon-btn" title="切换纵向/横向布局">纵向</button>
+        <button id="btnFit" class="icon-btn" title="居中适配画布">居中</button>
+      </div>
+      <svg id="graphSvg" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <marker id="arrow-working" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#22c55e" />
+          </marker>
+          <marker id="arrow-needs" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#f59e0b" />
+          </marker>
+          <marker id="arrow-recent" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#38bdf8" opacity="0.75" />
+          </marker>
+          <marker id="arrow-dim" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#94a3b8" opacity="0.45" />
+          </marker>
+        </defs>
+        <g id="viewport"></g>
+      </svg>
+    </div>
+
+    <div id="inspector" class="inspector">
+      <div class="inspector-top">
+        <span id="inspName" class="inspector-name">-</span>
+        <div style="display:flex;gap:4px;flex-shrink:0">
+          <button id="inspFocus" class="mini-btn primary">跳转 →</button>
+          <button id="inspClose" class="mini-btn">✕</button>
+        </div>
+      </div>
+      <div id="inspMsg" class="inspector-msg">-</div>
+    </div>
+
+    <div class="footer">
+      <span id="footerInfo">8 Bot · 实时监测中</span>
+      <span id="footerTime">--:--:--</span>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      snapshot: null,
+      view: 'list',
+      orientation: 'vertical',
+      filterBucket: 'all',
+      query: '',
+      expandedBots: new Set(),
+      collapsedInFilter: new Set(),
+      expandedMoreBots: new Set(),
+      homeIdleExpanded: false,
+      selectedNodeId: null,
+      closingKeys: new Set(),
+      retryingKeys: new Set(),
+      batchRetrying: false,
+      refreshing: false,
+      batchProgress: { running: false, current: 0, total: 0, title: '' },
+      panX: 16,
+      panY: 42,
+      scale: 1,
+      hasFitted: false,
+    };
+
+    const $ = (id) => document.getElementById(id);
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      if (toastTimer) clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 6000);
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function shortNameOf(name) {
+      return String(name || '').replace(/^MacMini-/i, '').trim();
+    }
+
+    function fmtRelative(ts) {
+      if (!ts) return '空闲';
+      const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+      if (diff < 10) return '刚刚';
+      if (diff < 60) return `${diff}秒前`;
+      const min = Math.floor(diff / 60);
+      if (min < 60) return `${min}分钟前`;
+      const hr = Math.floor(min / 60);
+      if (hr < 24) return `${hr}小时前`;
+      return `${Math.floor(hr / 24)}天前`;
+    }
+
+    function fmtClock(ts) {
+      if (!ts) return '--:--:--';
+      const d = new Date(ts);
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function bucketLabel(bucket, rawState, waitingOnChildren) {
+      if (bucket === 'interrupted') return '异常中断';
+      if (bucket === 'needs_you') return rawState === 'permission' ? '待授权' : '待确认';
+      if (bucket === 'working') return waitingOnChildren ? '等子任务' : '进行中';
+      if (bucket === 'just_done') return '刚完成';
+      if (bucket === 'closable') return '可关闭';
+      return '主入口';
+    }
+
+    function bucketColors(bucket) {
+      if (bucket === 'interrupted') return { fill: 'rgba(239,68,68,0.16)', text: '#ef4444' };
+      if (bucket === 'needs_you') return { fill: 'rgba(245,158,11,0.18)', text: '#f59e0b' };
+      if (bucket === 'working') return { fill: 'rgba(34,197,94,0.18)', text: '#22c55e' };
+      if (bucket === 'just_done') return { fill: 'rgba(34,197,94,0.18)', text: '#16a34a' };
+      if (bucket === 'closable') return { fill: 'rgba(56,189,248,0.18)', text: '#38bdf8' };
+      return { fill: 'rgba(148,163,184,0.14)', text: '#9ca3af' };
+    }
+
+    function svgChevron(expanded) {
+      return `<span class="tree-chevron${expanded ? ' expanded' : ''}"><svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></span>`;
+    }
+
+    function svgStatusIcon(bucket) {
+      let path = '';
+      if (bucket === 'interrupted') {
+        path = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
+      } else if (bucket === 'needs_you') {
+        path = '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>';
+      } else if (bucket === 'working') {
+        path = '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>';
+      } else if (bucket === 'just_done') {
+        path = '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>';
+      } else if (bucket === 'closable') {
+        path = '<polyline points="20 6 9 17 4 12"/>';
+      } else {
+        path = '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>';
+      }
+      return `<span class="head-status-ico ${esc(bucket)}" title="${esc(bucketLabel(bucket, undefined, false))}"><svg viewBox="0 0 24 24">${path}</svg></span>`;
+    }
+
+    function svgKindBadge(kind) {
+      if (kind === 'home') {
+        return `<span class="kind-badge home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>主</span>`;
+      }
+      if (kind === 'call-bot') {
+        return `<span class="kind-badge call-bot"><svg viewBox="0 0 24 24"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>调Bot</span>`;
+      }
+      if (kind === 'worker') {
+        return `<span class="kind-badge worker"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Worker</span>`;
+      }
+      return `<span class="kind-badge temp"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>临时</span>`;
+    }
+
+    function renderChatItem(e, isDelegatedChild = false, groupCloseKeys = null) {
+      const pulse = e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted' ? ' pulse' : '';
+      const isWorker = !e.isBot;
+      const sessionKind = isWorker ? 'worker' : (isDelegatedChild ? 'call-bot' : 'temp');
+      const tags = [];
+      if (e.justCompletedAt) {
+        tags.push(`<span class="just-done-tag">✨ 刚完成</span>`);
+      }
+      if (e.bucket === 'interrupted' && e.interruptReason) {
+        tags.push(`<span class="tag" style="color:var(--danger);background:var(--danger-bg)">${esc(e.interruptReason)}</span>`);
+      }
+      if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
+      if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
+
+      let routeLine = '';
+      if (sessionKind === 'call-bot') {
+        routeLine = `<div class="route-pill" title="${esc(e.delegatedFrom || '')} 调起 ${esc(e.name)}">↳ ${esc(shortNameOf(e.name))}</div>`;
+      } else if (sessionKind === 'worker') {
+        routeLine = `<div class="route-pill" title="代码子会话 · ${esc(e.name)}">↳ ${esc(shortNameOf(e.name))}</div>`;
+      }
+
+      const ops = [];
+      const closeShortcut = state.snapshot?.platform === 'darwin' ? '⌘W' : 'Ctrl+W';
+      if (e.bucket === 'interrupted') {
+        const isClosing = state.closingKeys.has(e.key);
+        const isRetrying = state.retryingKeys.has(e.key);
+        ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} title="向该异常中断的会话发送续跑指令" data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
+        if (!e.isHome) {
+          ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} title="手动关闭该异常会话（${closeShortcut}）" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中...' : '关闭'}</button>`);
+        }
+      } else if (e.bucket === 'needs_you') {
+        ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
+      } else if (e.bucket === 'just_done') {
+        ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
+        ops.push(`<button class="mini-btn" title="标为已读后将进入可关闭列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+      } else if (e.bucket === 'closable') {
+        if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
+          const disabledAttr = state.batchProgress.running ? ' disabled' : '';
+          ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键关闭该临时会话及其名下全部已完成子对话（共 ${groupCloseKeys.length} 条）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
+        } else {
+          const isClosing = state.closingKeys.has(e.key);
+          const btnText = isClosing ? '关闭中...' : '关闭';
+          const disabledAttr = isClosing ? ' disabled style="opacity:0.5;cursor:default"' : '';
+          if (e.canDirectClose) {
+            ops.push(`<button class="mini-btn danger"${disabledAttr} title="直接关闭该已完成终端标签页" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="1">${btnText}</button>`);
+          } else {
+            ops.push(`<button class="mini-btn danger"${disabledAttr} title="自动聚焦并发送 ${closeShortcut} 真正关闭该对话" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="0">${btnText}</button>`);
+          }
+        }
+      }
+
+      return `
+        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.justCompletedAt ? ' just-done' : ''}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+          ${routeLine}
+          <div class="item-top">
+            <div class="item-title" style="display:flex;align-items:center;gap:5px" title="${esc(e.title)}">
+              ${svgKindBadge(sessionKind)}
+              <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
+            </div>
+            <span class="badge ${esc(e.bucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren))}</span>
+          </div>
+          ${e.lastMessage ? `<div class="item-msg">${esc(e.lastMessage)}</div>` : ''}
+          <div class="item-foot">
+            <div class="item-meta">
+              <span>${fmtRelative(e.updatedAt)}</span>
+              ${tags.join('')}
+            </div>
+            <div class="item-ops">${ops.join('')}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderHomeStrip(e) {
+      const pulse = e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted' ? ' pulse' : '';
+      const tags = [];
+      if (e.bucket === 'interrupted' && e.interruptReason) {
+        tags.push(`<span class="tag" style="color:var(--danger);background:var(--danger-bg)">${esc(e.interruptReason)}</span>`);
+      }
+      if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
+      if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
+
+      const ops = [];
+      if (e.bucket === 'interrupted') {
+        const isRetrying = state.retryingKeys.has(e.key);
+        ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
+      } else if (e.bucket === 'needs_you') {
+        ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
+      } else if (e.bucket === 'just_done') {
+        ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
+        ops.push(`<button class="mini-btn" title="标为已读" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+      }
+
+      return `
+        <div class="home-strip ${esc(e.bucket)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+          <div class="home-strip-top">
+            <div class="home-strip-title" title="${esc(e.title)}">
+              ${svgKindBadge('home')}
+              <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
+            </div>
+            <span class="badge ${esc(e.bucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren))}</span>
+          </div>
+          ${e.lastMessage ? `<div class="item-msg">${esc(e.lastMessage)}</div>` : ''}
+          <div class="home-strip-foot">
+            <div class="item-meta"><span>${fmtRelative(e.updatedAt)}</span>${tags.join('')}</div>
+            <div class="item-ops">${ops.join('')}</div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderTreeList(snap) {
+      const q = state.query.trim().toLowerCase();
+      const allEntriesRaw = snap.entries || [];
+
+      const matchesFilter = (e) => {
+        if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) return false;
+        if (!q) return true;
+        return (
+          (e.name || '').toLowerCase().includes(q) ||
+          (e.title || '').toLowerCase().includes(q) ||
+          (e.lastMessage || '').toLowerCase().includes(q) ||
+          (e.delegatedFrom || '').toLowerCase().includes(q)
+        );
+      };
+
+      const graph = snap.graph || { nodes: [], edges: [] };
+      const botNodes = (graph.nodes || []).filter((n) => n.kind === 'bot');
+      const botNameSet = new Set(botNodes.map((b) => b.name));
+
+      // 1. Deduplicate all entries globally by key
+      const uniqueEntries = [];
+      const byKey = new Map();
+      const bySessionId = new Map();
+      for (const e of allEntriesRaw) {
+        if (byKey.has(e.key)) continue;
+        byKey.set(e.key, e);
+        uniqueEntries.push(e);
+        if (e.sessionId) bySessionId.set(e.sessionId.toLowerCase(), e);
+      }
+
+      // 2. Identify permanent Home Chats and direct user Side Chats (root entries)
+      const homeByBot = new Map();
+      const sideByBot = new Map();
+      const delegatedPool = [];
+      const assistingMap = new Map(); // calleeBotName -> Set<callerShortName>
+
+      for (const e of uniqueEntries) {
+        if (e.isBot && e.isHome && botNameSet.has(e.name)) {
+          homeByBot.set(e.name, e);
+        } else if (e.isBot && !e.delegatedFrom && botNameSet.has(e.name)) {
+          const arr = sideByBot.get(e.name) || [];
+          arr.push(e);
+          sideByBot.set(e.name, arr);
+        } else {
+          delegatedPool.push(e);
+          if (e.isBot && e.delegatedFrom && botNameSet.has(e.name)) {
+            const s = assistingMap.get(e.name) || new Set();
+            s.add(shortNameOf(e.delegatedFrom));
+            assistingMap.set(e.name, s);
+          }
+        }
+      }
+
+      // 3. Build exact multi-level parent -> children tree (zero duplication)
+      const childrenByParentKey = new Map();
+      const looseDelegatedByBot = new Map();
+      const orphanEntries = [];
+      const parentOfKey = new Map();
+
+      const wouldCycle = (childKey, candidateParentKey) => {
+        let cur = candidateParentKey;
+        let guard = 0;
+        while (cur && guard < 12) {
+          if (cur === childKey) return true;
+          cur = parentOfKey.get(cur);
+          guard++;
+        }
+        return false;
+      };
+
+      const attachChild = (parentKey, child) => {
+        parentOfKey.set(child.key, parentKey);
+        const arr = childrenByParentKey.get(parentKey) || [];
+        arr.push(child);
+        childrenByParentKey.set(parentKey, arr);
+      };
+
+      for (const e of delegatedPool) {
+        // Priority 1: Exact parent session ID match (supports 3+ levels: Temp -> CallBot -> Worker)
+        const fromSid = e.delegatedFromSessionId ? e.delegatedFromSessionId.toLowerCase() : null;
+        const exactParent = fromSid ? bySessionId.get(fromSid) : null;
+        if (exactParent && exactParent.key !== e.key && !wouldCycle(e.key, exactParent.key)) {
+          attachChild(exactParent.key, e);
+          continue;
+        }
+
+        // Priority 2: Known delegator Bot name fallback
+        if (e.delegatedFrom && botNameSet.has(e.delegatedFrom)) {
+          const sides = sideByBot.get(e.delegatedFrom) || [];
+          const waitingSide = sides.find((s) => s.waitingOnChildren && !wouldCycle(e.key, s.key));
+          const homeParent = homeByBot.get(e.delegatedFrom);
+          if (waitingSide) {
+            attachChild(waitingSide.key, e);
+          } else if (homeParent && homeParent.bucket !== 'home_idle' && !wouldCycle(e.key, homeParent.key)) {
+            attachChild(homeParent.key, e);
+          } else {
+            const arr = looseDelegatedByBot.get(e.delegatedFrom) || [];
+            arr.push(e);
+            looseDelegatedByBot.set(e.delegatedFrom, arr);
+          }
+          continue;
+        }
+
+        // Priority 3: Standalone workspace/worker not linked to any Bot
+        orphanEntries.push(e);
+      }
+
+      const prio = { interrupted: 0, needs_you: 1, working: 2, just_done: 3, closable: 4, home_idle: 5 };
+
+      const collectDescendants = (entryKey, seen = new Set()) => {
+        const res = [];
+        for (const ch of childrenByParentKey.get(entryKey) || []) {
+          if (seen.has(ch.key)) continue;
+          seen.add(ch.key);
+          res.push(ch);
+          res.push(...collectDescendants(ch.key, seen));
+        }
+        return res;
+      };
+
+      const subtreeHasMatch = (entry, seen = new Set()) => {
+        if (seen.has(entry.key)) return false;
+        seen.add(entry.key);
+        if (matchesFilter(entry)) return true;
+        for (const ch of childrenByParentKey.get(entry.key) || []) {
+          if (subtreeHasMatch(ch, seen)) return true;
+        }
+        return false;
+      };
+
+      const renderSubtree = (entry, depth = 0, seen = new Set()) => {
+        if (seen.has(entry.key)) return '';
+        seen.add(entry.key);
+
+        const rawChildren = (childrenByParentKey.get(entry.key) || []).filter((ch) =>
+          state.filterBucket === 'all' && !q ? true : subtreeHasMatch(ch, new Set(seen))
+        );
+        rawChildren.sort((a, b) => (prio[a.bucket] - prio[b.bucket]) || (b.updatedAt - a.updatedAt));
+
+        let groupCloseKeys = null;
+        if (depth === 0 && !entry.isHome && rawChildren.length > 0) {
+          const allDesc = collectDescendants(entry.key);
+          const allNodes = [entry, ...allDesc];
+          const allSafelyClosable = allNodes.every(
+            (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren
+          );
+          if (allSafelyClosable) {
+            // Close descendants first, then root temp chat
+            groupCloseKeys = [...allDesc.map((d) => d.key), entry.key];
+          }
+        }
+
+        const selfHtml =
+          entry.isBot && entry.isHome
+            ? renderHomeStrip(entry)
+            : renderChatItem(entry, depth > 0 || Boolean(entry.delegatedFrom), groupCloseKeys);
+
+        if (rawChildren.length === 0) return selfHtml;
+
+        const childrenHtml = rawChildren
+          .map((ch) => renderSubtree(ch, depth + 1, new Set(seen)))
+          .filter(Boolean)
+          .join('');
+
+        return `
+          <div class="subtree-wrap">
+            ${selfHtml}
+            ${childrenHtml ? `<div class="subtree-branch">${childrenHtml}</div>` : ''}
+          </div>
+        `;
+      };
+
+      const idleHomeBots = [];
+
+      const botItems = botNodes.map((bNode) => {
+        const homeEntry = homeByBot.get(bNode.name) || null;
+        const homeDesc = homeEntry ? collectDescendants(homeEntry.key) : [];
+        const showHomeTree = Boolean(
+          homeEntry &&
+            (homeEntry.bucket !== 'home_idle' || homeDesc.length > 0) &&
+            subtreeHasMatch(homeEntry)
+        );
+
+        const visibleSides = (sideByBot.get(bNode.name) || []).filter((s) => subtreeHasMatch(s));
+        const visibleLoose = (looseDelegatedByBot.get(bNode.name) || []).filter((d) => subtreeHasMatch(d));
+
+        let effBucket = 'home_idle';
+        let totalTasks = 0;
+
+        if (showHomeTree && homeEntry) {
+          if (prio[homeEntry.bucket] < prio[effBucket]) effBucket = homeEntry.bucket;
+          for (const d of homeDesc) {
+            if (prio[d.bucket] < prio[effBucket]) effBucket = d.bucket;
+          }
+          totalTasks += homeDesc.length;
+        }
+        for (const s of visibleSides) {
+          totalTasks += 1;
+          if (prio[s.bucket] < prio[effBucket]) effBucket = s.bucket;
+          for (const d of collectDescendants(s.key)) {
+            totalTasks += 1;
+            if (prio[d.bucket] < prio[effBucket]) effBucket = d.bucket;
+          }
+        }
+        for (const l of visibleLoose) {
+          totalTasks += 1;
+          if (prio[l.bucket] < prio[effBucket]) effBucket = l.bucket;
+          for (const d of collectDescendants(l.key)) {
+            totalTasks += 1;
+            if (prio[d.bucket] < prio[effBucket]) effBucket = d.bucket;
+          }
+        }
+
+        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, effBucket };
+      });
+
+      botItems.sort((a, b) => {
+        if (prio[a.effBucket] !== prio[b.effBucket]) return prio[a.effBucket] - prio[b.effBucket];
+        return a.bNode.name.localeCompare(b.bNode.name);
+      });
+
+      const isFiltered = state.filterBucket !== 'all' || Boolean(q);
+      const isGroupExpanded = (id) => (isFiltered ? !state.collapsedInFilter.has(id) : state.expandedBots.has(id));
+
+      const activeBotGroups = [];
+      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, effBucket } of botItems) {
+        if (!showHomeTree && visibleSides.length === 0 && visibleLoose.length === 0) {
+          if (state.filterBucket === 'all' && !q) {
+            idleHomeBots.push({ bNode, homeEntry });
+          }
+          continue;
+        }
+
+        const expanded = isGroupExpanded(bNode.id);
+        const pulse = effBucket === 'working' || effBucket === 'needs_you' || effBucket === 'interrupted' ? ' pulse' : '';
+
+        const roots = [
+          ...visibleSides.map((e) => ({ e, isLoose: false })),
+          ...visibleLoose.map((e) => ({ e, isLoose: true })),
+        ];
+        const activeRoots = roots.filter((r) => {
+          const desc = collectDescendants(r.e.key);
+          return r.e.bucket !== 'closable' || desc.some((d) => d.bucket !== 'closable');
+        });
+        const closableRoots = roots
+          .filter((r) => !activeRoots.includes(r))
+          .sort((a, b) => b.e.updatedAt - a.e.updatedAt);
+
+        const showAllClosable = state.expandedMoreBots.has(bNode.id) || state.filterBucket === 'closable' || Boolean(q);
+        const displayedClosable = showAllClosable ? closableRoots : closableRoots.slice(0, 3);
+
+        const childHtmlParts = [];
+        for (const r of activeRoots) childHtmlParts.push(renderSubtree(r.e, r.isLoose ? 1 : 0));
+        for (const r of displayedClosable) childHtmlParts.push(renderSubtree(r.e, r.isLoose ? 1 : 0));
+
+        if (!showAllClosable && closableRoots.length > displayedClosable.length) {
+          childHtmlParts.push(`
+            <button class="mini-btn" style="align-self:flex-start;margin-top:2px" data-action="toggleMore" data-bot-id="${esc(bNode.id)}">
+              展开其余 ${closableRoots.length - displayedClosable.length} 组可关闭对话 ▾
+            </button>
+          `);
+        }
+
+        const subTag = totalTasks > 0 ? `${totalTasks} 会话` : '主会话';
+        activeBotGroups.push(`
+          <div class="tree-group ${esc(effBucket)}">
+            <div class="tree-head" data-action="toggleBot" data-bot-id="${esc(bNode.id)}" title="点击展开或缩起">
+              <div class="tree-head-left">
+                ${svgChevron(expanded)}
+                ${svgStatusIcon(effBucket)}
+                <span class="tree-bot-name">${esc(bNode.shortName)}</span>
+              </div>
+              <div class="tree-head-right">
+                <span class="sub-count">${subTag}</span>
+                <span class="badge ${esc(effBucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(effBucket, bNode.rawState, false))}</span>
+              </div>
+            </div>
+            ${expanded && showHomeTree && homeEntry ? renderSubtree(homeEntry, 0) : ''}
+            ${expanded && childHtmlParts.length > 0 ? `<div class="tree-children">${childHtmlParts.join('')}</div>` : ''}
+          </div>
+        `);
+      }
+
+      const visibleOrphans = orphanEntries.filter((o) => subtreeHasMatch(o));
+      if (visibleOrphans.length > 0) {
+        const orphanExpanded = isGroupExpanded('__orphans__');
+        let orphanBucket = 'closable';
+        for (const x of visibleOrphans) {
+          if (prio[x.bucket] < prio[orphanBucket]) orphanBucket = x.bucket;
+        }
+        const orphanPulse = orphanBucket === 'working' || orphanBucket === 'needs_you' || orphanBucket === 'interrupted' ? ' pulse' : '';
+        activeBotGroups.push(`
+          <div class="tree-group ${esc(orphanBucket)}">
+            <div class="tree-head" data-action="toggleBot" data-bot-id="__orphans__" title="点击展开或缩起">
+              <div class="tree-head-left">
+                ${svgChevron(orphanExpanded)}
+                ${svgStatusIcon(orphanBucket)}
+                <span class="tree-bot-name">独立工作区</span>
+              </div>
+              <div class="tree-head-right">
+                <span class="sub-count">${visibleOrphans.length}</span>
+                <span class="badge ${esc(orphanBucket)}"><span class="dot${orphanPulse}"></span>${esc(bucketLabel(orphanBucket, undefined, false))}</span>
+              </div>
+            </div>
+            ${orphanExpanded ? `<div class="tree-children">${visibleOrphans.map((e) => renderSubtree(e, 0)).join('')}</div>` : ''}
+          </div>
+        `);
+      }
+
+      const blocks = [];
+      if (activeBotGroups.length > 0) {
+        blocks.push(activeBotGroups.join(''));
+      } else {
+        const emptyText =
+          state.filterBucket === 'interrupted'
+            ? '没有异常中断的会话 👍'
+            : state.filterBucket === 'needs_you'
+              ? '目前没有待确认的对话 👍'
+              : state.filterBucket === 'just_done'
+                ? '没有未查看的刚完成主任务 👍'
+                : state.filterBucket === 'working'
+                  ? '当前没有进行中的任务'
+                  : state.filterBucket === 'closable'
+                    ? '很干净！没有可关闭的闲置对话 ✨'
+                    : '全员空闲，聊天框很干净 ✨';
+        blocks.push(`<div class="empty">${emptyText}</div>`);
+      }
+
+      if (idleHomeBots.length > 0 && state.filterBucket === 'all' && !q) {
+        const rows = idleHomeBots.map(({ bNode, homeEntry }) => {
+          const assisting = assistingMap.get(bNode.name);
+          const assistLabel = assisting && assisting.size > 0
+            ? `协助 ${Array.from(assisting).slice(0, 2).join('、')} 中`
+            : '常驻空闲';
+          return `
+            <div class="tree-item kind-temp" data-action="focus" data-ws="${esc(homeEntry?.workspaceId || bNode.workspaceId)}" data-sid="${esc(homeEntry?.sessionId || '')}" data-bot="${esc(bNode.name)}">
+              <div class="item-top">
+                <div class="item-title" style="display:flex;align-items:center;gap:5px">${svgKindBadge('home')}<span>${esc(bNode.shortName)}</span></div>
+                <span class="badge home_idle">${esc(assistLabel)}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+        blocks.push(`
+          <div class="fold-box">
+            <div class="fold-head" data-action="toggleHomeIdle">
+              <span style="display:inline-flex;align-items:center;gap:5px">${svgChevron(state.homeIdleExpanded)}${svgStatusIcon('home_idle')}空闲 Bot 主入口（${idleHomeBots.length}）</span>
+              <span>${state.homeIdleExpanded ? '点击缩起' : '点击展开'}</span>
+            </div>
+            ${state.homeIdleExpanded ? rows : ''}
+          </div>
+        `);
+      }
+
+      $('treeContent').innerHTML = blocks.join('');
+    }
+
+    // Graph view (same 8-Bot topology)
+    function layoutGraph(nodes, edges, orientation) {
+      const NODE_W = 172, NODE_H = 58, GAP_X = 20, GAP_Y = 48;
+      const bots = nodes.filter((n) => n.kind === 'bot');
+      const workers = nodes.filter((n) => n.kind === 'worker');
+      const outCount = new Map(), inCount = new Map();
+      for (const e of edges) {
+        outCount.set(e.from, (outCount.get(e.from) || 0) + 1);
+        inCount.set(e.to, (inCount.get(e.to) || 0) + 1);
+      }
+      const hubs = bots.filter((b) => b.name.includes('项目大管家') || ((outCount.get(b.id) || 0) >= 2 && (inCount.get(b.id) || 0) === 0));
+      const hubIds = new Set(hubs.map((h) => h.id));
+      const teamBots = bots.filter((b) => !hubIds.has(b.id));
+
+      const pos = new Map();
+      if (orientation === 'vertical') {
+        const cols = Math.min(2, Math.max(1, teamBots.length));
+        const gridWidth = cols * NODE_W + (cols - 1) * GAP_X;
+        const hubRowW = hubs.length * NODE_W + Math.max(0, hubs.length - 1) * GAP_X;
+        const hubStartX = Math.max(0, (gridWidth - hubRowW) / 2);
+        hubs.forEach((n, i) => pos.set(n.id, { x: hubStartX + i * (NODE_W + GAP_X), y: 0, w: NODE_W, h: NODE_H }));
+        const baseY = hubs.length > 0 ? NODE_H + GAP_Y + 12 : 0;
+        teamBots.forEach((n, i) => pos.set(n.id, { x: (i % cols) * (NODE_W + GAP_X), y: baseY + Math.floor(i / cols) * (NODE_H + 26), w: NODE_W, h: NODE_H }));
+        const workerY = baseY + Math.max(1, Math.ceil(teamBots.length / cols)) * (NODE_H + 26) + 26;
+        workers.forEach((n, i) => pos.set(n.id, { x: (i % cols) * (NODE_W + GAP_X), y: workerY + Math.floor(i / cols) * (NODE_H + 24), w: NODE_W, h: NODE_H }));
+      } else {
+        const H_GAP = 72, V_GAP = 16;
+        const hubTotalH = hubs.length * NODE_H + Math.max(0, hubs.length - 1) * V_GAP;
+        const teamRows = Math.ceil(teamBots.length / 2);
+        const maxH = Math.max(hubTotalH, teamRows * NODE_H + Math.max(0, teamRows - 1) * V_GAP);
+        hubs.forEach((n, i) => pos.set(n.id, { x: 0, y: Math.max(0, (maxH - hubTotalH) / 2) + i * (NODE_H + V_GAP), w: NODE_W, h: NODE_H }));
+        const teamStartX = hubs.length > 0 ? NODE_W + H_GAP : 0;
+        const perCol = Math.max(1, Math.ceil(teamBots.length / 2));
+        teamBots.forEach((n, i) => pos.set(n.id, { x: teamStartX + Math.floor(i / perCol) * (NODE_W + 28), y: (i % perCol) * (NODE_H + V_GAP), w: NODE_W, h: NODE_H }));
+        const workerX = teamStartX + (teamBots.length > 4 ? 2 : 1) * (NODE_W + 28) + 44;
+        workers.forEach((n, i) => pos.set(n.id, { x: workerX, y: i * (NODE_H + V_GAP), w: NODE_W, h: NODE_H }));
+      }
+
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const p of pos.values()) {
+        if (p.x < minX) minX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.x + p.w > maxX) maxX = p.x + p.w;
+        if (p.y + p.h > maxY) maxY = p.y + p.h;
+      }
+      if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 200; maxY = 200; }
+      return { pos, bounds: { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY } };
+    }
+
+    function applyTransform() {
+      const vp = $('viewport');
+      if (vp) vp.setAttribute('transform', `translate(${state.panX.toFixed(1)}, ${state.panY.toFixed(1)}) scale(${state.scale.toFixed(3)})`);
+    }
+
+    let lastBounds = null;
+    function fitGraph(bounds) {
+      const svg = $('graphSvg');
+      if (!svg || !bounds) return;
+      const rect = svg.getBoundingClientRect();
+      const w = Math.max(240, rect.width || 340);
+      const h = Math.max(220, rect.height || 420);
+      const availW = Math.max(120, w - 40), availH = Math.max(120, h - 60);
+      state.scale = Math.min(1.08, Math.max(0.45, Math.min(availW / Math.max(1, bounds.width), availH / Math.max(1, bounds.height))));
+      state.panX = 20 + (availW - bounds.width * state.scale) / 2 - bounds.minX * state.scale;
+      state.panY = 42 + (availH - bounds.height * state.scale) / 2 - bounds.minY * state.scale;
+      state.hasFitted = true;
+      applyTransform();
+    }
+
+    function renderGraph(snap) {
+      const graph = snap.graph || { nodes: [], edges: [] };
+      const nodes = graph.nodes || [], edges = graph.edges || [];
+      const { pos, bounds } = layoutGraph(nodes, edges, state.orientation);
+      lastBounds = bounds;
+      const parts = [];
+
+      for (const e of edges) {
+        const a = pos.get(e.from), b = pos.get(e.to);
+        if (!a || !b) continue;
+        let x1, y1, x2, y2, cx1, cy1, cx2, cy2;
+        if (state.orientation === 'vertical') {
+          if (Math.abs(a.y - b.y) < 10) {
+            const lr = a.x < b.x;
+            x1 = lr ? a.x + a.w : a.x; y1 = a.y + a.h / 2; x2 = lr ? b.x : b.x + b.w; y2 = b.y + b.h / 2;
+            cx1 = (x1 + x2) / 2; cy1 = y1 - 22; cx2 = cx1; cy2 = y2 - 22;
+          } else {
+            const down = b.y > a.y;
+            x1 = a.x + a.w / 2; y1 = down ? a.y + a.h : a.y; x2 = b.x + b.w / 2; y2 = down ? b.y : b.y + b.h;
+            const dy = Math.max(24, Math.abs(y2 - y1) * 0.48);
+            cx1 = x1; cy1 = down ? y1 + dy : y1 - dy; cx2 = x2; cy2 = down ? y2 - dy : y2 + dy;
+          }
+        } else {
+          const lr = b.x >= a.x;
+          x1 = lr ? a.x + a.w : a.x; y1 = a.y + a.h / 2; x2 = lr ? b.x : b.x + b.w; y2 = b.y + b.h / 2;
+          const dx = Math.max(28, Math.abs(x2 - x1) * 0.45);
+          cx1 = lr ? x1 + dx : x1 - dx; cy1 = y1; cx2 = lr ? x2 - dx : x2 + dx; cy2 = y2;
+        }
+        const cls = e.active ? (e.bucket === 'needs_you' ? 'edge-active-needs' : 'edge-active-working') : (e.bucket === 'closable' ? 'edge-recent' : 'edge-dim');
+        const marker = e.active ? (e.bucket === 'needs_you' ? 'url(#arrow-needs)' : 'url(#arrow-working)') : (e.bucket === 'closable' ? 'url(#arrow-recent)' : 'url(#arrow-dim)');
+        parts.push(`<path class="edge-path ${cls}" d="M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}" marker-end="${marker}" />`);
+        if (e.label) {
+          const mx = (x1 + 3 * cx1 + 3 * cx2 + x2) / 8, my = (y1 + 3 * cy1 + 3 * cy2 + y2) / 8;
+          const lbl = Array.from(e.label).length > 10 ? Array.from(e.label).slice(0, 9).join('') + '…' : e.label;
+          const pillW = Math.min(106, Math.max(40, lbl.length * 9 + 12));
+          parts.push(`<g><rect class="edge-label-bg" x="${mx - pillW / 2}" y="${my - 8}" width="${pillW}" height="16" rx="8" /><text class="edge-label-text" x="${mx}" y="${my}">${esc(lbl)}</text></g>`);
+        }
+      }
+
+      for (const n of nodes) {
+        const p = pos.get(n.id);
+        if (!p) continue;
+        const dimmed = state.filterBucket !== 'all' && n.bucket !== state.filterBucket;
+        const colors = bucketColors(n.bucket);
+        const chars = Array.from(n.shortName);
+        const title = chars.length > 8 ? chars.slice(0, 7).join('') + '…' : n.shortName;
+        const sub = (n.toolName && n.bucket === 'working' ? `⚙ ${n.toolName}` : n.subtitle || fmtRelative(n.updatedAt));
+        const subChars = Array.from(sub);
+        const subClip = subChars.length > 15 ? subChars.slice(0, 14).join('') + '…' : sub;
+        const isPulse = n.bucket === 'working' || n.bucket === 'needs_you';
+        parts.push(`
+          <g class="g-node ${esc(n.bucket)}${state.selectedNodeId === n.id ? ' selected' : ''}" data-node-id="${esc(n.id)}" data-ws="${esc(n.workspaceId)}" data-term="${esc(n.terminalId || '')}" opacity="${dimmed ? '0.28' : '1'}" transform="translate(${p.x}, ${p.y})">
+            <rect class="g-node-rect" width="${p.w}" height="${p.h}" rx="10" />
+            <text class="g-title" x="10" y="21">${n.kind === 'bot' ? '🤖' : '⚙'} ${esc(title)}</text>
+            <rect x="${p.w - 50}" y="8" width="42" height="16" rx="8" fill="${colors.fill}" />
+            <circle cx="${p.w - 42}" cy="16" r="2.5" fill="${colors.text}" class="${isPulse ? 'pulse-dot' : ''}" />
+            <text class="g-badge-text" x="${p.w - 24}" y="16" fill="${colors.text}">${esc(bucketLabel(n.bucket, n.rawState, false))}</text>
+            <text class="g-sub" x="10" y="42">${esc(subClip)}</text>
+          </g>
+        `);
+      }
+      $('viewport').innerHTML = parts.join('');
+      if (!state.hasFitted && nodes.length > 0) fitGraph(bounds);
+      else applyTransform();
+
+      const selNode = nodes.find((n) => n.id === state.selectedNodeId);
+      const insp = $('inspector');
+      if (selNode && state.view === 'graph') {
+        insp.classList.add('open');
+        $('inspName').textContent = `${selNode.kind === 'bot' ? '🤖' : '⚙'} ${selNode.name} · ${bucketLabel(selNode.bucket, selNode.rawState, false)}`;
+        $('inspMsg').textContent = selNode.lastMessage || selNode.subtitle || '点击「跳转」打开该窗口';
+        $('inspFocus').setAttribute('data-ws', selNode.workspaceId);
+        $('inspFocus').setAttribute('data-term', selNode.terminalId || '');
+      } else {
+        insp.classList.remove('open');
+      }
+    }
+
+    function render() {
+      const snap = state.snapshot;
+      if (!snap) return;
+
+      const c = snap.counts || {};
+      const totalActive = (c.interrupted || 0) + (c.needsYou || 0) + (c.working || 0) + (c.justCompleted || 0) + (c.closable || 0);
+      $('kpiAll').textContent = String(totalActive);
+      $('kpiInterrupted').textContent = String(c.interrupted || 0);
+      $('kpiNeeds').textContent = String(c.needsYou || 0);
+      $('kpiJustDone').textContent = String(c.justCompleted || 0);
+      $('kpiWorking').textContent = String(c.working || 0);
+      $('kpiClosable').textContent = String(c.closable || 0);
+
+      const q = state.query.trim().toLowerCase();
+      const matchedClosableKeys = (snap.entries || [])
+        .filter((e) => {
+          if (e.bucket !== 'closable') return false;
+          if (!q) return true;
+          return (
+            (e.name || '').toLowerCase().includes(q) ||
+            (e.title || '').toLowerCase().includes(q) ||
+            (e.lastMessage || '').toLowerCase().includes(q) ||
+            (e.delegatedFrom || '').toLowerCase().includes(q)
+          );
+        })
+        .map((e) => e.key);
+      state.matchedClosableKeys = matchedClosableKeys;
+
+      const matchedInterruptedKeys = (snap.entries || [])
+        .filter((e) => {
+          if (e.bucket !== 'interrupted') return false;
+          if (!q) return true;
+          return (
+            (e.name || '').toLowerCase().includes(q) ||
+            (e.title || '').toLowerCase().includes(q) ||
+            (e.lastMessage || '').toLowerCase().includes(q) ||
+            (e.delegatedFrom || '').toLowerCase().includes(q)
+          );
+        })
+        .map((e) => e.key);
+      state.matchedInterruptedKeys = matchedInterruptedKeys;
+
+      const closableCount = matchedClosableKeys.length;
+      const intCount = matchedInterruptedKeys.length;
+      const fTab = state.filterBucket;
+
+      // Context-scoped toolbar actions: only show the action that belongs to the active tab
+      const retryBtn = $('btnBatchRetry');
+      const showRetry = fTab === 'interrupted' && (intCount > 0 || state.batchRetrying);
+      retryBtn.classList.toggle('show', showRetry);
+      retryBtn.disabled = state.batchRetrying || !(intCount > 0);
+      retryBtn.textContent = state.batchRetrying ? '重试中...' : `批量重试 (${intCount})`;
+
+      const nextNeedsBtn = $('btnNextNeeds');
+      const showNextNeeds = fTab === 'needs_you' && (c.needsYou || 0) > 0;
+      nextNeedsBtn.classList.toggle('show', showNextNeeds);
+
+      const ackBtn = $('btnAckAllDone');
+      const showAck = fTab === 'just_done' && (c.justCompleted || 0) > 0;
+      ackBtn.classList.toggle('show', showAck);
+
+      const batchBtn = $('btnBatchClose');
+      const showBatchClose = state.batchProgress.running || (fTab === 'closable' && closableCount > 0);
+      batchBtn.classList.toggle('show', showBatchClose);
+      if (state.batchProgress.running) {
+        batchBtn.textContent = `停止 (${state.batchProgress.current}/${state.batchProgress.total})`;
+        batchBtn.disabled = false;
+        batchBtn.title = '点击立即中止批量关闭';
+      } else {
+        batchBtn.textContent = q ? `关闭筛选 (${closableCount})` : `批量关闭 (${closableCount})`;
+        batchBtn.disabled = !(closableCount > 0);
+        batchBtn.title = `自动聚焦并关闭 ${closableCount} 条可安全关闭的对话（异常中断项绝不会被批量关闭）`;
+      }
+      const ICON_BELL_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+      const ICON_BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg>';
+      const ICON_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
+      $('btnRefresh').innerHTML = state.refreshing ? '…' : ICON_REFRESH;
+
+      document.querySelectorAll('.kpi').forEach((el) => {
+        const f = el.getAttribute('data-filter');
+        el.classList.toggle('selected', state.filterBucket === f);
+        if (f === 'all') el.classList.toggle('has-items', totalActive > 0);
+        if (f === 'interrupted') el.classList.toggle('has-items', (c.interrupted || 0) > 0);
+        if (f === 'needs_you') el.classList.toggle('has-items', (c.needsYou || 0) > 0);
+        if (f === 'working') el.classList.toggle('has-items', (c.working || 0) > 0);
+        if (f === 'just_done') el.classList.toggle('has-items', (c.justCompleted || 0) > 0);
+        if (f === 'closable') el.classList.toggle('has-items', (c.closable || 0) > 0);
+      });
+
+      const notifyOn = Boolean(snap.settings?.notifyOnNeedsYou || snap.settings?.notifyOnDone);
+      $('btnNotify').innerHTML = notifyOn ? ICON_BELL_ON : ICON_BELL_OFF;
+      $('btnNotify').classList.remove('active');
+      $('btnNotify').classList.toggle('muted', !notifyOn);
+      $('btnNotify').title = notifyOn ? '桌面通知：已开启（点击静音）' : '桌面通知：已静音（点击开启）';
+      $('btnOrient').textContent = state.orientation === 'vertical' ? '纵向' : '横向';
+
+      $('tabList').classList.toggle('active', state.view === 'list');
+      $('tabGraph').classList.toggle('active', state.view === 'graph');
+      $('listShell').classList.toggle('open', state.view === 'list');
+      $('graphShell').classList.toggle('open', state.view === 'graph');
+      if (state.view !== 'graph') $('inspector').classList.remove('open');
+
+      $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条可安全关闭`;
+      $('footerTime').textContent = fmtClock(snap.updatedAt);
+
+      if (state.view === 'list') renderTreeList(snap);
+      else renderGraph(snap);
+    }
+
+    async function rpc(method, data) {
+      if (window.orca?.plugin?.request) return await window.orca.plugin.request(method, data);
+      return null;
+    }
+
+    async function loadInitial() {
+      const snap = await rpc('getState');
+      if (snap) state.snapshot = snap;
+      render();
+    }
+
+    const svgEl = $('graphSvg');
+    let dragStart = null;
+    svgEl.addEventListener('pointerdown', (ev) => {
+      if (ev.target.closest('.g-node')) return;
+      dragStart = { x: ev.clientX, y: ev.clientY, panX: state.panX, panY: state.panY };
+      svgEl.classList.add('dragging');
+      svgEl.setPointerCapture(ev.pointerId);
+    });
+    svgEl.addEventListener('pointermove', (ev) => {
+      if (!dragStart) return;
+      state.panX = dragStart.panX + (ev.clientX - dragStart.x);
+      state.panY = dragStart.panY + (ev.clientY - dragStart.y);
+      applyTransform();
+    });
+    svgEl.addEventListener('pointerup', () => { dragStart = null; svgEl.classList.remove('dragging'); });
+    svgEl.addEventListener('wheel', (ev) => {
+      ev.preventDefault();
+      const rect = svgEl.getBoundingClientRect();
+      const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
+      const nextScale = Math.min(2.2, Math.max(0.35, state.scale * (ev.deltaY < 0 ? 1.1 : 0.91)));
+      const ratio = nextScale / state.scale;
+      state.panX = mx - (mx - state.panX) * ratio;
+      state.panY = my - (my - state.panY) * ratio;
+      state.scale = nextScale;
+      applyTransform();
+    }, { passive: false });
+
+    document.addEventListener('dblclick', async (ev) => {
+      const node = ev.target.closest('.g-node');
+      if (!node) return;
+      await rpc('focus', { workspaceId: node.getAttribute('data-ws') || '', terminalId: node.getAttribute('data-term') || null });
+    });
+
+    document.addEventListener('click', async (ev) => {
+      const node = ev.target.closest('.g-node');
+      if (node) {
+        const nid = node.getAttribute('data-node-id');
+        state.selectedNodeId = state.selectedNodeId === nid ? null : nid;
+        render();
+        return;
+      }
+
+      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
+      if (!target) return;
+
+      const view = target.getAttribute('data-view');
+      if (view) { state.view = view; if (view === 'graph') state.hasFitted = false; render(); return; }
+      if (target.id === 'btnOrient') { state.orientation = state.orientation === 'vertical' ? 'horizontal' : 'vertical'; state.hasFitted = false; render(); return; }
+      if (target.id === 'btnFit') { if (lastBounds) fitGraph(lastBounds); return; }
+      if (target.id === 'inspClose') { state.selectedNodeId = null; render(); return; }
+      if (target.id === 'inspFocus') {
+        await rpc('focus', { workspaceId: target.getAttribute('data-ws') || '', terminalId: target.getAttribute('data-term') || null });
+        return;
+      }
+      if (target.id === 'btnNextNeeds') {
+        const next = (state.snapshot?.entries || []).find((e) => e.bucket === 'needs_you');
+        if (next) {
+          await rpc('focus', {
+            key: next.key,
+            workspaceId: next.workspaceId,
+            terminalId: next.terminalId,
+            sessionId: next.sessionId,
+            botName: next.botName,
+          });
+        }
+        return;
+      }
+      if (target.id === 'btnAckAllDone') {
+        const snap = await rpc('ackJustCompleted', { all: true });
+        if (snap) state.snapshot = snap;
+        render();
+        showToast('已将全部刚完成提醒标记为已读');
+        return;
+      }
+      if (target.id === 'btnRefresh') {
+        state.refreshing = true;
+        render();
+        try {
+          const snap = await rpc('refresh');
+          if (snap) state.snapshot = snap;
+        } finally {
+          state.refreshing = false;
+          render();
+        }
+        return;
+      }
+      if (target.id === 'btnBatchRetry') {
+        if (state.batchRetrying) return;
+        state.batchRetrying = true;
+        render();
+        try {
+          const keys = state.query.trim() ? (state.matchedInterruptedKeys || []) : [];
+          const res = await rpc('retryAllInterrupted', keys.length > 0 ? { keys } : {});
+          if (res?.snapshot) state.snapshot = res.snapshot;
+          const okN = res?.retried || 0;
+          const failN = res?.failed || 0;
+          showToast(failN > 0 ? `已唤醒重试 ${okN} 条异常对话，${failN} 条失败` : `已一键唤醒重试 ${okN} 条异常对话`);
+        } finally {
+          state.batchRetrying = false;
+          render();
+        }
+        return;
+      }
+      if (target.id === 'btnBatchClose') {
+        if (state.batchProgress.running) {
+          await rpc('stopBatchClose');
+          showToast('已请求停止批量关闭...');
+          return;
+        }
+        const keys = state.query.trim() ? (state.matchedClosableKeys || []) : [];
+        showToast('已启动后台批量关闭（含关后校验与自动重试），请稍候勿切窗口...');
+        await rpc('closeAllClosable', keys.length > 0 ? { keys } : {});
+        return;
+      }
+      if (target.id === 'btnNotify') {
+        const cur = Boolean(state.snapshot?.settings?.notifyOnNeedsYou || state.snapshot?.settings?.notifyOnDone);
+        const snap = await rpc('toggleSetting', { key: 'notifyAll', value: !cur });
+        if (snap) state.snapshot = snap;
+        render();
+        showToast(!cur ? '已开启桌面通知' : '已静音桌面通知');
+        return;
+      }
+
+      const filter = target.getAttribute('data-filter');
+      if (filter) {
+        state.filterBucket = filter === 'all' ? 'all' : (state.filterBucket === filter ? 'all' : filter);
+        state.collapsedInFilter.clear();
+        render();
+        return;
+      }
+
+      const action = target.getAttribute('data-action');
+      if (action === 'toggleBot') {
+        const bid = target.getAttribute('data-bot-id');
+        const isFiltered = state.filterBucket !== 'all' || Boolean(state.query.trim());
+        if (isFiltered) {
+          if (state.collapsedInFilter.has(bid)) state.collapsedInFilter.delete(bid);
+          else state.collapsedInFilter.add(bid);
+        } else {
+          if (state.expandedBots.has(bid)) state.expandedBots.delete(bid);
+          else state.expandedBots.add(bid);
+        }
+        render();
+        return;
+      }
+      if (action === 'toggleMore') {
+        ev.stopPropagation();
+        const bid = target.getAttribute('data-bot-id');
+        if (state.expandedMoreBots.has(bid)) state.expandedMoreBots.delete(bid);
+        else state.expandedMoreBots.add(bid);
+        render();
+        return;
+      }
+      if (action === 'toggleHomeIdle') { state.homeIdleExpanded = !state.homeIdleExpanded; render(); return; }
+      if (action === 'ackOne') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        const snap = await rpc('ackJustCompleted', { key });
+        if (snap) state.snapshot = snap;
+        render();
+        return;
+      }
+      if (action === 'retryOne') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        if (state.retryingKeys.has(key)) return;
+        state.retryingKeys.add(key);
+        render();
+        try {
+          const res = await rpc('retryOne', {
+            key,
+            sessionId: target.getAttribute('data-sid') || null,
+          });
+          if (res?.snapshot) state.snapshot = res.snapshot;
+          if (res?.ok) showToast('已发送续跑指令，对话已重新开始执行');
+          else showToast(res?.error || '重试发送失败');
+        } finally {
+          state.retryingKeys.delete(key);
+          render();
+        }
+        return;
+      }
+      if (action === 'closeGroup') {
+        ev.stopPropagation();
+        if (state.batchProgress.running) return;
+        let keys = [];
+        try { keys = JSON.parse(target.getAttribute('data-keys') || '[]'); } catch { keys = []; }
+        if (!Array.isArray(keys) || keys.length === 0) return;
+        const res = await rpc('closeAllClosable', { keys });
+        if (res?.started) {
+          state.batchProgress = { running: true, current: 0, total: keys.length, title: '' };
+          showToast(`开始关闭整组 ${keys.length} 条已完成对话...`);
+          render();
+        } else if (res?.alreadyRunning) {
+          showToast('已有关闭任务正在进行中');
+        }
+        return;
+      }
+      if (action === 'closeOne') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        if (state.closingKeys.has(key)) return;
+        state.closingKeys.add(key);
+        render();
+        try {
+          const res = await rpc('closeOne', {
+            key,
+            workspaceId: target.getAttribute('data-ws') || '',
+            terminalId: target.getAttribute('data-term') || null,
+            sessionId: target.getAttribute('data-sid') || null,
+            botName: target.getAttribute('data-bot') || null,
+            canDirectClose: target.getAttribute('data-direct') === '1',
+          });
+          if (res?.snapshot) {
+            state.snapshot = res.snapshot;
+            if (res.permissionError) {
+              showToast('需要 macOS 辅助功能权限：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
+            } else if (res.error) {
+              showToast(res.error);
+            } else if (res.closed) {
+              showToast('已关闭该对话');
+            }
+          }
+        } finally {
+          state.closingKeys.delete(key);
+          render();
+        }
+        return;
+      }
+      if (action === 'focus') {
+        await rpc('focus', {
+          key: target.getAttribute('data-key') || '',
+          workspaceId: target.getAttribute('data-ws') || '',
+          terminalId: target.getAttribute('data-term') || null,
+          sessionId: target.getAttribute('data-sid') || null,
+          botName: target.getAttribute('data-bot') || null,
+        });
+      }
+    });
+
+    $('searchInput').addEventListener('input', (ev) => { state.query = ev.target.value || ''; render(); });
+
+    if (window.orca?.plugin?.on) {
+      window.orca.plugin.on('state', (snap) => { state.snapshot = snap; render(); });
+      window.orca.plugin.on('batchProgress', (prog) => {
+        state.batchProgress = prog || { running: false, current: 0, total: 0, title: '' };
+        render();
+      });
+      window.orca.plugin.on('batchDone', (res) => {
+        if (res?.snapshot) state.snapshot = res.snapshot;
+        state.batchProgress = { running: false, current: 0, total: 0, title: '' };
+        render();
+        if (res?.permissionError) {
+          showToast('需要 macOS 辅助功能权限：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
+        } else {
+          const total = (res?.closedTabs || 0) + (res?.closedChats || 0);
+          const extra = res?.failedCount > 0 ? `，另有 ${res.failedCount} 条需手动关` : '';
+          showToast(res?.cancelled ? `已中止，本次共关闭 ${total} 条${extra}` : `批量关闭完成：共关闭 ${total} 条${extra}`);
+        }
+      });
+    }
+    setInterval(() => { if (state.snapshot && document.visibilityState !== 'hidden') render(); }, 15000);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        void rpc('refresh').then((snap) => { if (snap) { state.snapshot = snap; render(); } });
+      }
+    });
+    window.addEventListener('focus', () => {
+      void rpc('refresh').then((snap) => { if (snap) { state.snapshot = snap; render(); } });
+    });
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        void rpc('refresh').then((snap) => { if (snap) { state.snapshot = snap; render(); } });
+      }
+    });
+    window.addEventListener('focus', () => {
+      void rpc('refresh').then((snap) => { if (snap) { state.snapshot = snap; render(); } });
+    });
+
+    loadInitial();
+  </script>
+</body>
+</html>

@@ -1,0 +1,115 @@
+{
+  "manifestVersion": 2,
+  "id": "bot-radar",
+  "name": "Bot 工作台",
+  "version": "2.0.2",
+  "description": "跨平台（macOS/Windows/Linux）Orca 多 Bot 任务层级管理、新完成提醒、异常重试与实时关系图谱工作台。",
+  "author": {
+    "name": "silaswei"
+  },
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "main": "src/worker.ts",
+  "capabilities": [
+    { "kind": "storage:own" },
+    { "kind": "settings:own" },
+    { "kind": "notifications:show" },
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "agent:read" }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "radar",
+        "title": "Bot 工作台",
+        "icon": "bot",
+        "entry": "panel/index.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "bot-radar-status",
+        "text": "扫描中...",
+        "icon": "bot",
+        "tone": "neutral",
+        "tooltip": "Bot 工作台：点击立即刷新状态",
+        "command": "botRadar.refresh"
+      }
+    ],
+    "events": [
+      { "on": "agent.status.changed" },
+      { "on": "workspace.changed" },
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" }
+    ],
+    "commands": [
+      {
+        "id": "botRadar.refresh",
+        "title": "Bot 工作台: 立即刷新全部 Bot 与任务",
+        "when": "global"
+      },
+      {
+        "id": "botRadar.focusNextNeedsYou",
+        "title": "Bot 工作台: 跳转到下一个待确认对话",
+        "when": "global"
+      },
+      {
+        "id": "botRadar.toggleNotify",
+        "title": "Bot 工作台: 开关桌面通知",
+        "when": "global"
+      },
+      {
+        "id": "botRadar.clearRead",
+        "title": "Bot 工作台: 归档全部已完成对话",
+        "when": "global"
+      }
+    ],
+    "settings": [
+      {
+        "key": "notifyOnNeedsYou",
+        "title": "待确认时推送桌面通知",
+        "description": "当有 Bot 或 Agent 停下来等待你确认/审批时，立即推送桌面通知。",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "notifyOnDone",
+        "title": "任务完成时推送桌面通知",
+        "description": "当正在干活的 Bot 或 Agent 完成任务时，推送带回复摘要的桌面通知。",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "onlyBotsDefault",
+        "title": "默认仅显示 Bot（隐藏普通工作区）",
+        "description": "开启后面板默认只展示 Orca Bot，也可随时在面板顶部切换。",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "pollIntervalSeconds",
+        "title": "后台同步间隔（秒）",
+        "description": "除了实时事件推送外，定时补充同步已打开对话与最新摘要的间隔。",
+        "type": "number",
+        "default": 3,
+        "minimum": 2,
+        "maximum": 60
+      },
+      {
+        "key": "orcaCliPath",
+        "title": "Orca CLI 路径（可选）",
+        "description": "留空自动探测 /Applications/Orca.app/Contents/Resources/bin/orca 或 PATH 中的 orca。",
+        "type": "string",
+        "default": ""
+      }
+    ]
+  }
+}

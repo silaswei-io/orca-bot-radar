@@ -1,0 +1,1807 @@
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { promisify } from 'node:util';
+import type { OrcaWorkerApi } from 'orca/worker';
+
+const execFileAsync = promisify(execFile);
+
+export type BucketKind = 'interrupted' | 'needs_you' | 'working' | 'just_done' | 'closable' | 'home_idle';
+
+export interface RadarEntry {
+  key: string;
+  workspaceId: string;
+  terminalId: string | null;
+  sessionId: string | null;
+  name: string;
+  botName: string | null;
+  project: string;
+  isBot: boolean;
+  isHome: boolean;
+  canDirectClose: boolean;
+  agentType: string | null;
+  title: string;
+  bucket: BucketKind;
+  rawState: string;
+  outcome: string | null;
+  interruptReason: string | null;
+  justCompletedAt: number | null;
+  waitingOnChildren: boolean;
+  toolName: string | null;
+  lastMessage: string;
+  delegatedFrom: string | null;
+  delegatedFromSessionId: string | null;
+  delegationLabel: string;
+  updatedAt: number;
+  stateStartedAt: number;
+}
+
+export interface GraphNode {
+  id: string;
+  kind: 'bot' | 'worker';
+  name: string;
+  shortName: string;
+  subtitle: string;
+  bucket: BucketKind;
+  rawState: string;
+  agentType: string | null;
+  toolName: string | null;
+  lastMessage: string;
+  workspaceId: string;
+  terminalId: string | null;
+  updatedAt: number;
+}
+
+export interface GraphEdge {
+  id: string;
+  from: string;
+  to: string;
+  kind: 'delegate' | 'worker';
+  label: string;
+  bucket: BucketKind;
+  active: boolean;
+  updatedAt: number;
+}
+
+export interface RadarGraph {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+}
+
+export interface RadarSettings {
+  notifyOnNeedsYou: boolean;
+  notifyOnDone: boolean;
+  onlyBotsDefault: boolean;
+  pollIntervalSeconds: number;
+  orcaCliPath: string;
+}
+
+export interface RadarSnapshot {
+  updatedAt: number;
+  counts: {
+    interrupted: number;
+    needsYou: number;
+    working: number;
+    closable: number;
+    closableDirect: number;
+    justCompleted: number;
+    homeIdle: number;
+    totalBots: number;
+  };
+  platform: string;
+  entries: RadarEntry[];
+  graph: RadarGraph;
+  settings: RadarSettings;
+  cliAvailable: boolean;
+}
+
+interface LiveEventRecord {
+  workspaceId: string | null;
+  workspaceListId?: string;
+  paneKey: string;
+  terminalId?: string;
+  title?: string;
+  state: 'working' | 'blocked' | 'waiting' | 'done';
+  outcome?: string;
+  receivedAt: number;
+  stateStartedAt: number;
+  sessionId?: string;
+}
+
+interface PsAgent {
+  paneKey?: string;
+  orcaSessionId?: string | null;
+  parentPaneKey?: string | null;
+  state?: string | null;
+  interrupted?: boolean;
+  mainAgent?: {
+    state?: string | null;
+    outcome?: string | null;
+    stateStartedAt?: number | null;
+  } | null;
+  agentType?: string | null;
+  prompt?: string | null;
+  taskTitle?: string | null;
+  displayName?: string | null;
+  conversationName?: string | null;
+  lastAssistantMessage?: string | null;
+  toolName?: string | null;
+  updatedAt?: number | null;
+  lastActivityAt?: number | null;
+}
+
+interface PsWorktree {
+  worktreeId?: string;
+  parentWorktreeId?: string | null;
+  childWorktreeIds?: string[];
+  repo?: string;
+  path?: string;
+  branch?: string | null;
+  bot?: string | null;
+  botHome?: boolean;
+  displayName?: string;
+  status?: string | null;
+  unread?: boolean;
+  lastActivityAt?: number | null;
+  agents?: PsAgent[];
+}
+
+interface BotChatMeta {
+  id: string;
+  title?: string;
+  lastActivityAt?: number;
+  lastAsked?: string | null;
+  lastSaid?: string | null;
+  home?: boolean;
+  closed?: boolean;
+}
+
+interface OrchestrationWorker {
+  dispatchId?: string;
+  taskId?: string;
+  state?: string;
+  outcome?: string;
+  liveness?: string;
+  agent?: string;
+  terminal?: string;
+  terminalState?: string;
+  workspace?: string;
+}
+
+interface OpenAgentItem {
+  orcaSessionId?: string | null;
+  kind?: string | null;
+  agent?: string | null;
+  state?: string | null;
+  worktreeId?: string | null;
+  workspace?: string | null;
+  paneKey?: string | null;
+  title?: string | null;
+  lastAssistantMessage?: string | null;
+  updatedAt?: number | null;
+}
+
+const JUST_COMPLETED_STORAGE_KEY = 'justCompletedMap';
+const JUST_COMPLETED_TTL_MS = 24 * 60 * 60 * 1000;
+const NOTIFY_COOLDOWN_MS = 30 * 1000;
+
+const BUCKET_PRIORITY: Record<BucketKind, number> = {
+  interrupted: 0,
+  needs_you: 1,
+  working: 2,
+  just_done: 3,
+  closable: 4,
+  home_idle: 5,
+};
+
+const MODEL_ERROR_RE = /(rate.?limit|quota.?exceeded|insufficient_quota|429\b|502\b|503\b|504\b|overloaded|context_length_exceeded|token.?limit|timed?\s*out|econnreset|socket hang up|unexpected eof|api\s*error|internal server error|bad gateway|service unavailable|stream\s*(error|interrupted|aborted)|模型响应异常|额度不足|配额耗尽|请求超时|连接中断|生成中断)/i;
+
+function detectInterruptReason(params: {
+  rawState: string;
+  outcome?: string | null;
+  interrupted?: boolean;
+  lastMessage?: string;
+  prompt?: string | null;
+  isHome?: boolean;
+}): string | null {
+  const s = (params.rawState || '').toLowerCase();
+  if (s === 'working' || s === 'running' || s === 'blocked' || s === 'waiting' || s === 'permission') {
+    return null;
+  }
+  const out = (params.outcome || '').toLowerCase();
+  if (out === 'failure') return '执行失败';
+  if (out === 'interruption') return '会话中断';
+  if (out === 'cancellation') return '任务被取消';
+  if (params.interrupted) return '会话异常中断';
+
+  const msg = (params.lastMessage || '').trim();
+  if (msg && MODEL_ERROR_RE.test(msg)) {
+    return '模型/接口响应异常';
+  }
+
+  // Non-home chat stopped in `done` with zero assistant reply and non-trivial prompt, while outcome is not confirmed success
+  const p = (params.prompt || '').trim();
+  if (!params.isHome && s === 'done' && !msg && p && p !== 'Getting set up' && out !== 'success') {
+    return '无回复异常中断';
+  }
+  return null;
+}
+
+function resolveOrcaCli(customPath: string): string | null {
+  const custom = customPath?.trim();
+  const candidates: string[] = [];
+  if (custom) candidates.push(custom);
+  if (process.env.ORCA_CLI_COMMAND) candidates.push(process.env.ORCA_CLI_COMMAND);
+
+  if (process.platform === 'win32') {
+    const localApp = process.env.LOCALAPPDATA || '';
+    const progFiles = process.env.ProgramFiles || 'C:\\Program Files';
+    if (localApp) {
+      candidates.push(`${localApp}\\Programs\\Orca\\resources\\bin\\orca.exe`);
+      candidates.push(`${localApp}\\Programs\\orca\\resources\\bin\\orca.exe`);
+      candidates.push(`${localApp}\\Orca\\orca.exe`);
+    }
+    candidates.push(`${progFiles}\\Orca\\resources\\bin\\orca.exe`);
+  } else if (process.platform === 'darwin') {
+    candidates.push(
+      '/Applications/Orca.app/Contents/Resources/bin/orca',
+      '/opt/homebrew/bin/orca',
+      '/usr/local/bin/orca'
+    );
+  } else {
+    const home = process.env.HOME || '';
+    if (home) candidates.push(`${home}/.local/bin/orca`);
+    candidates.push('/usr/local/bin/orca', '/usr/bin/orca', '/opt/Orca/resources/bin/orca');
+  }
+
+  for (const p of candidates) {
+    if (p && existsSync(p)) return p;
+  }
+  return process.platform === 'win32' ? 'orca.exe' : 'orca';
+}
+
+function cleanSnippet(text: string | null | undefined, maxLen = 110): string {
+  if (!text) return '';
+  const compact = text
+    .replace(/\r?\n+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^#+\s*/g, '')
+    .trim();
+  if (!compact || compact === 'NO_REPLY') return '';
+  if (compact.length <= maxLen) return compact;
+  return `${compact.slice(0, maxLen - 1)}…`;
+}
+
+function shortenBotName(name: string): string {
+  return name.replace(/^MacMini-/i, '').trim();
+}
+
+function botSortKey(name: string): string {
+  const m = name.match(/(\d{2})/);
+  return m ? `${m[1]}_${name}` : `99_${name}`;
+}
+
+function looksLikeBotHome(path: string, project?: string | null, botHome?: boolean): boolean {
+  if (botHome === true) return true;
+  const norm = (path || '').replace(/\\/g, '/');
+  if (norm && norm.includes('/.orca/bots/')) return true;
+  if (project && project.toLowerCase() === 'bots' && !norm.includes('/orca/')) return true;
+  return false;
+}
+
+function extractSessionUuid(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const m = text.match(/orca_session_id:([0-9a-f-]{36})/i)
+    || text.match(/structured-agent-session-([0-9a-f-]{36})/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
+function extractStructWorkerId(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const m = text.match(/structworker_([0-9a-f-]{36})/i);
+  return m ? `structworker_${m[1].toLowerCase()}` : null;
+}
+
+function extractPromptSubject(prompt: string | null | undefined): string {
+  if (!prompt) return '';
+  const m = prompt.match(/Subject:\s*([^\n─#]{2,64})/i);
+  if (m) return cleanSnippet(m[1], 36);
+  if (prompt.startsWith('──── From:') || prompt.startsWith('You are working inside Orca') || prompt.startsWith('[Orca:')) return '';
+  return cleanSnippet(prompt, 36);
+}
+
+function pickHigherBucket(a: BucketKind, b: BucketKind): BucketKind {
+  return BUCKET_PRIORITY[a] <= BUCKET_PRIORITY[b] ? a : b;
+}
+
+export default function activate(orca: OrcaWorkerApi) {
+  let disposed = false;
+  let initialized = false;
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let refreshInFlight: Promise<RadarSnapshot> | null = null;
+  let batchRunning = false;
+  let batchCancelRequested = false;
+
+  const liveEvents = new Map<string, LiveEventRecord>();
+  const lastKnownBucket = new Map<string, BucketKind>();
+  const lastNotifyAt = new Map<string, number>();
+  let justCompletedMap: Record<string, number> = {};
+  let latestSnapshot: RadarSnapshot = {
+    updatedAt: Date.now(),
+    counts: { interrupted: 0, needsYou: 0, working: 0, closable: 0, closableDirect: 0, justCompleted: 0, homeIdle: 0, totalBots: 0 },
+    platform: process.platform,
+    entries: [],
+    graph: { nodes: [], edges: [] },
+    settings: {
+      notifyOnNeedsYou: true,
+      notifyOnDone: true,
+      onlyBotsDefault: false,
+      pollIntervalSeconds: 8,
+      orcaCliPath: '',
+    },
+    cliAvailable: true,
+  };
+
+  async function readSettings(): Promise<RadarSettings> {
+    try {
+      const all = await orca.settings.get();
+      return {
+        notifyOnNeedsYou: all.notifyOnNeedsYou !== false,
+        notifyOnDone: all.notifyOnDone !== false,
+        onlyBotsDefault: Boolean(all.onlyBotsDefault),
+        pollIntervalSeconds: Math.min(60, Math.max(2, Number(all.pollIntervalSeconds) || 3)),
+        orcaCliPath: typeof all.orcaCliPath === 'string' ? all.orcaCliPath : '',
+      };
+    } catch {
+      return latestSnapshot.settings;
+    }
+  }
+
+  async function fetchOpenAgents(cliPath: string): Promise<Map<string, OpenAgentItem> | null> {
+    const bin = resolveOrcaCli(cliPath);
+    if (!bin) return null;
+    try {
+      const { stdout } = await execFileAsync(bin, ['agent', 'list', '--json'], {
+        timeout: 4500,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { agents?: OpenAgentItem[] } };
+      const agents = parsed?.result?.agents;
+      if (!Array.isArray(agents)) return null;
+      const map = new Map<string, OpenAgentItem>();
+      for (const a of agents) {
+        if (a.orcaSessionId) map.set(a.orcaSessionId.toLowerCase(), a);
+      }
+      return map;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchWorktreePs(cliPath: string): Promise<{ items: PsWorktree[]; ok: boolean }> {
+    const bin = resolveOrcaCli(cliPath);
+    if (!bin) return { items: [], ok: false };
+    try {
+      const { stdout } = await execFileAsync(bin, ['worktree', 'ps', '--since', '7d', '--limit', '80', '--json'], {
+        timeout: 6000,
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { worktrees?: PsWorktree[] } };
+      const worktrees = parsed?.result?.worktrees;
+      return { items: Array.isArray(worktrees) ? worktrees : [], ok: true };
+    } catch {
+      return { items: [], ok: false };
+    }
+  }
+
+  async function fetchBotChatsMeta(cliPath: string, botNames: string[]): Promise<Map<string, BotChatMeta>> {
+    const map = new Map<string, BotChatMeta>();
+    const bin = resolveOrcaCli(cliPath);
+    if (!bin || botNames.length === 0) return map;
+
+    await Promise.all(
+      botNames.map(async (botName) => {
+        try {
+          const { stdout } = await execFileAsync(bin, ['bot', 'chats', '--bot', botName, '--json'], {
+            timeout: 4500,
+            maxBuffer: 2 * 1024 * 1024,
+          });
+          const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { chats?: BotChatMeta[] } };
+          for (const c of parsed?.result?.chats || []) {
+            if (c.id) map.set(c.id.toLowerCase(), c);
+          }
+        } catch {
+          // ignore per-bot failures
+        }
+      })
+    );
+    return map;
+  }
+
+  async function fetchLiveWorkers(cliPath: string): Promise<OrchestrationWorker[]> {
+    const bin = resolveOrcaCli(cliPath);
+    if (!bin) return [];
+    try {
+      const { stdout } = await execFileAsync(bin, ['orchestration', 'worker-list', '--json'], {
+        timeout: 5000,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { workers?: OrchestrationWorker[] } };
+      const list = parsed?.result?.workers;
+      if (!Array.isArray(list)) return [];
+      return list.filter((w) => w.liveness === 'live' || w.outcome === 'in_progress' || w.terminalState === 'active').slice(0, 20);
+    } catch {
+      return [];
+    }
+  }
+
+  async function loadJustCompleted(): Promise<void> {
+    try {
+      const saved = await orca.storage.get(JUST_COMPLETED_STORAGE_KEY);
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        justCompletedMap = saved as Record<string, number>;
+      }
+    } catch {
+      justCompletedMap = {};
+    }
+  }
+
+  async function saveJustCompleted(): Promise<void> {
+    const cutoff = Date.now() - JUST_COMPLETED_TTL_MS;
+    const pruned: Record<string, number> = {};
+    for (const [k, ts] of Object.entries(justCompletedMap)) {
+      if (typeof ts === 'number' && ts >= cutoff) pruned[k] = ts;
+    }
+    justCompletedMap = pruned;
+    try {
+      await orca.storage.set(JUST_COMPLETED_STORAGE_KEY, pruned);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function maybeNotify(entries: RadarEntry[], settings: RadarSettings): Promise<boolean> {
+    if (!initialized) {
+      for (const e of entries) lastKnownBucket.set(e.key, e.bucket);
+      initialized = true;
+      return false;
+    }
+
+    const now = Date.now();
+    let changedJustCompleted = false;
+
+    for (const e of entries) {
+      const prev = lastKnownBucket.get(e.key);
+      lastKnownBucket.set(e.key, e.bucket);
+
+      // If a task starts working again, clear any stale just-completed badge
+      if (e.bucket === 'working' && e.key in justCompletedMap) {
+        delete justCompletedMap[e.key];
+        e.justCompletedAt = null;
+        changedJustCompleted = true;
+      }
+
+      if (prev === e.bucket) continue;
+
+      // Track working -> completed ONLY for top-level Bot conversations (exclude delegated sub-bot chats & code workers)
+      const isTopLevelBotChat = e.isBot && !e.delegatedFrom;
+      if (isTopLevelBotChat && prev === 'working' && (e.bucket === 'closable' || e.bucket === 'home_idle' || e.bucket === 'just_done')) {
+        justCompletedMap[e.key] = now;
+        e.justCompletedAt = now;
+        e.bucket = 'just_done';
+        changedJustCompleted = true;
+      }
+
+      const lastSent = lastNotifyAt.get(e.key) || 0;
+      if (now - lastSent < NOTIFY_COOLDOWN_MS) continue;
+
+      if (e.bucket === 'interrupted' && settings.notifyOnNeedsYou) {
+        lastNotifyAt.set(e.key, now);
+        await orca.host.call('notifications.show', {
+          title: `⚠️ ${e.name} 异常中断`,
+          body: `${e.interruptReason || '模型/会话异常'}：${e.lastMessage || e.title}`,
+        }).catch(() => {});
+      } else if (e.bucket === 'needs_you' && settings.notifyOnNeedsYou) {
+        lastNotifyAt.set(e.key, now);
+        await orca.host.call('notifications.show', {
+          title: `🤖 ${e.name} 需要你确认`,
+          body: e.lastMessage || e.title || '等待你的确认或授权',
+        }).catch(() => {});
+      } else if (isTopLevelBotChat && prev === 'working' && e.bucket === 'just_done' && settings.notifyOnDone) {
+        lastNotifyAt.set(e.key, now);
+        await orca.host.call('notifications.show', {
+          title: `✅ ${e.name} 任务刚完成`,
+          body: e.lastMessage || e.title || '上次进行中的任务已转为完成，点击查看结果',
+        }).catch(() => {});
+      }
+    }
+
+    if (changedJustCompleted) {
+      await saveJustCompleted();
+    }
+    return changedJustCompleted;
+  }
+
+  async function updateStatusBar(snapshot: RadarSnapshot): Promise<void> {
+    const { interrupted, needsYou, working, closable, justCompleted } = snapshot.counts;
+    let text = '全员空闲';
+
+    if (interrupted > 0) {
+      text = justCompleted > 0 ? `${interrupted} 异常 · ${justCompleted} 刚完成` : `${interrupted} 异常中断`;
+    } else if (needsYou > 0) {
+      text = working > 0 ? `${needsYou} 待确认 · ${working} 进行中` : `${needsYou} 待确认`;
+    } else if (justCompleted > 0) {
+      text = working > 0 ? `${justCompleted} 刚完成 · ${working} 进行中` : `${justCompleted} 刚完成`;
+    } else if (working > 0) {
+      text = closable > 0 ? `${working} 进行中 · ${closable} 可关闭` : `${working} 进行中`;
+    } else if (closable > 0) {
+      text = `${closable} 可关闭`;
+    }
+
+    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 刚完成: ${justCompleted} | 进行中: ${working} | 可关闭: ${closable}（点击刷新）`;
+    await orca.host.call('statusBar.update', {
+      id: 'bot-radar-status',
+      icon: 'bot',
+      text,
+      tone: 'neutral',
+      tooltip,
+      visible: true,
+    }).catch(() => {});
+  }
+
+  function buildGraph(
+    entries: RadarEntry[],
+    psItems: PsWorktree[],
+    liveWorkers: OrchestrationWorker[]
+  ): RadarGraph {
+    const nodeMap = new Map<string, GraphNode>();
+    const sessionToNode = new Map<string, string>();
+    const workerTermToNode = new Map<string, string>();
+    const wsIdToNode = new Map<string, string>();
+
+    const byWs = new Map<string, RadarEntry[]>();
+    for (const e of entries) {
+      const arr = byWs.get(e.workspaceId) || [];
+      arr.push(e);
+      byWs.set(e.workspaceId, arr);
+    }
+
+    const liveWorkerByWs = new Map<string, OrchestrationWorker>();
+    for (const lw of liveWorkers) {
+      if (lw.workspace) liveWorkerByWs.set(lw.workspace, lw);
+    }
+
+    for (const [wsId, wsEntries] of byWs.entries()) {
+      const primary = wsEntries[0];
+      const isBot = primary.isBot;
+      let aggBucket: BucketKind = 'home_idle';
+      let bestTerminal: string | null = null;
+      let bestMsg = '';
+      let bestSub = '';
+      let bestTool: string | null = null;
+      let bestAgent: string | null = primary.agentType;
+      let maxUpdated = 0;
+
+      for (const e of wsEntries) {
+        aggBucket = pickHigherBucket(aggBucket, e.bucket);
+        if (!bestTerminal && e.terminalId) bestTerminal = e.terminalId;
+        if (!bestMsg && e.lastMessage) bestMsg = e.lastMessage;
+        if (!bestSub && e.title && e.title !== 'Home' && e.title !== '主对话') bestSub = e.title;
+        if (!bestTool && e.toolName) bestTool = e.toolName;
+        if (!bestAgent && e.agentType) bestAgent = e.agentType;
+        if (e.updatedAt > maxUpdated) maxUpdated = e.updatedAt;
+      }
+
+      const lw = liveWorkerByWs.get(wsId);
+      if (lw && aggBucket === 'home_idle') aggBucket = 'working';
+      if (!isBot && aggBucket === 'home_idle' && !lw) continue;
+
+      const nodeId = isBot ? `bot:${wsId}` : `worker:${wsId}`;
+      nodeMap.set(nodeId, {
+        id: nodeId,
+        kind: isBot ? 'bot' : 'worker',
+        name: primary.name,
+        shortName: isBot ? shortenBotName(primary.name) : cleanSnippet(primary.name, 26),
+        subtitle: cleanSnippet(bestSub || (isBot ? '常驻 Bot' : primary.project), 34),
+        bucket: aggBucket,
+        rawState: primary.rawState,
+        agentType: lw?.agent || bestAgent,
+        toolName: bestTool,
+        lastMessage: bestMsg,
+        workspaceId: wsId,
+        terminalId: bestTerminal,
+        updatedAt: maxUpdated,
+      });
+      wsIdToNode.set(wsId, nodeId);
+
+      for (const e of wsEntries) {
+        if (e.sessionId) sessionToNode.set(e.sessionId.toLowerCase(), nodeId);
+      }
+      if (lw?.terminal) workerTermToNode.set(lw.terminal.toLowerCase(), nodeId);
+    }
+
+    const botNameToNode = new Map<string, string>();
+    for (const n of nodeMap.values()) {
+      if (n.kind === 'bot') botNameToNode.set(n.name, n.id);
+    }
+
+    for (const wt of psItems) {
+      const wsNodeId = (wt.worktreeId && wsIdToNode.get(wt.worktreeId))
+        || (wt.botHome && wt.bot ? botNameToNode.get(wt.bot) : undefined);
+      if (!wsNodeId) continue;
+      for (const ag of wt.agents || []) {
+        if (ag.orcaSessionId) sessionToNode.set(ag.orcaSessionId.toLowerCase(), wsNodeId);
+        const paneUuid = extractSessionUuid(ag.paneKey);
+        if (paneUuid) sessionToNode.set(paneUuid, wsNodeId);
+      }
+    }
+
+    const edgeMap = new Map<string, GraphEdge>();
+    const now = Date.now();
+
+    for (const wt of psItems) {
+      const targetNodeId = (wt.worktreeId && wsIdToNode.get(wt.worktreeId))
+        || (wt.botHome && wt.bot ? botNameToNode.get(wt.bot) : undefined);
+      if (!targetNodeId) continue;
+      const targetNode = nodeMap.get(targetNodeId);
+      if (!targetNode) continue;
+
+      if (!wt.botHome && wt.bot && botNameToNode.has(wt.bot)) {
+        const ownerBotId = botNameToNode.get(wt.bot)!;
+        if (ownerBotId !== targetNodeId) {
+          const edgeKey = `${ownerBotId}->${targetNodeId}`;
+          const active = targetNode.bucket === 'working' || targetNode.bucket === 'needs_you';
+          edgeMap.set(edgeKey, {
+            id: edgeKey,
+            from: ownerBotId,
+            to: targetNodeId,
+            kind: 'worker',
+            label: cleanSnippet(targetNode.subtitle || '子工作区', 16),
+            bucket: targetNode.bucket,
+            active,
+            updatedAt: targetNode.updatedAt || now,
+          });
+        }
+      }
+
+      for (const ag of wt.agents || []) {
+        const agState = (ag.state || '').toLowerCase();
+        const agUpdated = ag.updatedAt || ag.lastActivityAt || wt.lastActivityAt || 0;
+        const agActive = agState === 'working' || agState === 'blocked' || agState === 'waiting';
+        const agBucket: BucketKind =
+          agState === 'blocked' || agState === 'waiting'
+            ? 'needs_you'
+            : agState === 'working'
+              ? 'working'
+              : 'closable';
+
+        const fromUuid = extractSessionUuid(ag.prompt) || extractSessionUuid(ag.parentPaneKey);
+        if (fromUuid && sessionToNode.has(fromUuid)) {
+          const fromId = sessionToNode.get(fromUuid)!;
+          if (fromId !== targetNodeId) {
+            const edgeKey = `${fromId}->${targetNodeId}`;
+            const prev = edgeMap.get(edgeKey);
+            const label = cleanSnippet(extractPromptSubject(ag.prompt) || ag.taskTitle || '协同派发', 18);
+            if (!prev || agActive || agUpdated > prev.updatedAt) {
+              edgeMap.set(edgeKey, {
+                id: edgeKey,
+                from: fromId,
+                to: targetNodeId,
+                kind: targetNode.kind === 'worker' ? 'worker' : 'delegate',
+                label,
+                bucket: prev ? pickHigherBucket(prev.bucket, agBucket) : agBucket,
+                active: Boolean(prev?.active || agActive),
+                updatedAt: Math.max(prev?.updatedAt || 0, agUpdated),
+              });
+            }
+          }
+        }
+
+        const swTerm = extractStructWorkerId(ag.prompt);
+        if (swTerm && workerTermToNode.has(swTerm)) {
+          const workerNodeId = workerTermToNode.get(swTerm)!;
+          if (workerNodeId !== targetNodeId) {
+            const edgeKey = `${targetNodeId}->${workerNodeId}`;
+            if (!edgeMap.has(edgeKey)) {
+              const wNode = nodeMap.get(workerNodeId);
+              edgeMap.set(edgeKey, {
+                id: edgeKey,
+                from: targetNodeId,
+                to: workerNodeId,
+                kind: 'worker',
+                label: cleanSnippet(wNode?.subtitle || '执行 Worker', 18),
+                bucket: wNode?.bucket || 'working',
+                active: Boolean(wNode && (wNode.bucket === 'working' || wNode.bucket === 'needs_you')),
+                updatedAt: wNode?.updatedAt || now,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const nodes = Array.from(nodeMap.values()).sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'bot' ? -1 : 1;
+      if (a.kind === 'bot') return botSortKey(a.name).localeCompare(botSortKey(b.name));
+      if (BUCKET_PRIORITY[a.bucket] !== BUCKET_PRIORITY[b.bucket]) {
+        return BUCKET_PRIORITY[a.bucket] - BUCKET_PRIORITY[b.bucket];
+      }
+      return b.updatedAt - a.updatedAt;
+    });
+
+    const edges = Array.from(edgeMap.values()).sort((a, b) => {
+      if (a.active !== b.active) return a.active ? -1 : 1;
+      return b.updatedAt - a.updatedAt;
+    });
+
+    return { nodes, edges };
+  }
+
+  async function doRefresh(): Promise<RadarSnapshot> {
+    const settings = await readSettings();
+    const [wsResult, psResult, liveWorkers, openAgentsMap] = await Promise.all([
+      orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({
+        workspaces: [],
+        truncated: false,
+      })),
+      fetchWorktreePs(settings.orcaCliPath),
+      fetchLiveWorkers(settings.orcaCliPath),
+      fetchOpenAgents(settings.orcaCliPath),
+    ]);
+
+    const psByPath = new Map<string, PsWorktree>();
+    const psById = new Map<string, PsWorktree>();
+    const sessionToBotName = new Map<string, string>();
+    const botNamesSet = new Set<string>();
+
+    for (const wt of psResult.items) {
+      if (wt.path) psByPath.set(wt.path, wt);
+      if (wt.worktreeId) psById.set(wt.worktreeId, wt);
+      if (wt.botHome && wt.bot) botNamesSet.add(wt.bot);
+      const ownerName = wt.bot || wt.displayName || '';
+      if (ownerName) {
+        for (const ag of wt.agents || []) {
+          if (ag.orcaSessionId) sessionToBotName.set(ag.orcaSessionId.toLowerCase(), ownerName);
+          const u = extractSessionUuid(ag.paneKey);
+          if (u) sessionToBotName.set(u, ownerName);
+        }
+      }
+    }
+
+    const wsList = wsResult.workspaces || [];
+    for (const w of wsList) {
+      const ps = psByPath.get(w.path) || psById.get(w.id);
+      if (looksLikeBotHome(w.path, w.project, ps?.botHome)) {
+        botNamesSet.add(ps?.bot || w.name);
+      }
+    }
+
+    // Fetch exact Bot chat metadata (title, home: true/false, closed: true/false)
+    const chatMetaMap = await fetchBotChatsMeta(settings.orcaCliPath, Array.from(botNamesSet));
+
+    const activeWorkspaces = wsList.filter((w) => {
+      const ps = psByPath.get(w.path) || psById.get(w.id);
+      const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
+      const st = w.status?.state;
+      return isBot || st === 'working' || st === 'permission' || st === 'done' || w.status?.unread;
+    });
+
+    const agentsByWorkspace = new Map<
+      string,
+      {
+        terminalId: string | null;
+        title: string | null;
+        agent: string | null;
+        state: 'working' | 'blocked' | 'waiting' | 'done';
+        stateStartedAt: number;
+        sessionId?: string | null;
+        task?: { title: string } | null;
+      }[]
+    >();
+
+    await Promise.all(
+      activeWorkspaces.slice(0, 25).map(async (w) => {
+        try {
+          const res = await orca.host.call('agents.list', { workspaceId: w.id });
+          if (res?.agents?.length) agentsByWorkspace.set(w.id, res.agents);
+        } catch {
+          // ignore
+        }
+      })
+    );
+
+    const entries: RadarEntry[] = [];
+    const now = Date.now();
+
+    for (const w of wsList) {
+      const ps = psByPath.get(w.path) || psById.get(w.id);
+      const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
+      const displayName = isBot
+        ? (ps?.bot || ps?.displayName || w.name || 'Bot')
+        : (w.name || w.branch || ps?.displayName || '工作区');
+      const botName = isBot ? displayName : (ps?.bot || null);
+      const projectName = w.project || ps?.repo || (isBot ? 'Bots' : '工作区');
+
+      const hostAgents = agentsByWorkspace.get(w.id) || [];
+      const psAgents = ps?.agents || [];
+      const wsLiveEvents = Array.from(liveEvents.values()).filter(
+        (ev) => ev.workspaceListId === w.id || ev.workspaceId === w.id
+      );
+
+      const seenSessions = new Set<string>();
+      const seenKeys = new Set<string>();
+
+      for (const pa of psAgents.slice(0, 12)) {
+        const sid = pa.orcaSessionId ? pa.orcaSessionId.toLowerCase() : null;
+        if (sid && seenSessions.has(sid)) continue;
+
+        const chatMeta = sid ? chatMetaMap.get(sid) : undefined;
+        // Skip chats already closed in Orca or no longer open in `orca agent list`
+        if (chatMeta?.closed) continue;
+        if (sid && openAgentsMap && !openAgentsMap.has(sid)) continue;
+
+        const matchHost = hostAgents.find(
+          (ag) =>
+            (sid && ag.sessionId && ag.sessionId.toLowerCase() === sid) ||
+            (pa.taskTitle && ag.task?.title === pa.taskTitle)
+        );
+        const matchEv = wsLiveEvents.find(
+          (ev) =>
+            (sid && ev.sessionId && ev.sessionId.toLowerCase() === sid) ||
+            (pa.paneKey && ev.paneKey === pa.paneKey)
+        );
+
+        const key = `${w.id}::${sid || pa.paneKey || 'ps'}`;
+        if (seenKeys.has(key)) continue;
+        if (sid) seenSessions.add(sid);
+        seenKeys.add(key);
+
+        const openAg = sid ? openAgentsMap?.get(sid) : undefined;
+        const psState = (openAg?.state || pa.state || 'done').toLowerCase();
+        const psUpdated = Math.max(
+          openAg?.updatedAt || 0,
+          pa.updatedAt || 0,
+          pa.lastActivityAt || 0,
+          chatMeta?.lastActivityAt || 0,
+          ps?.lastActivityAt || 0,
+          w.status?.lastActivityAt || 0
+        );
+        // Trust live `orca agent list` state as ground truth; only let a brand-new push event (<2.5s) override it
+        let rawState = psState;
+        const freshEv = matchEv && (now - matchEv.receivedAt) < 2500 ? matchEv : null;
+        if (freshEv && (!openAg || freshEv.receivedAt >= (openAg.updatedAt || 0))) {
+          rawState = freshEv.state;
+        } else if (!openAg && matchHost && (matchHost.stateStartedAt || 0) >= psUpdated) {
+          rawState = matchHost.state;
+        }
+
+        const updatedAt = Math.max(psUpdated, freshEv?.receivedAt || 0, matchHost?.stateStartedAt || 0);
+        const isHome = Boolean(chatMeta?.home);
+        const fromUuid = extractSessionUuid(pa.prompt) || extractSessionUuid(pa.parentPaneKey);
+        const delegatedFromRaw = fromUuid
+          ? (sessionToBotName.get(fromUuid) || null)
+          : (!isBot ? (ps?.bot || null) : null);
+        const delegatedFrom = delegatedFromRaw && delegatedFromRaw !== displayName ? delegatedFromRaw : null;
+        const delegationLabel = extractPromptSubject(pa.prompt);
+
+        const openTitle = openAg?.title && openAg.title !== displayName ? openAg.title : '';
+        const rawTitle =
+          (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
+          openTitle ||
+          pa.taskTitle ||
+          delegationLabel ||
+          (isHome ? 'Home 主入口' : displayName);
+
+        // Fallback: if latest prompt was overwritten by a worker reply, infer delegator from title prefix "<BotName>: ..."
+        let titleDelegator: string | null = null;
+        if (!delegatedFrom && rawTitle.includes(':')) {
+          const prefix = rawTitle.split(':')[0].trim();
+          if (botNamesSet.has(prefix) && prefix !== displayName) {
+            titleDelegator = prefix;
+          }
+        }
+        const finalDelegatedFrom = delegatedFrom || titleDelegator;
+        const cleanTitle =
+          finalDelegatedFrom && rawTitle.startsWith(`${finalDelegatedFrom}:`)
+            ? rawTitle.slice(finalDelegatedFrom.length + 1).trim() || rawTitle
+            : rawTitle;
+
+        const outcome = matchEv?.outcome || pa.mainAgent?.outcome || null;
+        const lastMsg = cleanSnippet(pa.lastAssistantMessage || chatMeta?.lastSaid);
+        const interruptReason = detectInterruptReason({
+          rawState,
+          outcome,
+          interrupted: Boolean(pa.interrupted),
+          lastMessage: lastMsg,
+          prompt: pa.prompt || chatMeta?.lastAsked,
+          isHome,
+        });
+
+        let bucket: BucketKind;
+        if (rawState === 'blocked' || rawState === 'waiting' || rawState === 'permission') {
+          bucket = 'needs_you';
+        } else if (rawState === 'working' || rawState === 'running') {
+          bucket = 'working';
+        } else if (interruptReason) {
+          bucket = 'interrupted';
+        } else if (isHome) {
+          bucket = 'home_idle';
+        } else {
+          bucket = 'closable';
+        }
+
+        const terminalId = matchHost?.terminalId || matchEv?.terminalId || null;
+        entries.push({
+          key,
+          workspaceId: w.id,
+          terminalId,
+          sessionId: pa.orcaSessionId || matchHost?.sessionId || null,
+          name: displayName,
+          botName,
+          project: projectName,
+          isBot,
+          isHome,
+          canDirectClose: Boolean(!isBot && terminalId),
+          agentType: matchHost?.agent || pa.agentType || null,
+          title: cleanTitle,
+          bucket,
+          rawState,
+          outcome,
+          interruptReason,
+          justCompletedAt: justCompletedMap[key] || null,
+          waitingOnChildren: false,
+          toolName: pa.toolName || null,
+          lastMessage: lastMsg,
+          delegatedFrom: finalDelegatedFrom,
+          delegatedFromSessionId: fromUuid,
+          delegationLabel,
+          updatedAt: updatedAt || now,
+          stateStartedAt: matchHost?.stateStartedAt || matchEv?.stateStartedAt || updatedAt || now,
+        });
+      }
+
+      // Fallback only when psAgents was empty
+      if (seenKeys.size === 0) {
+        for (const ag of hostAgents) {
+          const sid = ag.sessionId ? ag.sessionId.toLowerCase() : null;
+          if (sid && seenSessions.has(sid)) continue;
+          const title = ag.task?.title || (ag.title && ag.title !== displayName ? ag.title : '主对话');
+          const key = `${w.id}::${sid || ag.terminalId || title}`;
+          if (seenKeys.has(key)) continue;
+          seenKeys.add(key);
+
+          const updatedAt = Math.max(ag.stateStartedAt || 0, w.status?.lastActivityAt || 0);
+          const bucket: BucketKind =
+            ag.state === 'blocked' || ag.state === 'waiting'
+              ? 'needs_you'
+              : ag.state === 'working'
+                ? 'working'
+                : isBot
+                  ? 'home_idle'
+                  : 'closable';
+
+          entries.push({
+            key,
+            workspaceId: w.id,
+            terminalId: ag.terminalId || null,
+            sessionId: ag.sessionId || null,
+            name: displayName,
+            botName,
+            project: projectName,
+            isBot,
+            isHome: isBot,
+            canDirectClose: Boolean(!isBot && ag.terminalId),
+            agentType: ag.agent || null,
+            title,
+            bucket,
+            rawState: ag.state,
+            outcome: null,
+            interruptReason: null,
+            justCompletedAt: justCompletedMap[key] || null,
+            waitingOnChildren: false,
+            toolName: null,
+            lastMessage: '',
+            delegatedFrom: !isBot && botName && botName !== displayName ? botName : null,
+            delegatedFromSessionId: null,
+            delegationLabel: '',
+            updatedAt: updatedAt || now,
+            stateStartedAt: ag.stateStartedAt || updatedAt || now,
+          });
+        }
+      }
+
+      // Catch any still-open sessions from `orca agent list` that weren't in `worktree ps` (e.g. >7d old or other worktrees)
+      if (openAgentsMap) {
+        for (const [sid, oa] of openAgentsMap.entries()) {
+          if (seenSessions.has(sid)) continue;
+          if (oa.worktreeId !== w.id && oa.workspace !== displayName) continue;
+          const chatMeta = chatMetaMap.get(sid);
+          if (chatMeta?.closed) continue;
+
+          const key = `${w.id}::${sid}`;
+          if (seenKeys.has(key)) continue;
+          seenSessions.add(sid);
+          seenKeys.add(key);
+
+          const rawState = (oa.state || 'done').toLowerCase();
+          const isHome = Boolean(chatMeta?.home);
+          const lastMsg = cleanSnippet(oa.lastAssistantMessage || chatMeta?.lastSaid);
+          const interruptReason = detectInterruptReason({
+            rawState,
+            outcome: null,
+            interrupted: false,
+            lastMessage: lastMsg,
+            prompt: chatMeta?.lastAsked,
+            isHome,
+          });
+          const cleanTitle =
+            (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
+            (oa.title && oa.title !== displayName ? oa.title : '') ||
+            (isHome ? 'Home 主入口' : displayName);
+
+          const bucket: BucketKind =
+            rawState === 'blocked' || rawState === 'waiting' || rawState === 'permission'
+              ? 'needs_you'
+              : rawState === 'working' || rawState === 'running'
+                ? 'working'
+                : interruptReason
+                  ? 'interrupted'
+                  : isHome
+                    ? 'home_idle'
+                    : 'closable';
+
+          entries.push({
+            key,
+            workspaceId: w.id,
+            terminalId: null,
+            sessionId: oa.orcaSessionId || sid,
+            name: displayName,
+            botName,
+            project: projectName,
+            isBot,
+            isHome,
+            canDirectClose: false,
+            agentType: oa.agent || null,
+            title: cleanTitle,
+            bucket,
+            rawState,
+            outcome: null,
+            interruptReason,
+            justCompletedAt: justCompletedMap[key] || null,
+            waitingOnChildren: false,
+            toolName: null,
+            lastMessage: lastMsg,
+            delegatedFrom: !isBot && botName && botName !== displayName ? botName : null,
+            delegatedFromSessionId: null,
+            delegationLabel: '',
+            updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || w.status?.lastActivityAt || now,
+            stateStartedAt: oa.updatedAt || now,
+          });
+        }
+      }
+
+      // Guarantee every permanent Bot has a home_idle anchor so all 8 Bots stay visible
+      if (isBot && !entries.some((e) => e.workspaceId === w.id)) {
+        entries.push({
+          key: `${w.id}::home`,
+          workspaceId: w.id,
+          terminalId: null,
+          sessionId: null,
+          name: displayName,
+          botName,
+          project: projectName,
+          isBot: true,
+          isHome: true,
+          canDirectClose: false,
+          agentType: null,
+          title: 'Home 主入口',
+          bucket: 'home_idle',
+          rawState: 'idle',
+          outcome: null,
+          interruptReason: null,
+          justCompletedAt: justCompletedMap[`${w.id}::home`] || null,
+          waitingOnChildren: false,
+          toolName: null,
+          lastMessage: '',
+          delegatedFrom: null,
+          delegatedFromSessionId: null,
+          delegationLabel: '',
+          updatedAt: w.status?.lastActivityAt || 0,
+          stateStartedAt: 0,
+        });
+      }
+    }
+
+    // Reconcile against `orca agent list`: ensure ZERO open sessions are missed even if workspace.list truncated them
+    if (openAgentsMap) {
+      const coveredSids = new Set(entries.map((e) => (e.sessionId || '').toLowerCase()).filter(Boolean));
+      for (const [sid, oa] of openAgentsMap.entries()) {
+        if (coveredSids.has(sid)) continue;
+        const chatMeta = chatMetaMap.get(sid);
+        if (chatMeta?.closed) continue;
+        const wsId = oa.worktreeId || '';
+        const name = oa.workspace || '工作区';
+        const isBot = botNamesSet.has(name);
+        const isHome = Boolean(chatMeta?.home);
+        const rawState = (oa.state || 'done').toLowerCase();
+        const lastMsg = cleanSnippet(oa.lastAssistantMessage || chatMeta?.lastSaid);
+        const interruptReason = detectInterruptReason({
+          rawState,
+          outcome: null,
+          interrupted: false,
+          lastMessage: lastMsg,
+          prompt: chatMeta?.lastAsked,
+          isHome,
+        });
+        const bucket: BucketKind =
+          rawState === 'blocked' || rawState === 'waiting' || rawState === 'permission'
+            ? 'needs_you'
+            : rawState === 'working' || rawState === 'running'
+              ? 'working'
+              : interruptReason
+                ? 'interrupted'
+                : isHome
+                  ? 'home_idle'
+                  : 'closable';
+        const cleanTitle =
+          (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
+          (oa.title && oa.title !== name ? oa.title : '') ||
+          (isHome ? 'Home 主入口' : name);
+        entries.push({
+          key: `${wsId || 'open'}::${sid}`,
+          workspaceId: wsId,
+          terminalId: null,
+          sessionId: oa.orcaSessionId || sid,
+          name,
+          botName: isBot ? name : null,
+          project: isBot ? 'Bots' : '工作区',
+          isBot,
+          isHome,
+          canDirectClose: false,
+          agentType: oa.agent || null,
+          title: cleanTitle,
+          bucket,
+          rawState,
+          outcome: null,
+          interruptReason,
+          justCompletedAt: justCompletedMap[`${wsId || 'open'}::${sid}`] || null,
+          waitingOnChildren: false,
+          toolName: null,
+          lastMessage: lastMsg,
+          delegatedFrom: null,
+          delegatedFromSessionId: null,
+          delegationLabel: '',
+          updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || now,
+          stateStartedAt: oa.updatedAt || now,
+        });
+      }
+    }
+
+    // Safety protection: only promote the exact parent session that spawned an active child (never unrelated old chats)
+    const activeParentSessionIds = new Set<string>();
+    for (const e of entries) {
+      if ((e.bucket === 'working' || e.bucket === 'needs_you') && e.delegatedFromSessionId) {
+        activeParentSessionIds.add(e.delegatedFromSessionId.toLowerCase());
+      }
+    }
+    for (const e of entries) {
+      if (e.bucket === 'closable' && e.sessionId && activeParentSessionIds.has(e.sessionId.toLowerCase())) {
+        e.bucket = 'working';
+        e.waitingOnChildren = true;
+      }
+    }
+
+    entries.sort((a, b) => {
+      if (BUCKET_PRIORITY[a.bucket] !== BUCKET_PRIORITY[b.bucket]) {
+        return BUCKET_PRIORITY[a.bucket] - BUCKET_PRIORITY[b.bucket];
+      }
+      const aJust = a.justCompletedAt ? 1 : 0;
+      const bJust = b.justCompletedAt ? 1 : 0;
+      if (aJust !== bJust) return bJust - aJust;
+      if (a.isBot !== b.isBot) return a.isBot ? -1 : 1;
+      return b.updatedAt - a.updatedAt;
+    });
+
+    // Ensure delegated sub-bot chats & code workers never carry a justCompletedAt badge,
+    // and any unread just-completed top-level chat stays in `just_done` (NEVER `closable` until marked read!)
+    for (const e of entries) {
+      if (!e.isBot || e.delegatedFrom) {
+        e.justCompletedAt = null;
+      } else if (e.justCompletedAt && (e.bucket === 'closable' || e.bucket === 'home_idle')) {
+        e.bucket = 'just_done';
+      }
+    }
+
+    await maybeNotify(entries, settings);
+
+    // Re-sort after maybeNotify may have promoted freshly finished entries to `just_done`
+    entries.sort((a, b) => {
+      if (BUCKET_PRIORITY[a.bucket] !== BUCKET_PRIORITY[b.bucket]) {
+        return BUCKET_PRIORITY[a.bucket] - BUCKET_PRIORITY[b.bucket];
+      }
+      if (a.isBot !== b.isBot) return a.isBot ? -1 : 1;
+      return b.updatedAt - a.updatedAt;
+    });
+
+    const graph = buildGraph(entries, psResult.items, liveWorkers);
+    const botWorkspaceIds = new Set(entries.filter((e) => e.isBot).map((e) => e.workspaceId));
+    const closableEntries = entries.filter((e) => e.bucket === 'closable');
+
+    const snapshot: RadarSnapshot = {
+      updatedAt: Date.now(),
+      counts: {
+        interrupted: entries.filter((e) => e.bucket === 'interrupted').length,
+        needsYou: entries.filter((e) => e.bucket === 'needs_you').length,
+        working: entries.filter((e) => e.bucket === 'working').length,
+        closable: closableEntries.length,
+        closableDirect: closableEntries.filter((e) => e.canDirectClose).length,
+        justCompleted: entries.filter((e) => e.bucket === 'just_done').length,
+        homeIdle: entries.filter((e) => e.bucket === 'home_idle').length,
+        totalBots: botWorkspaceIds.size,
+      },
+      platform: process.platform,
+      entries,
+      graph,
+      settings,
+      cliAvailable: psResult.ok,
+    };
+
+    latestSnapshot = snapshot;
+    // Prune stale liveEvents older than 15s so old push events never linger
+    for (const [pk, ev] of liveEvents.entries()) {
+      if (now - ev.receivedAt > 15_000) liveEvents.delete(pk);
+    }
+
+    await updateStatusBar(snapshot);
+    orca.panels.post('state', snapshot);
+    return snapshot;
+  }
+
+  let refreshQueued = false;
+
+  function refreshNow(): Promise<RadarSnapshot> {
+    if (refreshInFlight) {
+      refreshQueued = true;
+      return refreshInFlight;
+    }
+    refreshInFlight = doRefresh().finally(() => {
+      refreshInFlight = null;
+      if (refreshQueued && !disposed) {
+        refreshQueued = false;
+        void refreshNow();
+      }
+    });
+    return refreshInFlight;
+  }
+
+  function scheduleRefresh(delayMs = 250): void {
+    if (disposed) return;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      if (!disposed) void refreshNow();
+    }, delayMs);
+  }
+
+  async function keepPanelOpen(): Promise<void> {
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    if (!bin) return;
+    setTimeout(() => {
+      if (disposed) return;
+      void execFileAsync(bin, ['plugin', 'open', 'local.bot-radar', '--panel', 'radar', '--json'], {
+        timeout: 3000,
+      }).catch(() => {});
+    }, 180);
+  }
+
+  async function focusEntry(
+    workspaceId: string,
+    terminalId?: string | null,
+    sessionId?: string | null,
+    botName?: string | null
+  ): Promise<{ ok: boolean }> {
+    let focused = false;
+    if (terminalId) {
+      try {
+        const res = await orca.host.call('terminal.focus', { terminalId });
+        if (res?.focused) focused = true;
+      } catch {
+        // fall through
+      }
+    }
+    if (!focused && sessionId && botName) {
+      const s = await readSettings();
+      const bin = resolveOrcaCli(s.orcaCliPath);
+      if (bin) {
+        try {
+          await execFileAsync(bin, ['bot', 'chats', 'open', `chat:${sessionId}`, '--bot', botName, '--focus', '--json'], {
+            timeout: 4000,
+          });
+          focused = true;
+        } catch {
+          // fall through
+        }
+      }
+    }
+    if (!focused && workspaceId) {
+      try {
+        await orca.host.call('workspace.open', { workspaceId });
+        focused = true;
+      } catch {
+        focused = false;
+      }
+    }
+    if (focused) {
+      await keepPanelOpen();
+    }
+    return { ok: focused };
+  }
+
+  function sleep(ms: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  async function sendCloseTabShortcutToOrca(): Promise<{ ok: boolean; error?: string }> {
+    if (process.platform === 'darwin') {
+      try {
+        await execFileAsync(
+          'osascript',
+          [
+            '-e',
+            'tell application "Orca" to activate',
+            '-e',
+            'delay 0.08',
+            '-e',
+            'tell application "System Events" to tell process "Orca" to keystroke "w" using command down',
+          ],
+          { timeout: 4000 }
+        );
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+
+    if (process.platform === 'win32') {
+      try {
+        const psScript = [
+          '$ws = New-Object -ComObject WScript.Shell;',
+          '$null = $ws.AppActivate("Orca");',
+          'Start-Sleep -Milliseconds 100;',
+          '$ws.SendKeys("^w")',
+        ].join(' ');
+        await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+          timeout: 5000,
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+
+    // Linux: try xdotool (X11) then wtype (Wayland)
+    try {
+      await execFileAsync('xdotool', ['key', '--clearmodifiers', 'ctrl+w'], { timeout: 3500 });
+      return { ok: true };
+    } catch {
+      try {
+        await execFileAsync('wtype', ['-M', 'ctrl', 'w', '-m', 'ctrl'], { timeout: 3500 });
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: `Linux 自动关闭需安装 xdotool 或 wtype（或手动按 Ctrl+W）: ${err instanceof Error ? err.message : String(err)}`,
+        };
+      }
+    }
+  }
+
+  async function releasePluginFocusToMainWindow(): Promise<void> {
+    // Collapsing the right sidebar briefly guarantees keyboard focus leaves the isolated plugin iframe
+    // so Cmd+W reaches Orca's active chat tab reliably instead of being swallowed by the plugin webview.
+    try {
+      await orca.host.call('commands.run', { action: 'sidebar.right.toggle' });
+      await sleep(120);
+    } catch {
+      // ignore if unavailable
+    }
+  }
+
+  async function closeSingleChatViaGui(
+    bin: string,
+    cliPath: string,
+    entry: { sessionId: string | null; botName: string | null; workspaceId: string; isBot?: boolean },
+    options?: { skipSidebarToggle?: boolean }
+  ): Promise<{ ok: boolean; permissionError?: boolean; error?: string }> {
+    const sidLower = entry.sessionId ? entry.sessionId.toLowerCase() : null;
+    if (!options?.skipSidebarToggle) {
+      await releasePluginFocusToMainWindow();
+    }
+
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (entry.sessionId && entry.botName && entry.isBot !== false) {
+        try {
+          await execFileAsync(
+            bin,
+            ['bot', 'chats', 'open', `chat:${entry.sessionId}`, '--bot', entry.botName, '--focus', '--json'],
+            { timeout: 4500 }
+          );
+        } catch (err) {
+          if (entry.workspaceId) {
+            await orca.host.call('workspace.open', { workspaceId: entry.workspaceId }).catch(() => {});
+          } else {
+            return { ok: false, error: err instanceof Error ? err.message : String(err) };
+          }
+        }
+      } else if (entry.workspaceId) {
+        try {
+          await orca.host.call('workspace.open', { workspaceId: entry.workspaceId });
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        }
+      } else {
+        return { ok: false, error: 'missing focus target' };
+      }
+
+      await sleep(attempt === 0 ? 300 : 450);
+      const keyRes = await sendCloseTabShortcutToOrca();
+      if (!keyRes.ok) {
+        const lower = (keyRes.error || '').toLowerCase();
+        const isPerm = lower.includes('1002') || lower.includes('assistive') || lower.includes('not allowed');
+        return { ok: false, permissionError: isPerm, error: keyRes.error };
+      }
+      await sleep(280);
+
+      if (!sidLower) return { ok: true };
+      const openAfter = await fetchOpenAgents(cliPath);
+      if (!openAfter || !openAfter.has(sidLower)) {
+        return { ok: true };
+      }
+    }
+    return { ok: false, error: 'still open after retry' };
+  }
+
+  async function retrySingleSession(bin: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }> {
+    if (!sessionId) return { ok: false, error: '缺少会话 ID' };
+    const handle = sessionId.startsWith('orca_session_id:') ? sessionId : `orca_session_id:${sessionId}`;
+    const prompt = '上轮响应异常中断，请从断点继续完成当前任务并按原规则汇报。';
+    try {
+      await execFileAsync(bin, ['agent', 'send', handle, prompt, '--json'], { timeout: 8000 });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async function closeTerminalOnly(terminalId: string): Promise<boolean> {
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    if (!bin || !terminalId) return false;
+    try {
+      await execFileAsync(bin, ['terminal', 'close', '--terminal', terminalId, '--tab', '--json'], {
+        timeout: 4000,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function resetPollTimer(seconds: number): void {
+    if (pollTimer) clearInterval(pollTimer);
+    pollTimer = setInterval(() => {
+      if (!disposed) void refreshNow();
+    }, seconds * 1000);
+  }
+
+  const dAgent = orca.events.on('agent.status.changed', (ev) => {
+    liveEvents.set(ev.paneKey, {
+      workspaceId: ev.workspaceId,
+      workspaceListId: ev.workspaceListId,
+      paneKey: ev.paneKey,
+      terminalId: ev.terminalId,
+      title: ev.title,
+      state: ev.state,
+      outcome: ev.mainAgent?.outcome,
+      receivedAt: ev.receivedAt || Date.now(),
+      stateStartedAt: ev.mainAgent?.stateStartedAt || ev.receivedAt || Date.now(),
+      sessionId: ev.sessionId,
+    });
+    scheduleRefresh(150);
+  });
+
+  const dWsChanged = orca.events.on('workspace.changed', () => scheduleRefresh(400));
+  const dWsCreated = orca.events.on('workspace.created', () => scheduleRefresh(400));
+  const dWsRemoved = orca.events.on('workspace.removed', (ev) => {
+    for (const [paneKey, rec] of liveEvents.entries()) {
+      if (rec.workspaceId === ev.workspaceId || rec.workspaceListId === ev.workspaceListId) {
+        liveEvents.delete(paneKey);
+      }
+    }
+    scheduleRefresh(300);
+  });
+
+  const dSettings = orca.settings.onDidChange(async () => {
+    const s = await readSettings();
+    resetPollTimer(s.pollIntervalSeconds);
+    scheduleRefresh(150);
+  });
+
+  orca.panels.handle('getState', async () => {
+    if (!initialized) return await refreshNow();
+    scheduleRefresh(50);
+    return latestSnapshot;
+  });
+
+  orca.panels.handle('refresh', async () => await refreshNow());
+
+  orca.panels.handle('focus', async (payload: unknown) => {
+    const p = (payload || {}) as {
+      key?: string;
+      workspaceId?: string;
+      terminalId?: string | null;
+      sessionId?: string | null;
+      botName?: string | null;
+    };
+    return await focusEntry(p.workspaceId || '', p.terminalId, p.sessionId, p.botName);
+  });
+
+  orca.panels.handle('ackJustCompleted', async (payload: unknown) => {
+    const p = (payload || {}) as { key?: string; all?: boolean };
+    if (p.all) {
+      justCompletedMap = {};
+    } else if (p.key && p.key in justCompletedMap) {
+      delete justCompletedMap[p.key];
+    }
+    await saveJustCompleted();
+    return await refreshNow();
+  });
+
+  orca.panels.handle('retryOne', async (payload: unknown) => {
+    const p = (payload || {}) as { key?: string; sessionId?: string | null };
+    const fresh = await refreshNow();
+    const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
+    const sid = p.sessionId || target?.sessionId || null;
+    if (target && target.bucket !== 'interrupted') {
+      return { snapshot: fresh, ok: false, error: '该对话当前不是异常中断状态' };
+    }
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    if (!bin) return { snapshot: fresh, ok: false, error: '未找到 orca CLI' };
+    const res = await retrySingleSession(bin, sid);
+    await sleep(350);
+    const snap = await refreshNow();
+    return { snapshot: snap, ok: res.ok, error: res.error };
+  });
+
+  orca.panels.handle('retryAllInterrupted', async (payload: unknown) => {
+    const p = (payload || {}) as { keys?: string[] };
+    const keyFilter = Array.isArray(p.keys) && p.keys.length > 0 ? new Set(p.keys) : null;
+    const fresh = await refreshNow();
+    const targets = fresh.entries.filter(
+      (e) => e.bucket === 'interrupted' && e.sessionId && (!keyFilter || keyFilter.has(e.key))
+    );
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    if (!bin) return { snapshot: fresh, retried: 0, failed: targets.length };
+
+    let retried = 0;
+    let failed = 0;
+    for (const t of targets) {
+      const res = await retrySingleSession(bin, t.sessionId);
+      if (res.ok) retried++;
+      else failed++;
+      await sleep(180);
+    }
+    await sleep(350);
+    const snap = await refreshNow();
+    return { snapshot: snap, retried, failed };
+  });
+
+  orca.panels.handle('closeOne', async (payload: unknown) => {
+    const p = (payload || {}) as {
+      key?: string;
+      terminalId?: string | null;
+      sessionId?: string | null;
+      botName?: string | null;
+      workspaceId?: string;
+      canDirectClose?: boolean;
+    };
+    if (batchRunning) {
+      return { snapshot: latestSnapshot, closed: false, error: '批量关闭正在进行中' };
+    }
+    // Verify entry is still safely closable (or explicitly force-closing an interrupted chat)
+    const fresh = await refreshNow();
+    const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
+    if (target && (target.isHome || target.waitingOnChildren || (target.bucket !== 'closable' && target.bucket !== 'interrupted'))) {
+      return { snapshot: fresh, closed: false, error: '该对话当前不可关闭（正在运行、待确认或为主入口）' };
+    }
+
+    let closed = false;
+    let permissionError = false;
+    if (p.canDirectClose && p.terminalId) {
+      closed = await closeTerminalOnly(p.terminalId);
+    } else {
+      const s = await readSettings();
+      const bin = resolveOrcaCli(s.orcaCliPath);
+      if (bin) {
+        const res = await closeSingleChatViaGui(bin, s.orcaCliPath, {
+          sessionId: p.sessionId || target?.sessionId || null,
+          botName: p.botName || target?.botName || null,
+          workspaceId: p.workspaceId || target?.workspaceId || '',
+          isBot: target?.isBot,
+        });
+        closed = res.ok;
+        permissionError = Boolean(res.permissionError);
+      }
+    }
+    await keepPanelOpen();
+    const snap = await refreshNow();
+    return { snapshot: snap, closed, permissionError };
+  });
+
+  orca.panels.handle('stopBatchClose', async () => {
+    batchCancelRequested = true;
+    return { ok: true };
+  });
+
+  async function runBatchCloseBackground(keyFilter: Set<string> | null): Promise<void> {
+    let closedTabs = 0;
+    let closedChats = 0;
+    let failedCount = 0;
+    let permissionError = false;
+    let cancelled = false;
+
+    try {
+      const fresh = await refreshNow();
+      const targets = fresh.entries.filter(
+        (e) =>
+          e.bucket === 'closable' &&
+          !e.isHome &&
+          !e.waitingOnChildren &&
+          (!keyFilter || keyFilter.has(e.key))
+      );
+
+      const s = await readSettings();
+      const bin = resolveOrcaCli(s.orcaCliPath);
+      const total = targets.length;
+      const hasGuiTargets = targets.some((t) => !(t.canDirectClose && t.terminalId));
+      if (hasGuiTargets) {
+        await releasePluginFocusToMainWindow();
+      }
+
+      for (let i = 0; i < total; i++) {
+        if (disposed || batchCancelRequested) {
+          cancelled = true;
+          break;
+        }
+        const t = targets[i];
+        orca.panels.post('batchProgress', { running: true, current: i + 1, total, title: t.title });
+
+        if (t.canDirectClose && t.terminalId) {
+          if (await closeTerminalOnly(t.terminalId)) closedTabs++;
+          else failedCount++;
+        } else if (bin && (t.sessionId || t.workspaceId)) {
+          if (t.sessionId) {
+            const openNow = await fetchOpenAgents(s.orcaCliPath);
+            if (openNow && !openNow.has(t.sessionId.toLowerCase())) {
+              continue;
+            }
+          }
+          const res = await closeSingleChatViaGui(
+            bin,
+            s.orcaCliPath,
+            {
+              sessionId: t.sessionId,
+              botName: t.botName,
+              workspaceId: t.workspaceId,
+              isBot: t.isBot,
+            },
+            { skipSidebarToggle: true }
+          );
+          if (res.permissionError) {
+            permissionError = true;
+            break;
+          }
+          if (res.ok) closedChats++;
+          else failedCount++;
+        }
+      }
+    } finally {
+      batchRunning = false;
+      batchCancelRequested = false;
+      orca.panels.post('batchProgress', { running: false, current: 0, total: 0, title: '' });
+      await keepPanelOpen();
+      const snap = await refreshNow();
+      orca.panels.post('batchDone', {
+        snapshot: snap,
+        closedTabs,
+        closedChats,
+        failedCount,
+        permissionError,
+        cancelled,
+      });
+    }
+  }
+
+  orca.panels.handle('closeAllClosable', async (payload: unknown) => {
+    if (batchRunning) {
+      return { started: false, alreadyRunning: true };
+    }
+    const p = (payload || {}) as { keys?: string[] };
+    const keyFilter = Array.isArray(p.keys) && p.keys.length > 0 ? new Set(p.keys) : null;
+    batchRunning = true;
+    batchCancelRequested = false;
+    // Run asynchronously so Orca's 30s RPC timeout never interrupts large batches
+    void runBatchCloseBackground(keyFilter);
+    return { started: true };
+  });
+
+  orca.panels.handle('toggleSetting', async (payload: unknown) => {
+    const p = (payload || {}) as { key?: string; value?: unknown };
+    if (p.key === 'notifyAll') {
+      const next = Boolean(p.value);
+      await orca.settings.set('notifyOnNeedsYou', next);
+      await orca.settings.set('notifyOnDone', next);
+    } else if (p.key === 'notifyOnNeedsYou' || p.key === 'notifyOnDone' || p.key === 'onlyBotsDefault') {
+      await orca.settings.set(p.key, Boolean(p.value));
+    }
+    return await refreshNow();
+  });
+
+  orca.commands.register('botRadar.refresh', async () => {
+    const snap = await refreshNow();
+    return `已刷新：${snap.counts.needsYou} 待确认 · ${snap.counts.working} 进行中 · ${snap.counts.closable} 可安全关闭`;
+  });
+
+  orca.commands.register('botRadar.focusNextNeedsYou', async () => {
+    const snap = await refreshNow();
+    const target = snap.entries.find((e) => e.bucket === 'needs_you')
+      || snap.entries.find((e) => e.bucket === 'closable');
+    if (!target) return '当前没有待确认或可关闭的对话。';
+    await focusEntry(target.workspaceId, target.terminalId, target.sessionId, target.botName);
+    return `已跳转到 ${target.name}`;
+  });
+
+  orca.commands.register('botRadar.toggleNotify', async () => {
+    const s = await readSettings();
+    const next = !(s.notifyOnNeedsYou || s.notifyOnDone);
+    await orca.settings.set('notifyOnNeedsYou', next);
+    await orca.settings.set('notifyOnDone', next);
+    await refreshNow();
+    return next ? '已开启 Bot 桌面通知' : '已关闭 Bot 桌面通知';
+  });
+
+  orca.commands.register('botRadar.clearRead', async () => {
+    const targets = latestSnapshot.entries.filter((e) => e.bucket === 'closable' && e.canDirectClose && e.terminalId);
+    let closedTabs = 0;
+    for (const t of targets) {
+      if (t.terminalId && await closeTerminalOnly(t.terminalId)) closedTabs++;
+    }
+    await refreshNow();
+    return closedTabs > 0
+      ? `已直接关闭 ${closedTabs} 个已完成终端标签`
+      : '当前没有可直接关闭的终端标签（Bot 原生对话需在左侧栏手动关闭）';
+  });
+
+  void (async () => {
+    await loadJustCompleted();
+    const s = await readSettings();
+    await refreshNow();
+    if (!disposed) resetPollTimer(s.pollIntervalSeconds);
+  })();
+
+  return {
+    dispose() {
+      disposed = true;
+      if (pollTimer) clearInterval(pollTimer);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      dAgent.dispose();
+      dWsChanged.dispose();
+      dWsCreated.dispose();
+      dWsRemoved.dispose();
+      dSettings.dispose();
+    },
+  };
+}
