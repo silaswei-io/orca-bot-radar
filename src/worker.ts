@@ -330,7 +330,7 @@ export default function activate(orca: OrcaWorkerApi) {
   const DISMISSED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   let justCompletedMap: Record<string, number> = {};
   let dismissedMap: Record<string, number> = {};
-  const PLUGIN_VERSION = '2.0.6';
+  const PLUGIN_VERSION = '2.0.7';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1687,32 +1687,20 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     let closed = false;
-    let permissionError = false;
     if (p.canDirectClose && p.terminalId) {
       closed = await closeTerminalOnly(p.terminalId);
-    } else {
-      const s = await readSettings();
-      const bin = resolveOrcaCli(s.orcaCliPath);
-      if (bin) {
-        const res = await closeSingleChatViaGui(bin, s.orcaCliPath, {
-          sessionId: p.sessionId || target?.sessionId || null,
-          botName: p.botName || target?.botName || null,
-          workspaceId: p.workspaceId || target?.workspaceId || '',
-          isBot: target?.isBot,
-        });
-        closed = res.ok;
-        permissionError = Boolean(res.permissionError);
-      }
     }
+    // SAFETY: Never send blind Cmd+W / Ctrl+W to native Bot chats because Orca's `workspace.open`
+    // only focuses the Bot folder (not a specific sessionId) and would close whichever tab is active.
+    // For native Bot chats, safely dismiss/archive from the workbench list instead.
     const dismissKey = target?.key || p.key || '';
     if (dismissKey && (!target || !target.isHome)) {
       dismissedMap[dismissKey] = Math.max(target?.updatedAt || 0, Date.now());
       await saveDismissed();
       closed = true;
     }
-    await keepPanelOpen();
     const snap = await refreshNow();
-    return { snapshot: snap, closed, permissionError };
+    return { snapshot: snap, closed, permissionError: false, archivedOnly: !(p.canDirectClose && p.terminalId) };
   });
 
   orca.panels.handle('stopBatchClose', async () => {
@@ -1737,14 +1725,7 @@ export default function activate(orca: OrcaWorkerApi) {
           (!keyFilter || keyFilter.has(e.key))
       );
 
-      const s = await readSettings();
-      const bin = resolveOrcaCli(s.orcaCliPath);
       const total = targets.length;
-      const hasGuiTargets = targets.some((t) => !(t.canDirectClose && t.terminalId));
-      if (hasGuiTargets) {
-        await releasePluginFocusToMainWindow();
-      }
-
       for (let i = 0; i < total; i++) {
         if (disposed || batchCancelRequested) {
           cancelled = true;
@@ -1754,32 +1735,14 @@ export default function activate(orca: OrcaWorkerApi) {
         orca.panels.post('batchProgress', { running: true, current: i + 1, total, title: t.title });
 
         if (t.canDirectClose && t.terminalId) {
+          // Exact-handle terminal close API — 100% targeted, cannot close wrong tab
           if (await closeTerminalOnly(t.terminalId)) closedTabs++;
           else failedCount++;
-        } else if (bin && (t.sessionId || t.workspaceId)) {
-          if (t.sessionId) {
-            const openNow = await fetchOpenAgents(s.orcaCliPath);
-            if (openNow && !openNow.has(t.sessionId.toLowerCase())) {
-              continue;
-            }
-          }
-          const res = await closeSingleChatViaGui(
-            bin,
-            s.orcaCliPath,
-            {
-              sessionId: t.sessionId,
-              botName: t.botName,
-              workspaceId: t.workspaceId,
-              isBot: t.isBot,
-            },
-            { skipSidebarToggle: true }
-          );
-          if (res.permissionError) {
-            permissionError = true;
-          }
+          dismissedMap[t.key] = Math.max(t.updatedAt || 0, Date.now());
+        } else {
+          // SAFETY: Never send blind Cmd+W / Ctrl+W to native Bot chats; safely archive from workbench
           dismissedMap[t.key] = Math.max(t.updatedAt || 0, Date.now());
           closedChats++;
-          if (permissionError) break;
         }
       }
       await saveDismissed();
