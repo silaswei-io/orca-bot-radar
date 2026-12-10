@@ -705,6 +705,7 @@
         const isClosing = state.closingKeys.has(e.key);
         const isRetrying = state.retryingKeys.has(e.key);
         ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} title="向该异常中断的会话发送续跑指令" data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
+        ops.push(`<button class="mini-btn" title="忽略本次异常提示（不发消息、不关会话）" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
         if (!e.isHome) {
           const closeLabel = e.canDirectClose ? '关闭' : '移出';
           const closeTip = e.canDirectClose ? '精确关闭该终端标签' : '从工作台移出（不发送快捷键，绝不误关其他对话）';
@@ -765,6 +766,7 @@
       if (e.bucket === 'interrupted') {
         const isRetrying = state.retryingKeys.has(e.key);
         ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
+        ops.push(`<button class="mini-btn" title="忽略本次异常提示，主会话恢复空闲状态" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
       } else if (e.bucket === 'needs_you') {
         ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
       } else if (e.bucket === 'just_done') {
@@ -1573,6 +1575,15 @@
         const key = target.getAttribute('data-key') || '';
         const snap = await rpc('ackJustCompleted', { key });
         if (snap) state.snapshot = snap;
+        render();
+        return;
+      }
+      if (action === 'ignoreAlert') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        const snap = await rpc('ignoreInterrupt', { key });
+        if (snap) state.snapshot = snap;
+        showToast('已忽略本次异常提示');
         render();
         return;
       }

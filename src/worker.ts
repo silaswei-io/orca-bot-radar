@@ -209,9 +209,10 @@ function detectInterruptReason(params: {
     return null;
   }
   const out = (params.outcome || '').toLowerCase();
+  // User-initiated Stop/Cancel is intentional, never classify as an error
+  if (out === 'cancellation' || out === 'cancelled' || out === 'canceled') return null;
   if (out === 'failure') return '执行失败';
   if (out === 'interruption') return '会话中断';
-  if (out === 'cancellation') return '任务被取消';
   if (params.interrupted) return '会话异常中断';
 
   const msg = (params.lastMessage || '').trim();
@@ -327,10 +328,12 @@ export default function activate(orca: OrcaWorkerApi) {
   const lastKnownBucket = new Map<string, BucketKind>();
   const lastNotifyAt = new Map<string, number>();
   const DISMISSED_STORAGE_KEY = 'botRadar.dismissed.v1';
+  const IGNORED_ALERTS_STORAGE_KEY = 'botRadar.ignoredAlerts.v1';
   const DISMISSED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   let justCompletedMap: Record<string, number> = {};
   let dismissedMap: Record<string, number> = {};
-  const PLUGIN_VERSION = '2.0.7';
+  let ignoredAlertsMap: Record<string, number> = {};
+  const PLUGIN_VERSION = '2.0.8';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -486,6 +489,31 @@ export default function activate(orca: OrcaWorkerApi) {
     dismissedMap = pruned;
     try {
       await orca.storage.set(DISMISSED_STORAGE_KEY, pruned);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function loadIgnoredAlerts(): Promise<void> {
+    try {
+      const saved = await orca.storage.get(IGNORED_ALERTS_STORAGE_KEY);
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+        ignoredAlertsMap = saved as Record<string, number>;
+      }
+    } catch {
+      ignoredAlertsMap = {};
+    }
+  }
+
+  async function saveIgnoredAlerts(): Promise<void> {
+    const cutoff = Date.now() - DISMISSED_TTL_MS;
+    const pruned: Record<string, number> = {};
+    for (const [k, ts] of Object.entries(ignoredAlertsMap)) {
+      if (typeof ts === 'number' && ts >= cutoff) pruned[k] = ts;
+    }
+    ignoredAlertsMap = pruned;
+    try {
+      await orca.storage.set(IGNORED_ALERTS_STORAGE_KEY, pruned);
     } catch {
       // ignore
     }
@@ -1209,6 +1237,24 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
+    // Clear interrupted state for entries whose current turn's alert was explicitly ignored by the user
+    let ignoredChanged = false;
+    for (const e of entries) {
+      const ignoredAt = ignoredAlertsMap[e.key];
+      if (typeof ignoredAt === 'number') {
+        if (e.updatedAt > ignoredAt + 1000 || e.bucket === 'working') {
+          delete ignoredAlertsMap[e.key];
+          ignoredChanged = true;
+        } else if (e.bucket === 'interrupted') {
+          e.interruptReason = null;
+          e.bucket = e.isHome ? 'home_idle' : 'closable';
+        }
+      }
+    }
+    if (ignoredChanged) {
+      await saveIgnoredAlerts();
+    }
+
     // Filter out sessions already closed/dismissed by the user when Orca's `agent list` still retains them in memory;
     // automatically un-dismiss if the session receives new activity or resumes working/needs_you.
     let dismissedChanged = false;
@@ -1626,6 +1672,18 @@ export default function activate(orca: OrcaWorkerApi) {
     return await refreshNow();
   });
 
+  orca.panels.handle('ignoreInterrupt', async (payload: unknown) => {
+    const p = (payload || {}) as { key?: string };
+    const fresh = await refreshNow();
+    const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
+    const k = target?.key || p.key || '';
+    if (k) {
+      ignoredAlertsMap[k] = Math.max(target?.updatedAt || 0, Date.now());
+      await saveIgnoredAlerts();
+    }
+    return await refreshNow();
+  });
+
   orca.panels.handle('retryOne', async (payload: unknown) => {
     const p = (payload || {}) as { key?: string; sessionId?: string | null };
     const fresh = await refreshNow();
@@ -1826,6 +1884,7 @@ export default function activate(orca: OrcaWorkerApi) {
   void (async () => {
     await loadJustCompleted();
     await loadDismissed();
+    await loadIgnoredAlerts();
     const s = await readSettings();
     await refreshNow();
     if (!disposed) resetPollTimer(s.pollIntervalSeconds);
