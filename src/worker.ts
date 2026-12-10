@@ -333,7 +333,8 @@ export default function activate(orca: OrcaWorkerApi) {
   let justCompletedMap: Record<string, number> = {};
   let dismissedMap: Record<string, number> = {};
   let ignoredAlertsMap: Record<string, number> = {};
-  const PLUGIN_VERSION = '2.0.8';
+  const latestBotHomeChatIds = new Map<string, string>();
+  const PLUGIN_VERSION = '2.0.9';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -417,7 +418,12 @@ export default function activate(orca: OrcaWorkerApi) {
           });
           const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { chats?: BotChatMeta[] } };
           for (const c of parsed?.result?.chats || []) {
-            if (c.id) map.set(c.id.toLowerCase(), c);
+            if (c.id) {
+              map.set(c.id.toLowerCase(), c);
+              if (c.home && !c.closed) {
+                latestBotHomeChatIds.set(botName, c.id);
+              }
+            }
           }
         } catch {
           // ignore per-bot failures
@@ -1146,7 +1152,7 @@ export default function activate(orca: OrcaWorkerApi) {
           key: `${w.id}::home`,
           workspaceId: w.id,
           terminalId: null,
-          sessionId: null,
+          sessionId: latestBotHomeChatIds.get(displayName) || null,
           name: displayName,
           botName,
           project: projectName,
@@ -1288,7 +1294,7 @@ export default function activate(orca: OrcaWorkerApi) {
           key: `${w.id}::home`,
           workspaceId: w.id,
           terminalId: null,
-          sessionId: null,
+          sessionId: latestBotHomeChatIds.get(displayName) || null,
           name: displayName,
           botName: displayName,
           project: w.project || ps?.repo || 'Bots',
@@ -1440,30 +1446,81 @@ export default function activate(orca: OrcaWorkerApi) {
   async function focusEntry(
     workspaceId: string,
     terminalId?: string | null,
-    _sessionId?: string | null,
-    _botName?: string | null
-  ): Promise<{ ok: boolean }> {
+    sessionId?: string | null,
+    botName?: string | null,
+    isBot = true
+  ): Promise<{ ok: boolean; error?: string }> {
     let focused = false;
+    let lastError = '';
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+
+    // 1. Exact terminal focus for code workers with a live terminal handle
     if (terminalId) {
       try {
         const res = await orca.host.call('terminal.focus', { terminalId });
         if (res?.focused) focused = true;
-      } catch {
-        // fall through
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+      if (!focused && bin) {
+        try {
+          await execFileAsync(bin, ['terminal', 'switch', '--terminal', terminalId, '--json'], { timeout: 4000 });
+          focused = true;
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+        }
       }
     }
+
+    // 2. Official exact Bot chat focus: `orca bot chats open chat:<id> --bot <name> --focus --json`
+    const resolvedBot = isBot ? (botName || '').trim() : '';
+    const rawSid = (sessionId || '').trim() || (resolvedBot ? (latestBotHomeChatIds.get(resolvedBot) || '') : '');
+    const cleanSid = rawSid.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim();
+    if (!focused && bin && resolvedBot && cleanSid) {
+      try {
+        const { stdout } = await execFileAsync(
+          bin,
+          ['bot', 'chats', 'open', `chat:${cleanSid}`, '--bot', resolvedBot, '--focus', '--json'],
+          { timeout: 5000 }
+        );
+        const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { focused?: boolean }; error?: { message?: string } };
+        if (parsed?.ok) {
+          focused = true;
+        } else if (parsed?.error?.message) {
+          lastError = parsed.error.message;
+        }
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    // 3. Fallback for regular Git worktrees / folder workspaces
     if (!focused && workspaceId) {
       try {
         await orca.host.call('workspace.open', { workspaceId });
         focused = true;
-      } catch {
-        focused = false;
+      } catch (err) {
+        lastError = err instanceof Error ? err.message : String(err);
+      }
+      if (!focused && bin && !workspaceId.startsWith('folder:')) {
+        try {
+          await execFileAsync(bin, ['worktree', 'activate', '--worktree', workspaceId, '--json'], { timeout: 4500 });
+          focused = true;
+        } catch (err) {
+          lastError = err instanceof Error ? err.message : String(err);
+        }
       }
     }
+
     if (focused) {
       await keepPanelOpen();
+      return { ok: true };
     }
-    return { ok: focused };
+    return {
+      ok: false,
+      error: lastError ? `跳转失败：${cleanSnippet(lastError, 70)}` : '无法定位该会话（可能已被关闭或已失效）',
+    };
   }
 
   function sleep(ms: number): Promise<void> {
@@ -1658,7 +1715,14 @@ export default function activate(orca: OrcaWorkerApi) {
       sessionId?: string | null;
       botName?: string | null;
     };
-    return await focusEntry(p.workspaceId || '', p.terminalId, p.sessionId, p.botName);
+    const entry = p.key ? latestSnapshot.entries.find((e) => e.key === p.key) : undefined;
+    return await focusEntry(
+      p.workspaceId || entry?.workspaceId || '',
+      p.terminalId || entry?.terminalId || null,
+      p.sessionId || entry?.sessionId || null,
+      p.botName || entry?.botName || null,
+      entry ? entry.isBot : Boolean(p.botName)
+    );
   });
 
   orca.panels.handle('ackJustCompleted', async (payload: unknown) => {

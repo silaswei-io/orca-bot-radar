@@ -1473,13 +1473,14 @@
       if (target.id === 'btnNextNeeds') {
         const next = (state.snapshot?.entries || []).find((e) => e.bucket === 'needs_you');
         if (next) {
-          await rpc('focus', {
+          const res = await rpc('focus', {
             key: next.key,
             workspaceId: next.workspaceId,
             terminalId: next.terminalId,
             sessionId: next.sessionId,
             botName: next.botName,
           });
+          if (res && res.ok === false) showToast(res.error || '无法跳转到该会话');
         }
         return;
       }
@@ -1655,13 +1656,16 @@
         return;
       }
       if (action === 'focus') {
-        await rpc('focus', {
+        const res = await rpc('focus', {
           key: target.getAttribute('data-key') || '',
           workspaceId: target.getAttribute('data-ws') || '',
           terminalId: target.getAttribute('data-term') || null,
           sessionId: target.getAttribute('data-sid') || null,
           botName: target.getAttribute('data-bot') || null,
         });
+        if (res && res.ok === false) {
+          showToast(res.error || '无法跳转到该会话');
+        }
       }
     });
 
