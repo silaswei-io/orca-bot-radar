@@ -330,7 +330,7 @@ export default function activate(orca: OrcaWorkerApi) {
   const DISMISSED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
   let justCompletedMap: Record<string, number> = {};
   let dismissedMap: Record<string, number> = {};
-  const PLUGIN_VERSION = '2.0.5';
+  const PLUGIN_VERSION = '2.0.6';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1381,17 +1381,21 @@ export default function activate(orca: OrcaWorkerApi) {
     if (!bin) return;
     setTimeout(() => {
       if (disposed) return;
-      void execFileAsync(bin, ['plugin', 'open', 'local.bot-radar', '--panel', 'radar', '--json'], {
-        timeout: 3000,
-      }).catch(() => {});
+      void execFileAsync(bin, ['plugin', 'open', 'silaswei-io.bot-radar', '--panel', 'radar', '--json'], {
+        timeout: 2500,
+      }).catch(() =>
+        execFileAsync(bin, ['plugin', 'open', 'local.bot-radar', '--panel', 'radar', '--json'], {
+          timeout: 2500,
+        }).catch(() => {})
+      );
     }, 180);
   }
 
   async function focusEntry(
     workspaceId: string,
     terminalId?: string | null,
-    sessionId?: string | null,
-    botName?: string | null
+    _sessionId?: string | null,
+    _botName?: string | null
   ): Promise<{ ok: boolean }> {
     let focused = false;
     if (terminalId) {
@@ -1400,20 +1404,6 @@ export default function activate(orca: OrcaWorkerApi) {
         if (res?.focused) focused = true;
       } catch {
         // fall through
-      }
-    }
-    if (!focused && sessionId && botName) {
-      const s = await readSettings();
-      const bin = resolveOrcaCli(s.orcaCliPath);
-      if (bin) {
-        try {
-          await execFileAsync(bin, ['bot', 'chats', 'open', `chat:${sessionId}`, '--bot', botName, '--focus', '--json'], {
-            timeout: 4000,
-          });
-          focused = true;
-        } catch {
-          // fall through
-        }
       }
     }
     if (!focused && workspaceId) {
@@ -1512,21 +1502,7 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (entry.sessionId && entry.botName && entry.isBot !== false) {
-        try {
-          await execFileAsync(
-            bin,
-            ['bot', 'chats', 'open', `chat:${entry.sessionId}`, '--bot', entry.botName, '--focus', '--json'],
-            { timeout: 4500 }
-          );
-        } catch (err) {
-          if (entry.workspaceId) {
-            await orca.host.call('workspace.open', { workspaceId: entry.workspaceId }).catch(() => {});
-          } else {
-            return { ok: false, error: err instanceof Error ? err.message : String(err) };
-          }
-        }
-      } else if (entry.workspaceId) {
+      if (entry.workspaceId) {
         try {
           await orca.host.call('workspace.open', { workspaceId: entry.workspaceId });
         } catch (err) {
@@ -1728,8 +1704,9 @@ export default function activate(orca: OrcaWorkerApi) {
         permissionError = Boolean(res.permissionError);
       }
     }
-    if (!permissionError && target && !target.isHome) {
-      dismissedMap[target.key] = Math.max(target.updatedAt || 0, Date.now());
+    const dismissKey = target?.key || p.key || '';
+    if (dismissKey && (!target || !target.isHome)) {
+      dismissedMap[dismissKey] = Math.max(target?.updatedAt || 0, Date.now());
       await saveDismissed();
       closed = true;
     }
@@ -1799,10 +1776,10 @@ export default function activate(orca: OrcaWorkerApi) {
           );
           if (res.permissionError) {
             permissionError = true;
-            break;
           }
           dismissedMap[t.key] = Math.max(t.updatedAt || 0, Date.now());
           closedChats++;
+          if (permissionError) break;
         }
       }
       await saveDismissed();
