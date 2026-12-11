@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +9,6 @@ const execFileAsync = promisify(execFile);
 
 export type BucketKind = 'interrupted' | 'needs_you' | 'working' | 'just_done' | 'closable' | 'home_idle';
 export type ContextLevel = 'ok' | 'warn' | 'high' | 'critical';
-export type CompactMode = 'anchor_then_compact' | 'direct_compact' | 'focus_and_copy';
 
 export interface RadarEntry {
   key: string;
@@ -46,7 +45,6 @@ export interface RadarEntry {
   contextLevel?: ContextLevel | null;
   lastCompactedAt?: number | null;
   justCompacted?: boolean;
-  canCompact?: boolean;
 }
 
 export interface GraphNode {
@@ -91,7 +89,6 @@ export interface RadarSettings {
   orcaCliPath: string;
   contextWarnTokens: number;
   contextHighTokens: number;
-  compactMode: CompactMode;
 }
 
 export interface RadarSnapshot {
@@ -107,7 +104,6 @@ export interface RadarSnapshot {
     homeIdle: number;
     totalBots: number;
     heavyContext: number;
-    heavyContextCompactable: number;
     maxContextTokens: number;
   };
   platform: string;
@@ -309,33 +305,6 @@ export function classifyContextLevel(
     return { level: 'warn', percent };
   }
   return { level: 'ok', percent };
-}
-
-export function isEntryEligibleForCompact(entry: {
-  sessionId: string | null;
-  isBot: boolean;
-  botName: string | null;
-  isHome: boolean;
-  bucket: BucketKind;
-  waitingOnChildren: boolean;
-  justCompacted?: boolean;
-  contextLevel?: ContextLevel | null;
-}): boolean {
-  if (!entry.sessionId || !entry.isBot || !entry.botName) return false;
-  if (entry.justCompacted) return false;
-  if (
-    entry.bucket === 'working' ||
-    entry.bucket === 'needs_you' ||
-    entry.bucket === 'interrupted' ||
-    entry.waitingOnChildren
-  ) {
-    return false;
-  }
-  const lvl = entry.contextLevel || 'ok';
-  if (entry.isHome) {
-    return lvl === 'warn' || lvl === 'high' || lvl === 'critical';
-  }
-  return lvl === 'high' || lvl === 'critical';
 }
 
 export function formatContextTokensShort(tokens: number | null | undefined): string {
@@ -669,8 +638,6 @@ export default function activate(orca: OrcaWorkerApi) {
   let refreshInFlight: Promise<RadarSnapshot> | null = null;
   let batchRunning = false;
   let batchCancelRequested = false;
-  let compactRunning = false;
-  let compactCancelRequested = false;
 
   const liveEvents = new Map<string, LiveEventRecord>();
   const lastKnownBucket = new Map<string, BucketKind>();
@@ -684,7 +651,7 @@ export default function activate(orca: OrcaWorkerApi) {
   const latestBotHomeChatIds = new Map<string, string>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
-  const PLUGIN_VERSION = '2.3.1';
+  const PLUGIN_VERSION = '2.3.2';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -698,7 +665,6 @@ export default function activate(orca: OrcaWorkerApi) {
       homeIdle: 0,
       totalBots: 0,
       heavyContext: 0,
-      heavyContextCompactable: 0,
       maxContextTokens: 0,
     },
     platform: process.platform,
@@ -712,7 +678,6 @@ export default function activate(orca: OrcaWorkerApi) {
       orcaCliPath: '',
       contextWarnTokens: 90_000,
       contextHighTokens: 160_000,
-      compactMode: 'anchor_then_compact',
     },
     cliAvailable: true,
   };
@@ -724,9 +689,6 @@ export default function activate(orca: OrcaWorkerApi) {
       const rawHigh = Number(all.contextHighTokens);
       const warnTokens = Number.isFinite(rawWarn) ? Math.min(500_000, Math.max(20_000, Math.round(rawWarn))) : 90_000;
       const highTokens = Number.isFinite(rawHigh) ? Math.min(800_000, Math.max(warnTokens + 20_000, Math.round(rawHigh))) : Math.max(160_000, warnTokens + 20_000);
-      const rawMode = typeof all.compactMode === 'string' ? all.compactMode : 'anchor_then_compact';
-      const compactMode: CompactMode =
-        rawMode === 'direct_compact' || rawMode === 'focus_and_copy' ? rawMode : 'anchor_then_compact';
       return {
         notifyOnNeedsYou: all.notifyOnNeedsYou !== false,
         notifyOnDone: all.notifyOnDone !== false,
@@ -735,7 +697,6 @@ export default function activate(orca: OrcaWorkerApi) {
         orcaCliPath: typeof all.orcaCliPath === 'string' ? all.orcaCliPath : '',
         contextWarnTokens: warnTokens,
         contextHighTokens: highTokens,
-        compactMode,
       };
     } catch {
       return latestSnapshot.settings;
@@ -853,50 +814,6 @@ export default function activate(orca: OrcaWorkerApi) {
 
     contextMetricsCache = { fetchedAt: Date.now(), key: cacheKey, bySession };
     return bySession;
-  }
-
-  async function checkCompactionProgressInDb(
-    sessionId: string,
-    sinceMs: number
-  ): Promise<{ started: boolean; completed: boolean }> {
-    const clean = sessionId.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase();
-    if (!SESSION_UUID_RE.test(clean)) return { started: false, completed: false };
-    const cutoff = Math.max(0, Math.floor(sinceMs - 2000));
-    const sql = `
-      SELECT j.kind AS kind,
-             j.command_entry AS command_entry,
-             json_extract(j.payload_json, '$.body.presentation') AS pres,
-             json_extract(j.payload_json, '$.body.turnId') AS turn_id,
-             json_extract(j.payload_json, '$.body.command.name') AS cmd_name,
-             CAST(json_extract(j.payload_json, '$.observedAt') AS INTEGER) AS obs_at
-      FROM journal_chat_state cs
-      JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
-      WHERE cs.session_id = '${clean}'
-        AND j.hidden = 0
-        AND (
-          (j.kind = 'status' AND json_extract(j.payload_json, '$.body.presentation') = 'compaction')
-          OR (j.command_entry = 1 AND json_extract(j.payload_json, '$.body.command.name') = 'compact')
-          OR (j.kind = 'turn' AND json_extract(j.payload_json, '$.body.turnId') LIKE 'compact:%')
-        )
-      ORDER BY j.ordinal DESC
-      LIMIT 6
-    `;
-    const rows = await queryOrcaSessionDbRows(sql);
-    if (!rows) return { started: false, completed: false };
-
-    let started = false;
-    let completed = false;
-    for (const r of rows) {
-      const obs = Number(r.obs_at) || 0;
-      if (obs < cutoff) continue;
-      if (r.kind === 'status' && r.pres === 'compaction') {
-        started = true;
-        completed = true;
-      } else if (r.cmd_name === 'compact' || String(r.turn_id || '').startsWith('compact:')) {
-        started = true;
-      }
-    }
-    return { started, completed };
   }
 
   async function fetchOpenAgents(cliPath: string): Promise<Map<string, OpenAgentItem> | null> {
@@ -2110,7 +2027,6 @@ export default function activate(orca: OrcaWorkerApi) {
       .filter((sid): sid is string => Boolean(sid));
     const ctxMetricsMap = await fetchSessionsContextMetrics(sessionIdsForContext, forceItems);
     let heavyContextCount = 0;
-    let heavyContextCompactableCount = 0;
     let maxContextTokens = 0;
 
     for (const e of entries) {
@@ -2148,10 +2064,8 @@ export default function activate(orca: OrcaWorkerApi) {
         e.justCompacted = false;
       }
 
-      e.canCompact = isEntryEligibleForCompact(e);
       if (e.contextLevel === 'high' || e.contextLevel === 'critical') {
         heavyContextCount++;
-        if (e.canCompact) heavyContextCompactableCount++;
       }
     }
 
@@ -2172,7 +2086,6 @@ export default function activate(orca: OrcaWorkerApi) {
         homeIdle: entries.filter((e) => e.bucket === 'home_idle').length,
         totalBots: botWorkspaceIds.size,
         heavyContext: heavyContextCount,
-        heavyContextCompactable: heavyContextCompactableCount,
         maxContextTokens,
       },
       platform: process.platform,
@@ -2640,8 +2553,8 @@ export default function activate(orca: OrcaWorkerApi) {
       workspaceId?: string;
       canDirectClose?: boolean;
     };
-    if (batchRunning || compactRunning) {
-      return { snapshot: latestSnapshot, closed: false, error: '当前有批量关闭或压缩任务正在进行中' };
+    if (batchRunning) {
+      return { snapshot: latestSnapshot, closed: false, error: '当前有批量关闭任务正在进行中' };
     }
     // Verify entry is still safely closable (or explicitly force-closing an interrupted chat)
     const fresh = await refreshNow(true);
@@ -2796,614 +2709,8 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
-  function resolveOrcaComputerAppSelector(): string {
-    return process.platform === 'darwin' ? 'com.stablyai.orca' : 'Orca';
-  }
-
-  function parseTextEntryElementFromTree(treeText: string): { index: number; line: string } | null {
-    for (const line of treeText.split('\n')) {
-      const m = line.match(/^\s*(\d+)\s+text entry area\b/i);
-      if (m) {
-        return { index: Number(m[1]), line: line.trim() };
-      }
-    }
-    return null;
-  }
-
-  function findMainContainerCandidatesFromTree(treeText: string): number[] {
-    const byDepth = new Map<number, number[]>();
-    for (const line of treeText.split('\n')) {
-      const indentMatch = line.match(/^(\t*)/);
-      const indent = indentMatch ? indentMatch[1].length : 0;
-      const m = line.match(/^\t*(\d+)\s+container\b/);
-      if (m) {
-        const arr = byDepth.get(indent) || [];
-        arr.push(Number(m[1]));
-        byDepth.set(indent, arr);
-      }
-    }
-    const cands: number[] = [];
-    for (const d of [6, 7, 5]) {
-      const arr = byDepth.get(d) || [];
-      if (arr.length >= 2) {
-        cands.push(...arr.slice(1));
-      }
-    }
-    return Array.from(new Set(cands)).slice(0, 6);
-  }
-
-  async function locateOrcaComposer(bin: string): Promise<{
-    elementIndex: number | null;
-    windowWidth: number;
-    windowHeight: number;
-    permissionError?: boolean;
-    error?: string;
-  }> {
-    const app = resolveOrcaComputerAppSelector();
-    try {
-      const { stdout } = await execFileAsync(
-        bin,
-        ['computer', 'get-app-state', '--app', app, '--no-screenshot', '--json'],
-        { timeout: 10000, maxBuffer: 6 * 1024 * 1024 }
-      );
-      const parsed = JSON.parse(stdout) as {
-        ok?: boolean;
-        result?: { snapshot?: { treeText?: string; window?: { width?: number; height?: number } } };
-        error?: { code?: string; message?: string };
-      };
-      if (!parsed?.ok) {
-        const msg = parsed?.error?.message || '读取 Orca 界面状态失败';
-        const lower = msg.toLowerCase();
-        return {
-          elementIndex: null,
-          windowWidth: 0,
-          windowHeight: 0,
-          permissionError: lower.includes('permission') || lower.includes('accessibility') || lower.includes('assistive'),
-          error: msg,
-        };
-      }
-      const snap = parsed.result?.snapshot;
-      const tree1 = snap?.treeText || '';
-      const windowWidth = Number(snap?.window?.width) || 0;
-      const windowHeight = Number(snap?.window?.height) || 0;
-
-      const direct = parseTextEntryElementFromTree(tree1);
-      if (direct) {
-        return { elementIndex: direct.index, windowWidth, windowHeight };
-      }
-
-      const cands = findMainContainerCandidatesFromTree(tree1);
-      for (const cid of cands) {
-        try {
-          const { stdout: subOut } = await execFileAsync(
-            bin,
-            [
-              'computer',
-              'get-app-state',
-              '--app',
-              app,
-              '--element-index',
-              String(cid),
-              '--query',
-              'text entry area',
-              '--no-screenshot',
-              '--json',
-            ],
-            { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
-          );
-          const subParsed = JSON.parse(subOut) as {
-            ok?: boolean;
-            result?: { snapshot?: { treeText?: string } };
-          };
-          const subTree = subParsed?.result?.snapshot?.treeText || '';
-          const hit = parseTextEntryElementFromTree(subTree);
-          if (hit) {
-            return { elementIndex: hit.index, windowWidth, windowHeight };
-          }
-        } catch {
-          // try next container candidate
-        }
-      }
-
-      return { elementIndex: null, windowWidth, windowHeight };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const lower = msg.toLowerCase();
-      return {
-        elementIndex: null,
-        windowWidth: 0,
-        windowHeight: 0,
-        permissionError: lower.includes('permission') || lower.includes('accessibility') || lower.includes('assistive'),
-        error: msg,
-      };
-    }
-  }
-
-  async function submitCompactViaOrcaComputer(
-    bin: string,
-    cleanSid: string,
-    compactStartMs: number
-  ): Promise<{ ok: boolean; started: boolean; completed: boolean; permissionError?: boolean; error?: string }> {
-    const app = resolveOrcaComputerAppSelector();
-    const loc = await locateOrcaComposer(bin);
-    if (loc.permissionError) {
-      return { ok: false, started: false, completed: false, permissionError: true, error: loc.error };
-    }
-
-    // Focus exact composer textarea (prefer accessibility element; coordinate fallback for huge truncated chats)
-    try {
-      if (loc.elementIndex !== null) {
-        await execFileAsync(
-          bin,
-          ['computer', 'click', '--app', app, '--element-index', String(loc.elementIndex), '--no-screenshot', '--json'],
-          { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
-        );
-      } else if (loc.windowWidth > 300 && loc.windowHeight > 240) {
-        const clickX = Math.round(loc.windowWidth * 0.52);
-        const clickY = Math.round(loc.windowHeight - 92);
-        await execFileAsync(
-          bin,
-          ['computer', 'click', '--app', app, '--x', String(clickX), '--y', String(clickY), '--no-screenshot', '--json'],
-          { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
-        );
-      } else {
-        return {
-          ok: false,
-          started: false,
-          completed: false,
-          error: loc.error || '未能定位 Orca 聊天输入框',
-        };
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      const lower = msg.toLowerCase();
-      return {
-        ok: false,
-        started: false,
-        completed: false,
-        permissionError: lower.includes('permission') || lower.includes('accessibility') || lower.includes('assistive'),
-        error: `聚焦输入框失败：${cleanSnippet(msg, 70)}`,
-      };
-    }
-
-    await sleep(160);
-
-    // Input `/compact` via `orca computer paste-text` (bypasses Chinese IME reliably)
-    try {
-      await execFileAsync(
-        bin,
-        ['computer', 'paste-text', '--app', app, '--text', '/compact', '--no-screenshot', '--json'],
-        { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
-      );
-    } catch (err) {
-      return {
-        ok: false,
-        started: false,
-        completed: false,
-        error: `输入 /compact 失败：${cleanSnippet(err instanceof Error ? err.message : String(err), 70)}`,
-      };
-    }
-
-    await sleep(220);
-
-    // Press Return to submit (handle slash-command suggestion popup if first Return only accepts autocomplete)
-    try {
-      await execFileAsync(
-        bin,
-        ['computer', 'press-key', '--app', app, '--key', 'Return', '--no-screenshot', '--json'],
-        { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }
-      );
-    } catch (err) {
-      return {
-        ok: false,
-        started: false,
-        completed: false,
-        error: `提交 /compact 失败：${cleanSnippet(err instanceof Error ? err.message : String(err), 70)}`,
-      };
-    }
-
-    await sleep(600);
-    let prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
-    if (!prog.started) {
-      await execFileAsync(
-        bin,
-        ['computer', 'press-key', '--app', app, '--key', 'Return', '--no-screenshot', '--json'],
-        { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }
-      ).catch(() => {});
-      await sleep(750);
-      prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
-    }
-
-    return { ok: prog.started, started: prog.started, completed: prog.completed };
-  }
-
-  function writeClipboardText(text: string): Promise<boolean> {
-    return new Promise((resolve) => {
-      try {
-        if (process.platform === 'darwin') {
-          const child = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
-          child.on('error', () => resolve(false));
-          child.on('close', (code) => resolve(code === 0));
-          child.stdin.end(text);
-          return;
-        }
-        if (process.platform === 'win32') {
-          const child = spawn(
-            'powershell.exe',
-            ['-NoProfile', '-NonInteractive', '-Command', '$input | Set-Clipboard'],
-            { stdio: ['pipe', 'ignore', 'ignore'] }
-          );
-          child.on('error', () => resolve(false));
-          child.on('close', (code) => resolve(code === 0));
-          child.stdin.end(text);
-          return;
-        }
-        const child = spawn('xclip', ['-selection', 'clipboard'], { stdio: ['pipe', 'ignore', 'ignore'] });
-        child.on('error', () => resolve(false));
-        child.on('close', (code) => resolve(code === 0));
-        child.stdin.end(text);
-      } catch {
-        resolve(false);
-      }
-    });
-  }
-
-  async function writeAnchorBeforeCompact(
-    bin: string,
-    cliPath: string,
-    cleanSid: string
-  ): Promise<{ ok: boolean; error?: string }> {
-    const handle = `orca_session_id:${cleanSid}`;
-    const anchorPrompt =
-      '即将执行上下文压缩。请先用 3-5 条极简要点输出《压缩前关键锚点》（包含：关键文件路径、已确认配置或决策、未完待办与下一步），不要执行任何改动或调用写工具，输出完即可停下。';
-    try {
-      const { stdout } = await execFileAsync(bin, ['agent', 'send', handle, anchorPrompt, '--json'], {
-        timeout: 12000,
-        maxBuffer: 2 * 1024 * 1024,
-      });
-      let requestId: string | null = null;
-      try {
-        const parsed = JSON.parse(stdout) as {
-          ok?: boolean;
-          result?: { requestId?: string; request_id?: string; id?: string };
-          error?: { message?: string };
-        };
-        if (parsed?.ok === false) {
-          return { ok: false, error: parsed?.error?.message || '发送锚点指令失败' };
-        }
-        requestId = parsed?.result?.requestId || parsed?.result?.request_id || parsed?.result?.id || null;
-      } catch {
-        // ignore parse fallback
-      }
-
-      if (requestId) {
-        try {
-          await execFileAsync(bin, ['agent', 'wait', requestId, '--timeout', '90', '--json'], {
-            timeout: 95000,
-            maxBuffer: 2 * 1024 * 1024,
-          });
-          return { ok: true };
-        } catch (waitErr) {
-          return {
-            ok: false,
-            error: `等待锚点生成超时或中断：${cleanSnippet(waitErr instanceof Error ? waitErr.message : String(waitErr), 70)}`,
-          };
-        }
-      }
-
-      // Fallback polling if CLI didn't return requestId
-      const deadline = Date.now() + 65_000;
-      await sleep(1200);
-      while (Date.now() < deadline && !disposed) {
-        const openNow = await fetchOpenAgents(cliPath);
-        const st = (openNow?.get(cleanSid.toLowerCase())?.state || '').toLowerCase();
-        if (st && st !== 'working' && st !== 'running') {
-          return { ok: true };
-        }
-        await sleep(1200);
-      }
-      return { ok: false, error: '等待锚点生成超时，为防打断已中止压缩' };
-    } catch (err) {
-      return {
-        ok: false,
-        error: `发送锚点指令失败：${cleanSnippet(err instanceof Error ? err.message : String(err), 70)}`,
-      };
-    }
-  }
-
-  async function compactSingleChatSafe(
-    bin: string,
-    cliPath: string,
-    entry: {
-      key: string;
-      sessionId: string | null;
-      botName: string | null;
-      isBot: boolean;
-      title: string;
-    },
-    mode: CompactMode,
-    options?: { skipSidebarToggle?: boolean; onPhase?: (phase: string) => void }
-  ): Promise<{ ok: boolean; manualPaste?: boolean; permissionError?: boolean; message?: string; error?: string }> {
-    const cleanSid = (entry.sessionId || '').replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim();
-    const sidLower = cleanSid.toLowerCase();
-    const botName = (entry.botName || '').trim();
-
-    if (!entry.isBot || !cleanSid || !botName) {
-      return { ok: false, error: '仅支持对具名 Bot 原生对话执行精准压缩' };
-    }
-
-    // Gate 1: Fresh idle guard — NEVER compact a running / waiting / blocked session
-    const openNow = await fetchOpenAgents(cliPath);
-    const live = openNow?.get(sidLower);
-    const liveState = (live?.state || '').toLowerCase();
-    if (
-      live &&
-      (liveState === 'working' ||
-        liveState === 'running' ||
-        liveState === 'blocked' ||
-        liveState === 'waiting' ||
-        liveState === 'permission')
-    ) {
-      return { ok: false, error: '该对话当前正在运行或待确认，已跳过防误压缩' };
-    }
-
-    // Step 1 (optional): Let the Bot write 《压缩前关键锚点》 first via official `agent send` + `agent wait`
-    if (mode === 'anchor_then_compact') {
-      options?.onPhase?.('沉淀关键锚点中...');
-      const anchorRes = await writeAnchorBeforeCompact(bin, cliPath, cleanSid);
-      if (!anchorRes.ok) {
-        return { ok: false, error: anchorRes.error };
-      }
-      await sleep(400);
-    }
-
-    // Mode: focus_and_copy — zero GUI keystrokes, just focus exact chat & copy `/compact`
-    if (mode === 'focus_and_copy') {
-      options?.onPhase?.('聚焦对话并复制 /compact...');
-      await writeClipboardText('/compact');
-      try {
-        const { stdout } = await execFileAsync(
-          bin,
-          ['bot', 'chats', 'open', `chat:${cleanSid}`, '--bot', botName, '--focus', '--json'],
-          { timeout: 5000 }
-        );
-        const parsed = JSON.parse(stdout) as { ok?: boolean; error?: { message?: string } };
-        if (!parsed?.ok) {
-          return { ok: false, error: parsed?.error?.message || '聚焦该对话失败' };
-        }
-        return {
-          ok: true,
-          manualPaste: true,
-          message: '已聚焦该对话并复制 /compact，请按 ⌘V + 回车执行压缩',
-        };
-      } catch (err) {
-        return { ok: false, error: `聚焦对话失败：${err instanceof Error ? err.message : String(err)}` };
-      }
-    }
-
-    // Step 2: Gate 2 — Verified exact tab focus via official `orca bot chats open --focus`
-    options?.onPhase?.('定位聊天输入框并执行 /compact...');
-    try {
-      const { stdout } = await execFileAsync(
-        bin,
-        ['bot', 'chats', 'open', `chat:${cleanSid}`, '--bot', botName, '--focus', '--json'],
-        { timeout: 5000 }
-      );
-      const parsed = JSON.parse(stdout) as {
-        ok?: boolean;
-        result?: { focused?: boolean; sessionId?: string; chatId?: string };
-        error?: { message?: string };
-      };
-      const focusedId = (parsed?.result?.sessionId || parsed?.result?.chatId || '').toLowerCase();
-      if (!parsed?.ok || parsed?.result?.focused !== true || focusedId !== sidLower) {
-        return {
-          ok: false,
-          error: parsed?.error?.message || '精准聚焦校验未通过，为防误发已中止压缩',
-        };
-      }
-    } catch (err) {
-      return {
-        ok: false,
-        error: `精准聚焦失败（为防误发已中止）：${err instanceof Error ? err.message : String(err)}`,
-      };
-    }
-
-    // Step 3: Gate 3 — Locate exact chat composer via `orca computer` & submit `/compact`
-    await sleep(350);
-    const compactStartMs = Date.now();
-    const submitRes = await submitCompactViaOrcaComputer(bin, cleanSid, compactStartMs);
-    if (submitRes.permissionError) {
-      return { ok: false, permissionError: true, error: submitRes.error };
-    }
-    if (!submitRes.started) {
-      await writeClipboardText('/compact');
-      return {
-        ok: false,
-        manualPaste: true,
-        error:
-          submitRes.error ||
-          '未能自动触发 /compact（已聚焦对话并复制 /compact，可直接 ⌘V 回车）',
-      };
-    }
-
-    // Step 4: Gate 4 — Wait for compaction completion status in DB (up to 30s)
-    options?.onPhase?.('等待上下文压缩完成...');
-    let completed = submitRes.completed;
-    const waitDeadline = Date.now() + 30_000;
-    while (!completed && Date.now() < waitDeadline && !disposed) {
-      await sleep(750);
-      const prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
-      completed = prog.completed;
-    }
-
-    contextMetricsCache = null;
-    return {
-      ok: true,
-      message: completed ? '上下文压缩已完成' : '已触发 /compact，压缩正在后台收尾',
-    };
-  }
-
-  async function runCompactBackground(
-    targets: { key: string; sessionId: string | null; botName: string | null; isBot: boolean; title: string }[],
-    modeOverride?: CompactMode
-  ): Promise<void> {
-    let compacted = 0;
-    let manualCount = 0;
-    let failed = 0;
-    let permissionError = false;
-    let cancelled = false;
-    let lastMsg = '';
-    let lastErr = '';
-
-    try {
-      const s = await readSettings();
-      const bin = resolveOrcaCli(s.orcaCliPath);
-      if (!bin) {
-        lastErr = '未找到 orca CLI';
-        failed = targets.length;
-        return;
-      }
-      const mode = modeOverride || s.compactMode;
-      const total = targets.length;
-
-      for (let i = 0; i < total; i++) {
-        if (disposed || compactCancelRequested) {
-          cancelled = true;
-          break;
-        }
-        const t = targets[i];
-        const postProg = (phase: string) => {
-          orca.panels.post('compactProgress', {
-            running: true,
-            current: i + 1,
-            total,
-            key: t.key,
-            title: t.title,
-            phase,
-          });
-        };
-        postProg(mode === 'anchor_then_compact' ? '沉淀关键锚点中...' : '准备执行压缩...');
-        const res = await compactSingleChatSafe(bin, s.orcaCliPath, t, mode, {
-          onPhase: postProg,
-        });
-        if (res.permissionError) {
-          permissionError = true;
-          lastErr = res.error || '';
-          failed++;
-          break;
-        }
-        if (res.ok) {
-          if (res.manualPaste) manualCount++;
-          else compacted++;
-          if (res.message) lastMsg = res.message;
-        } else {
-          failed++;
-          if (res.error) lastErr = res.error;
-        }
-        if (i + 1 < total) await sleep(350);
-      }
-    } finally {
-      compactRunning = false;
-      compactCancelRequested = false;
-      contextMetricsCache = null;
-      orca.panels.post('compactProgress', {
-        running: false,
-        current: 0,
-        total: 0,
-        key: '',
-        title: '',
-        phase: '',
-      });
-      await keepPanelOpen();
-      const snap = await refreshNow(true);
-      orca.panels.post('compactDone', {
-        snapshot: snap,
-        compacted,
-        manualCount,
-        failed,
-        permissionError,
-        cancelled,
-        message: lastMsg,
-        error: lastErr,
-      });
-    }
-  }
-
-  orca.panels.handle('compactOne', async (payload: unknown) => {
-    if (batchRunning || compactRunning) {
-      return { started: false, error: '当前有批量关闭或压缩任务正在进行中，请稍候' };
-    }
-    const p = (payload || {}) as { key?: string; mode?: CompactMode };
-    const fresh = await refreshNow(true);
-    const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
-    if (!target) {
-      return { started: false, error: '未找到目标会话，请刷新后重试' };
-    }
-    if (!target.sessionId || !target.isBot || !target.botName) {
-      return { started: false, error: '仅支持对具名 Bot 原生对话执行压缩' };
-    }
-    if (
-      target.bucket === 'working' ||
-      target.bucket === 'needs_you' ||
-      target.bucket === 'interrupted' ||
-      target.waitingOnChildren
-    ) {
-      return { started: false, error: '该对话当前正在运行、待确认或异常中断，已禁止压缩' };
-    }
-    compactRunning = true;
-    compactCancelRequested = false;
-    void runCompactBackground(
-      [
-        {
-          key: target.key,
-          sessionId: target.sessionId,
-          botName: target.botName,
-          isBot: target.isBot,
-          title: target.isHome ? `${shortenBotName(target.name)} 主会话` : target.title,
-        },
-      ],
-      p.mode
-    );
-    return { started: true, key: target.key };
-  });
-
-  orca.panels.handle('compactAllHeavy', async (payload: unknown) => {
-    if (batchRunning || compactRunning) {
-      return { started: false, alreadyRunning: true, error: '当前有批量操作正在进行中' };
-    }
-    const p = (payload || {}) as { keys?: string[]; mode?: CompactMode };
-    const keyFilter = Array.isArray(p.keys) && p.keys.length > 0 ? new Set(p.keys) : null;
-    const fresh = await refreshNow(true);
-    const targets = fresh.entries
-      .filter(
-        (e) =>
-          e.canCompact &&
-          (e.contextLevel === 'high' || e.contextLevel === 'critical' || (keyFilter && keyFilter.has(e.key))) &&
-          (!keyFilter || keyFilter.has(e.key))
-      )
-      .map((e) => ({
-        key: e.key,
-        sessionId: e.sessionId,
-        botName: e.botName,
-        isBot: e.isBot,
-        title: e.isHome ? `${shortenBotName(e.name)} 主会话` : e.title,
-      }));
-    if (targets.length === 0) {
-      return { started: false, error: '当前没有可安全压缩的空闲重上下文会话' };
-    }
-    compactRunning = true;
-    compactCancelRequested = false;
-    void runCompactBackground(targets, p.mode);
-    return { started: true, total: targets.length };
-  });
-
-  orca.panels.handle('stopBatchCompact', async () => {
-    compactCancelRequested = true;
-    return { ok: true };
-  });
-
   orca.panels.handle('closeAllClosable', async (payload: unknown) => {
-    if (batchRunning || compactRunning) {
+    if (batchRunning) {
       return { started: false, alreadyRunning: true };
     }
     const p = (payload || {}) as { keys?: string[] };

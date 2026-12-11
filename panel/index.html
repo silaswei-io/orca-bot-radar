@@ -507,7 +507,6 @@
     <div id="listShell" class="list-shell open">
       <div class="toolbar">
         <input id="searchInput" class="search" type="search" placeholder="搜 Bot / 任务..." />
-        <button id="btnBatchCompact" class="batch-retry-btn" title="停止正在进行的压缩">停止压缩</button>
         <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
         <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
         <button id="btnAckAllDone" class="batch-retry-btn" title="将所有刚完成提醒标记为已读">全部已读</button>
@@ -562,7 +561,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.3.1</span>
+      <span id="footerTime">v2.3.2</span>
     </div>
   </div>
 
@@ -583,7 +582,6 @@
       batchRetrying: false,
       refreshing: false,
       batchProgress: { running: false, current: 0, total: 0, title: '' },
-      compactProgress: { running: false, current: 0, total: 0, key: '', title: '', phase: '' },
       panX: 16,
       panY: 42,
       scale: 1,
@@ -640,13 +638,6 @@
       return String(Math.round(tokens));
     }
 
-    function compactModeTooltip() {
-      const mode = state.snapshot?.settings?.compactMode || 'anchor_then_compact';
-      if (mode === 'direct_compact') return '直接精准聚焦并执行 /compact（可在插件设置切换模式）';
-      if (mode === 'focus_and_copy') return '聚焦该对话并复制 /compact 到剪贴板（可在插件设置切换模式）';
-      return '先沉淀《压缩前关键锚点》再自动执行 /compact（可在插件设置切换模式）';
-    }
-
     function renderContextTag(e) {
       if (e.justCompacted) {
         const tip = e.lastCompactedAt ? `上次压缩：${fmtRelative(e.lastCompactedAt)}` : '刚刚完成上下文压缩';
@@ -660,14 +651,6 @@
       const cmpStr = e.lastCompactedAt ? ` · 上次压缩 ${fmtRelative(e.lastCompactedAt)}` : '';
       const tip = `当前上下文约 ${short}${winStr}${pctStr}${cmpStr}`;
       return `<span class="tag ctx-${esc(lvl)}" title="${esc(tip)}">${esc(short)}</span>`;
-    }
-
-    function renderCompactButton(e) {
-      if (!e.canCompact) return '';
-      const isThisRunning = state.compactProgress.running && state.compactProgress.key === e.key;
-      const busy = state.compactProgress.running || state.batchProgress.running;
-      const label = isThisRunning ? '压缩中...' : '压缩';
-      return `<button class="mini-btn"${busy ? ' disabled' : ''} title="${esc(compactModeTooltip())}" data-action="compactOne" data-key="${esc(e.key)}">${label}</button>`;
     }
 
     function bucketLabel(bucket, rawState, waitingOnChildren, itemStatus) {
@@ -778,11 +761,7 @@
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
         ops.push(`<button class="mini-btn" title="标为已读后将进入可关闭列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
-        const cmpBtn = renderCompactButton(e);
-        if (cmpBtn) ops.push(cmpBtn);
       } else if (e.bucket === 'closable') {
-        const cmpBtn = renderCompactButton(e);
-        if (cmpBtn && !(Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2)) ops.push(cmpBtn);
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
           ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键精准关闭整组已完成对话与左侧标签（共 ${groupCloseKeys.length} 条，4 道门禁防误关）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
@@ -849,11 +828,6 @@
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
         ops.push(`<button class="mini-btn" title="标为已读" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
-        const cmpBtn = renderCompactButton(e);
-        if (cmpBtn) ops.push(cmpBtn);
-      } else {
-        const cmpBtn = renderCompactButton(e);
-        if (cmpBtn) ops.push(cmpBtn);
       }
 
       return `
@@ -1234,15 +1208,11 @@
             ? `协助 ${Array.from(assisting).slice(0, 2).join('、')} 中`
             : '常驻空闲';
           const idleCtxTag = homeEntry ? renderContextTag(homeEntry) : '';
-          const idleCmpBtn = homeEntry ? renderCompactButton(homeEntry) : '';
           return `
             <div class="tree-item kind-temp" data-action="focus" data-ws="${esc(homeEntry?.workspaceId || bNode.workspaceId)}" data-sid="${esc(homeEntry?.sessionId || '')}" data-bot="${esc(bNode.name)}">
               <div class="item-top">
                 <div class="item-title" style="display:flex;align-items:center;gap:5px">${svgKindBadge('home')}<span>${esc(bNode.shortName)}</span>${idleCtxTag}</div>
-                <div class="item-ops">
-                  ${idleCmpBtn}
-                  <span class="badge home_idle">${esc(assistLabel)}</span>
-                </div>
+                <span class="badge home_idle">${esc(assistLabel)}</span>
               </div>
             </div>
           `;
@@ -1457,17 +1427,6 @@
       const heavyTotal = c.heavyContext || 0;
       const fTab = state.filterBucket;
 
-      const batchCompactBtn = $('btnBatchCompact');
-      batchCompactBtn.classList.toggle('show', state.compactProgress.running);
-      if (state.compactProgress.running) {
-        batchCompactBtn.textContent =
-          state.compactProgress.total > 1
-            ? `停止压缩 (${state.compactProgress.current}/${state.compactProgress.total})`
-            : '停止压缩';
-        batchCompactBtn.disabled = false;
-        batchCompactBtn.title = state.compactProgress.phase || '点击请求停止压缩队列';
-      }
-
       // Context-scoped toolbar actions: only show the action that belongs to the active tab
       const retryBtn = $('btnBatchRetry');
       const showRetry = fTab === 'interrupted' && (intCount > 0 || state.batchRetrying);
@@ -1591,7 +1550,7 @@
         return;
       }
 
-      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnBatchCompact, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
+      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
       if (!target) return;
 
       const view = target.getAttribute('data-view');
@@ -1639,13 +1598,6 @@
         } finally {
           state.refreshing = false;
           render();
-        }
-        return;
-      }
-      if (target.id === 'btnBatchCompact') {
-        if (state.compactProgress.running) {
-          await rpc('stopBatchCompact');
-          showToast('已请求停止批量压缩（当前对话完成后停止）...');
         }
         return;
       }
@@ -1732,27 +1684,6 @@
         if (snap) state.snapshot = snap;
         showToast('已忽略本次异常提示');
         render();
-        return;
-      }
-      if (action === 'compactOne') {
-        ev.stopPropagation();
-        const key = target.getAttribute('data-key') || '';
-        if (!key || state.compactProgress.running || state.batchProgress.running) return;
-        const res = await rpc('compactOne', { key });
-        if (res?.started) {
-          state.compactProgress = { running: true, current: 1, total: 1, key, title: '', phase: '准备压缩...' };
-          const mode = state.snapshot?.settings?.compactMode || 'anchor_then_compact';
-          showToast(
-            mode === 'anchor_then_compact'
-              ? '开始压缩：先让 Bot 沉淀《压缩前关键锚点》，再自动执行 /compact...'
-              : mode === 'focus_and_copy'
-                ? '正在聚焦对话并复制 /compact...'
-                : '正在聚焦对话并自动执行 /compact...'
-          );
-          render();
-        } else {
-          showToast(res?.error || '无法触发压缩');
-        }
         return;
       }
       if (action === 'retryOne') {
@@ -1843,38 +1774,6 @@
       window.orca.plugin.on('batchProgress', (prog) => {
         state.batchProgress = prog || { running: false, current: 0, total: 0, title: '' };
         render();
-      });
-      window.orca.plugin.on('compactProgress', (prog) => {
-        state.compactProgress = prog || { running: false, current: 0, total: 0, key: '', title: '', phase: '' };
-        if (state.compactProgress.running && state.compactProgress.phase) {
-          const prefix = state.compactProgress.total > 1 ? `(${state.compactProgress.current}/${state.compactProgress.total}) ` : '';
-          const title = state.compactProgress.title ? `${state.compactProgress.title}：` : '';
-          showToast(`${prefix}${title}${state.compactProgress.phase}`);
-        }
-        render();
-      });
-      window.orca.plugin.on('compactDone', (res) => {
-        if (res?.snapshot) state.snapshot = res.snapshot;
-        state.compactProgress = { running: false, current: 0, total: 0, key: '', title: '', phase: '' };
-        render();
-        if (res?.permissionError) {
-          showToast('需要 macOS 辅助功能权限才能自动发送 /compact：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca，或在插件设置切换为 focus_and_copy 模式');
-        } else if (res?.error && !(res?.compacted > 0 || res?.manualCount > 0)) {
-          showToast(res.error);
-        } else if (res?.manualCount > 0 && !(res?.compacted > 0)) {
-          showToast(res.message || '已聚焦该对话并复制 /compact，请按 ⌘V + 回车执行压缩');
-        } else {
-          const okN = res?.compacted || 0;
-          const failN = res?.failed || 0;
-          const suffix = failN > 0 ? `，${failN} 条未完成${res?.error ? `（${res.error}）` : ''}` : '';
-          showToast(
-            res?.cancelled
-              ? `已中止压缩，已完成 ${okN} 条${suffix}`
-              : okN === 1 && failN === 0 && res?.message
-                ? res.message
-                : `压缩完成：成功 ${okN} 条${suffix}`
-          );
-        }
       });
       window.orca.plugin.on('batchDone', (res) => {
         if (res?.snapshot) state.snapshot = res.snapshot;
