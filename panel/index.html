@@ -357,16 +357,6 @@
     .tag.ctx-high { color: var(--warn); background: var(--warn-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-compacted { color: #16a34a; background: rgba(34, 197, 94, 0.14); font-weight: 600; }
-    .ctx-filter-btn {
-      appearance: none; height: 28px; padding: 0 8px; border-radius: 7px;
-      border: 1px solid rgba(245, 158, 11, 0.35); background: var(--warn-bg); color: var(--warn);
-      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
-      display: none; align-items: center; justify-content: center; gap: 4px;
-      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
-    }
-    .ctx-filter-btn.show { display: inline-flex; }
-    .ctx-filter-btn:hover { background: rgba(245, 158, 11, 0.22); }
-    .ctx-filter-btn.active { border-color: var(--warn); background: rgba(245, 158, 11, 0.26); }
     .item-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
     .badge {
@@ -517,8 +507,7 @@
     <div id="listShell" class="list-shell open">
       <div class="toolbar">
         <input id="searchInput" class="search" type="search" placeholder="搜 Bot / 任务..." />
-        <button id="btnHeavyCtx" class="ctx-filter-btn" title="仅筛选上下文占用偏高（建议压缩）的会话">重上下文 (0)</button>
-        <button id="btnBatchCompact" class="batch-retry-btn" title="一键压缩所有空闲的重上下文 Bot 对话">压缩空闲 (0)</button>
+        <button id="btnBatchCompact" class="batch-retry-btn" title="停止正在进行的压缩">停止压缩</button>
         <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
         <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
         <button id="btnAckAllDone" class="batch-retry-btn" title="将所有刚完成提醒标记为已读">全部已读</button>
@@ -573,7 +562,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.3.0</span>
+      <span id="footerTime">v2.3.1</span>
     </div>
   </div>
 
@@ -583,7 +572,6 @@
       view: 'list',
       orientation: 'vertical',
       filterBucket: 'all',
-      onlyHeavyContext: false,
       query: '',
       expandedBots: new Set(),
       collapsedInFilter: new Set(),
@@ -678,9 +666,8 @@
       if (!e.canCompact) return '';
       const isThisRunning = state.compactProgress.running && state.compactProgress.key === e.key;
       const busy = state.compactProgress.running || state.batchProgress.running;
-      const cls = e.contextLevel === 'high' || e.contextLevel === 'critical' ? 'mini-btn warn' : 'mini-btn';
       const label = isThisRunning ? '压缩中...' : '压缩';
-      return `<button class="${cls}"${busy ? ' disabled' : ''} title="${esc(compactModeTooltip())}" data-action="compactOne" data-key="${esc(e.key)}">${label}</button>`;
+      return `<button class="mini-btn"${busy ? ' disabled' : ''} title="${esc(compactModeTooltip())}" data-action="compactOne" data-key="${esc(e.key)}">${label}</button>`;
     }
 
     function bucketLabel(bucket, rawState, waitingOnChildren, itemStatus) {
@@ -893,7 +880,6 @@
 
       const matchesFilter = (e) => {
         if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) return false;
-        if (state.onlyHeavyContext && e.contextLevel !== 'high' && e.contextLevel !== 'critical') return false;
         if (!q) return true;
         return (
           (e.name || '').toLowerCase().includes(q) ||
@@ -1015,7 +1001,7 @@
         seen.add(entry.key);
 
         const rawChildren = (childrenByParentKey.get(entry.key) || []).filter((ch) =>
-          state.filterBucket === 'all' && !state.onlyHeavyContext && !q ? true : subtreeHasMatch(ch, new Set(seen))
+          state.filterBucket === 'all' && !q ? true : subtreeHasMatch(ch, new Set(seen))
         );
         rawChildren.sort((a, b) => (prio[a.bucket] - prio[b.bucket]) || (b.updatedAt - a.updatedAt));
 
@@ -1052,7 +1038,7 @@
         `;
       };
 
-      const isFiltered = state.filterBucket !== 'all' || state.onlyHeavyContext || Boolean(q);
+      const isFiltered = state.filterBucket !== 'all' || Boolean(q);
       const isGroupExpanded = (id) => (isFiltered ? !state.collapsedInFilter.has(id) : state.expandedBots.has(id));
 
       const collectScoredEntries = (entry, seen = new Set()) => {
@@ -1073,12 +1059,9 @@
       const botItems = botNodes.map((bNode) => {
         const homeEntry = homeByBot.get(bNode.name) || null;
         const homeDesc = homeEntry ? collectDescendants(homeEntry.key) : [];
-        const homeHasHeavyCtx = Boolean(
-          homeEntry && (homeEntry.contextLevel === 'high' || homeEntry.contextLevel === 'critical')
-        );
         const showHomeTree = Boolean(
           homeEntry &&
-            (homeEntry.bucket !== 'home_idle' || homeDesc.length > 0 || (state.onlyHeavyContext && homeHasHeavyCtx)) &&
+            (homeEntry.bucket !== 'home_idle' || homeDesc.length > 0) &&
             subtreeHasMatch(homeEntry)
         );
 
@@ -1133,7 +1116,7 @@
       const activeBotGroups = [];
       for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, maxGroupCtx, maxGroupCtxLevel } of botItems) {
         if (!showHomeTree && visibleSides.length === 0 && visibleLoose.length === 0) {
-          if (state.filterBucket === 'all' && !state.onlyHeavyContext && !q) {
+          if (state.filterBucket === 'all' && !q) {
             idleHomeBots.push({ bNode, homeEntry });
           }
           continue;
@@ -1230,23 +1213,21 @@
         blocks.push(activeBotGroups.join(''));
       } else {
         const emptyText =
-          state.onlyHeavyContext
-            ? '上下文很轻快！没有需要压缩的重上下文会话 ✨'
-            : state.filterBucket === 'interrupted'
-              ? '没有异常中断的会话 👍'
-              : state.filterBucket === 'needs_you'
-                ? '目前没有待确认的对话 👍'
-                : state.filterBucket === 'just_done'
-                  ? '没有未查看的刚完成主任务 👍'
-                  : state.filterBucket === 'working'
-                    ? '当前没有进行中的任务'
-                    : state.filterBucket === 'closable'
-                      ? '很干净！没有可关闭的闲置对话 ✨'
-                      : '全员空闲，聊天框很干净 ✨';
+          state.filterBucket === 'interrupted'
+            ? '没有异常中断的会话 👍'
+            : state.filterBucket === 'needs_you'
+              ? '目前没有待确认的对话 👍'
+              : state.filterBucket === 'just_done'
+                ? '没有未查看的刚完成主任务 👍'
+                : state.filterBucket === 'working'
+                  ? '当前没有进行中的任务'
+                  : state.filterBucket === 'closable'
+                    ? '很干净！没有可关闭的闲置对话 ✨'
+                    : '全员空闲，聊天框很干净 ✨';
         blocks.push(`<div class="empty">${emptyText}</div>`);
       }
 
-      if (idleHomeBots.length > 0 && state.filterBucket === 'all' && !state.onlyHeavyContext && !q) {
+      if (idleHomeBots.length > 0 && state.filterBucket === 'all' && !q) {
         const rows = idleHomeBots.map(({ bNode, homeEntry }) => {
           const assisting = assistingMap.get(bNode.name);
           const assistLabel = assisting && assisting.size > 0
@@ -1471,44 +1452,13 @@
         .map((e) => e.key);
       state.matchedInterruptedKeys = matchedInterruptedKeys;
 
-      const matchedHeavyCompactKeys = (snap.entries || [])
-        .filter((e) => {
-          if (!e.canCompact) return false;
-          if (e.contextLevel !== 'high' && e.contextLevel !== 'critical') return false;
-          if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) return false;
-          if (!q) return true;
-          return (
-            (e.name || '').toLowerCase().includes(q) ||
-            (e.title || '').toLowerCase().includes(q) ||
-            (e.lastMessage || '').toLowerCase().includes(q) ||
-            (e.delegatedFrom || '').toLowerCase().includes(q)
-          );
-        })
-        .map((e) => e.key);
-      state.matchedHeavyCompactKeys = matchedHeavyCompactKeys;
-
       const closableCount = matchedClosableKeys.length;
       const intCount = matchedInterruptedKeys.length;
       const heavyTotal = c.heavyContext || 0;
-      const heavyCompactCount = matchedHeavyCompactKeys.length;
       const fTab = state.filterBucket;
 
-      if (heavyTotal === 0 && state.onlyHeavyContext && !state.compactProgress.running) {
-        state.onlyHeavyContext = false;
-      }
-
-      const heavyBtn = $('btnHeavyCtx');
-      const showHeavyBtn = heavyTotal > 0 || state.onlyHeavyContext;
-      heavyBtn.classList.toggle('show', showHeavyBtn);
-      heavyBtn.classList.toggle('active', state.onlyHeavyContext);
-      heavyBtn.textContent = `重上下文 (${heavyTotal})`;
-      heavyBtn.title = state.onlyHeavyContext
-        ? '点击退出重上下文筛选，恢复全部视图'
-        : `当前有 ${heavyTotal} 个会话上下文偏高（最高 ${fmtTokens(c.maxContextTokens)}），点击筛选`;
-
       const batchCompactBtn = $('btnBatchCompact');
-      const showBatchCompact = state.compactProgress.running || (state.onlyHeavyContext && heavyCompactCount > 0);
-      batchCompactBtn.classList.toggle('show', showBatchCompact);
+      batchCompactBtn.classList.toggle('show', state.compactProgress.running);
       if (state.compactProgress.running) {
         batchCompactBtn.textContent =
           state.compactProgress.total > 1
@@ -1516,10 +1466,6 @@
             : '停止压缩';
         batchCompactBtn.disabled = false;
         batchCompactBtn.title = state.compactProgress.phase || '点击请求停止压缩队列';
-      } else {
-        batchCompactBtn.textContent = `压缩空闲 (${heavyCompactCount})`;
-        batchCompactBtn.disabled = !(heavyCompactCount > 0) || state.batchProgress.running;
-        batchCompactBtn.title = `按当前模式批量压缩 ${heavyCompactCount} 个空闲的重上下文 Bot 会话（进行中/待确认项绝不会被压缩）`;
       }
 
       // Context-scoped toolbar actions: only show the action that belongs to the active tab
@@ -1645,7 +1591,7 @@
         return;
       }
 
-      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnHeavyCtx, #btnBatchCompact, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
+      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnBatchCompact, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
       if (!target) return;
 
       const view = target.getAttribute('data-view');
@@ -1696,27 +1642,10 @@
         }
         return;
       }
-      if (target.id === 'btnHeavyCtx') {
-        state.onlyHeavyContext = !state.onlyHeavyContext;
-        state.collapsedInFilter.clear();
-        render();
-        return;
-      }
       if (target.id === 'btnBatchCompact') {
         if (state.compactProgress.running) {
           await rpc('stopBatchCompact');
           showToast('已请求停止批量压缩（当前对话完成后停止）...');
-          return;
-        }
-        const keys = state.matchedHeavyCompactKeys || [];
-        if (keys.length === 0) return;
-        const res = await rpc('compactAllHeavy', { keys });
-        if (res?.started) {
-          state.compactProgress = { running: true, current: 0, total: res.total || keys.length, key: '', title: '', phase: '准备压缩...' };
-          showToast(`已启动批量压缩（共 ${res.total || keys.length} 条空闲重上下文对话），请稍候勿切窗口...`);
-          render();
-        } else {
-          showToast(res?.error || '无法启动批量压缩');
         }
         return;
       }
@@ -1768,7 +1697,7 @@
       const action = target.getAttribute('data-action');
       if (action === 'toggleBot') {
         const bid = target.getAttribute('data-bot-id');
-        const isFiltered = state.filterBucket !== 'all' || state.onlyHeavyContext || Boolean(state.query.trim());
+        const isFiltered = state.filterBucket !== 'all' || Boolean(state.query.trim());
         if (isFiltered) {
           if (state.collapsedInFilter.has(bid)) state.collapsedInFilter.delete(bid);
           else state.collapsedInFilter.add(bid);

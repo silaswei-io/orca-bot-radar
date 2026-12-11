@@ -684,7 +684,7 @@ export default function activate(orca: OrcaWorkerApi) {
   const latestBotHomeChatIds = new Map<string, string>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
-  const PLUGIN_VERSION = '2.3.0';
+  const PLUGIN_VERSION = '2.3.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -2796,24 +2796,225 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
-  async function readClipboardText(): Promise<string | null> {
-    try {
-      if (process.platform === 'darwin') {
-        const { stdout } = await execFileAsync('pbpaste', [], { timeout: 2000, maxBuffer: 2 * 1024 * 1024 });
-        return stdout;
+  function resolveOrcaComputerAppSelector(): string {
+    return process.platform === 'darwin' ? 'com.stablyai.orca' : 'Orca';
+  }
+
+  function parseTextEntryElementFromTree(treeText: string): { index: number; line: string } | null {
+    for (const line of treeText.split('\n')) {
+      const m = line.match(/^\s*(\d+)\s+text entry area\b/i);
+      if (m) {
+        return { index: Number(m[1]), line: line.trim() };
       }
-      if (process.platform === 'win32') {
-        const { stdout } = await execFileAsync(
-          'powershell.exe',
-          ['-NoProfile', '-NonInteractive', '-Command', 'Get-Clipboard -Raw'],
-          { timeout: 3000, maxBuffer: 2 * 1024 * 1024 }
-        );
-        return stdout;
-      }
-    } catch {
-      return null;
     }
     return null;
+  }
+
+  function findMainContainerCandidatesFromTree(treeText: string): number[] {
+    const byDepth = new Map<number, number[]>();
+    for (const line of treeText.split('\n')) {
+      const indentMatch = line.match(/^(\t*)/);
+      const indent = indentMatch ? indentMatch[1].length : 0;
+      const m = line.match(/^\t*(\d+)\s+container\b/);
+      if (m) {
+        const arr = byDepth.get(indent) || [];
+        arr.push(Number(m[1]));
+        byDepth.set(indent, arr);
+      }
+    }
+    const cands: number[] = [];
+    for (const d of [6, 7, 5]) {
+      const arr = byDepth.get(d) || [];
+      if (arr.length >= 2) {
+        cands.push(...arr.slice(1));
+      }
+    }
+    return Array.from(new Set(cands)).slice(0, 6);
+  }
+
+  async function locateOrcaComposer(bin: string): Promise<{
+    elementIndex: number | null;
+    windowWidth: number;
+    windowHeight: number;
+    permissionError?: boolean;
+    error?: string;
+  }> {
+    const app = resolveOrcaComputerAppSelector();
+    try {
+      const { stdout } = await execFileAsync(
+        bin,
+        ['computer', 'get-app-state', '--app', app, '--no-screenshot', '--json'],
+        { timeout: 10000, maxBuffer: 6 * 1024 * 1024 }
+      );
+      const parsed = JSON.parse(stdout) as {
+        ok?: boolean;
+        result?: { snapshot?: { treeText?: string; window?: { width?: number; height?: number } } };
+        error?: { code?: string; message?: string };
+      };
+      if (!parsed?.ok) {
+        const msg = parsed?.error?.message || '读取 Orca 界面状态失败';
+        const lower = msg.toLowerCase();
+        return {
+          elementIndex: null,
+          windowWidth: 0,
+          windowHeight: 0,
+          permissionError: lower.includes('permission') || lower.includes('accessibility') || lower.includes('assistive'),
+          error: msg,
+        };
+      }
+      const snap = parsed.result?.snapshot;
+      const tree1 = snap?.treeText || '';
+      const windowWidth = Number(snap?.window?.width) || 0;
+      const windowHeight = Number(snap?.window?.height) || 0;
+
+      const direct = parseTextEntryElementFromTree(tree1);
+      if (direct) {
+        return { elementIndex: direct.index, windowWidth, windowHeight };
+      }
+
+      const cands = findMainContainerCandidatesFromTree(tree1);
+      for (const cid of cands) {
+        try {
+          const { stdout: subOut } = await execFileAsync(
+            bin,
+            [
+              'computer',
+              'get-app-state',
+              '--app',
+              app,
+              '--element-index',
+              String(cid),
+              '--query',
+              'text entry area',
+              '--no-screenshot',
+              '--json',
+            ],
+            { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
+          );
+          const subParsed = JSON.parse(subOut) as {
+            ok?: boolean;
+            result?: { snapshot?: { treeText?: string } };
+          };
+          const subTree = subParsed?.result?.snapshot?.treeText || '';
+          const hit = parseTextEntryElementFromTree(subTree);
+          if (hit) {
+            return { elementIndex: hit.index, windowWidth, windowHeight };
+          }
+        } catch {
+          // try next container candidate
+        }
+      }
+
+      return { elementIndex: null, windowWidth, windowHeight };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const lower = msg.toLowerCase();
+      return {
+        elementIndex: null,
+        windowWidth: 0,
+        windowHeight: 0,
+        permissionError: lower.includes('permission') || lower.includes('accessibility') || lower.includes('assistive'),
+        error: msg,
+      };
+    }
+  }
+
+  async function submitCompactViaOrcaComputer(
+    bin: string,
+    cleanSid: string,
+    compactStartMs: number
+  ): Promise<{ ok: boolean; started: boolean; completed: boolean; permissionError?: boolean; error?: string }> {
+    const app = resolveOrcaComputerAppSelector();
+    const loc = await locateOrcaComposer(bin);
+    if (loc.permissionError) {
+      return { ok: false, started: false, completed: false, permissionError: true, error: loc.error };
+    }
+
+    // Focus exact composer textarea (prefer accessibility element; coordinate fallback for huge truncated chats)
+    try {
+      if (loc.elementIndex !== null) {
+        await execFileAsync(
+          bin,
+          ['computer', 'click', '--app', app, '--element-index', String(loc.elementIndex), '--no-screenshot', '--json'],
+          { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
+        );
+      } else if (loc.windowWidth > 300 && loc.windowHeight > 240) {
+        const clickX = Math.round(loc.windowWidth * 0.52);
+        const clickY = Math.round(loc.windowHeight - 92);
+        await execFileAsync(
+          bin,
+          ['computer', 'click', '--app', app, '--x', String(clickX), '--y', String(clickY), '--no-screenshot', '--json'],
+          { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
+        );
+      } else {
+        return {
+          ok: false,
+          started: false,
+          completed: false,
+          error: loc.error || '未能定位 Orca 聊天输入框',
+        };
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const lower = msg.toLowerCase();
+      return {
+        ok: false,
+        started: false,
+        completed: false,
+        permissionError: lower.includes('permission') || lower.includes('accessibility') || lower.includes('assistive'),
+        error: `聚焦输入框失败：${cleanSnippet(msg, 70)}`,
+      };
+    }
+
+    await sleep(160);
+
+    // Input `/compact` via `orca computer paste-text` (bypasses Chinese IME reliably)
+    try {
+      await execFileAsync(
+        bin,
+        ['computer', 'paste-text', '--app', app, '--text', '/compact', '--no-screenshot', '--json'],
+        { timeout: 8000, maxBuffer: 4 * 1024 * 1024 }
+      );
+    } catch (err) {
+      return {
+        ok: false,
+        started: false,
+        completed: false,
+        error: `输入 /compact 失败：${cleanSnippet(err instanceof Error ? err.message : String(err), 70)}`,
+      };
+    }
+
+    await sleep(220);
+
+    // Press Return to submit (handle slash-command suggestion popup if first Return only accepts autocomplete)
+    try {
+      await execFileAsync(
+        bin,
+        ['computer', 'press-key', '--app', app, '--key', 'Return', '--no-screenshot', '--json'],
+        { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }
+      );
+    } catch (err) {
+      return {
+        ok: false,
+        started: false,
+        completed: false,
+        error: `提交 /compact 失败：${cleanSnippet(err instanceof Error ? err.message : String(err), 70)}`,
+      };
+    }
+
+    await sleep(600);
+    let prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
+    if (!prog.started) {
+      await execFileAsync(
+        bin,
+        ['computer', 'press-key', '--app', app, '--key', 'Return', '--no-screenshot', '--json'],
+        { timeout: 6000, maxBuffer: 4 * 1024 * 1024 }
+      ).catch(() => {});
+      await sleep(750);
+      prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
+    }
+
+    return { ok: prog.started, started: prog.started, completed: prog.completed };
   }
 
   function writeClipboardText(text: string): Promise<boolean> {
@@ -2845,97 +3046,6 @@ export default function activate(orca: OrcaWorkerApi) {
         resolve(false);
       }
     });
-  }
-
-  async function sendPasteAndEnterToOrca(): Promise<{ ok: boolean; error?: string }> {
-    if (process.platform === 'darwin') {
-      try {
-        await execFileAsync(
-          'osascript',
-          [
-            '-e',
-            'tell application "Orca" to activate',
-            '-e',
-            'delay 0.08',
-            '-e',
-            'tell application "System Events" to tell process "Orca" to keystroke "v" using command down',
-            '-e',
-            'delay 0.16',
-            '-e',
-            'tell application "System Events" to tell process "Orca" to key code 36',
-          ],
-          { timeout: 5000 }
-        );
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    }
-    if (process.platform === 'win32') {
-      try {
-        const psScript = [
-          '$ws = New-Object -ComObject WScript.Shell;',
-          '$null = $ws.AppActivate("Orca");',
-          'Start-Sleep -Milliseconds 100;',
-          '$ws.SendKeys("^v");',
-          'Start-Sleep -Milliseconds 160;',
-          '$ws.SendKeys("{ENTER}")',
-        ].join(' ');
-        await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
-          timeout: 5000,
-        });
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    }
-    try {
-      await execFileAsync('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], { timeout: 3500 });
-      await sleep(160);
-      await execFileAsync('xdotool', ['key', '--clearmodifiers', 'Return'], { timeout: 3500 });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
-  }
-
-  async function sendEnterToOrca(): Promise<{ ok: boolean; error?: string }> {
-    if (process.platform === 'darwin') {
-      try {
-        await execFileAsync(
-          'osascript',
-          [
-            '-e',
-            'tell application "Orca" to activate',
-            '-e',
-            'delay 0.05',
-            '-e',
-            'tell application "System Events" to tell process "Orca" to key code 36',
-          ],
-          { timeout: 4000 }
-        );
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    }
-    if (process.platform === 'win32') {
-      try {
-        const psScript = '$ws = New-Object -ComObject WScript.Shell; $null = $ws.AppActivate("Orca"); Start-Sleep -Milliseconds 60; $ws.SendKeys("{ENTER}")';
-        await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
-          timeout: 4000,
-        });
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
-      }
-    }
-    try {
-      await execFileAsync('xdotool', ['key', '--clearmodifiers', 'Return'], { timeout: 3500 });
-      return { ok: true };
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
-    }
   }
 
   async function writeAnchorBeforeCompact(
@@ -3072,10 +3182,7 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     // Step 2: Gate 2 — Verified exact tab focus via official `orca bot chats open --focus`
-    options?.onPhase?.('聚焦对话并执行 /compact...');
-    if (!options?.skipSidebarToggle) {
-      await releasePluginFocusToMainWindow();
-    }
+    options?.onPhase?.('定位聊天输入框并执行 /compact...');
     try {
       const { stdout } = await execFileAsync(
         bin,
@@ -3101,57 +3208,38 @@ export default function activate(orca: OrcaWorkerApi) {
       };
     }
 
-    // Step 3: Gate 3 — IME-safe clipboard paste `/compact` + verified Enter (handles slash-menu safely)
-    await sleep(340);
+    // Step 3: Gate 3 — Locate exact chat composer via `orca computer` & submit `/compact`
+    await sleep(350);
     const compactStartMs = Date.now();
-    const prevClip = await readClipboardText();
-    const copied = await writeClipboardText('/compact');
-    if (!copied) {
-      return { ok: false, error: '写入剪贴板失败，请手动输入 /compact' };
+    const submitRes = await submitCompactViaOrcaComputer(bin, cleanSid, compactStartMs);
+    if (submitRes.permissionError) {
+      return { ok: false, permissionError: true, error: submitRes.error };
     }
-
-    const pasteRes = await sendPasteAndEnterToOrca();
-    if (!pasteRes.ok) {
-      const lower = (pasteRes.error || '').toLowerCase();
-      const isPerm = lower.includes('1002') || lower.includes('assistive') || lower.includes('not allowed');
-      return { ok: false, permissionError: isPerm, error: pasteRes.error };
-    }
-
-    await sleep(550);
-    let prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
-    if (!prog.started) {
-      // First Enter may have selected the `/compact` slash-command suggestion; send Enter once more
-      await sendEnterToOrca();
-      await sleep(650);
-      prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
-    }
-
-    if (!prog.started) {
-      // Keep `/compact` in clipboard so the user can immediately press Cmd+V + Enter
+    if (!submitRes.started) {
+      await writeClipboardText('/compact');
       return {
         ok: false,
         manualPaste: true,
-        error: '已聚焦对话但未检测到输入框触发 /compact（已为你复制 /compact，可直接 ⌘V 回车）',
+        error:
+          submitRes.error ||
+          '未能自动触发 /compact（已聚焦对话并复制 /compact，可直接 ⌘V 回车）',
       };
     }
 
-    // Restore original clipboard once compaction command is confirmed accepted
-    if (prevClip !== null) {
-      void writeClipboardText(prevClip);
-    }
-
-    // Step 4: Gate 4 — Wait briefly for compaction completion status in DB (up to 18s)
+    // Step 4: Gate 4 — Wait for compaction completion status in DB (up to 30s)
     options?.onPhase?.('等待上下文压缩完成...');
-    const waitDeadline = Date.now() + 18_000;
-    while (!prog.completed && Date.now() < waitDeadline && !disposed) {
-      await sleep(650);
-      prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
+    let completed = submitRes.completed;
+    const waitDeadline = Date.now() + 30_000;
+    while (!completed && Date.now() < waitDeadline && !disposed) {
+      await sleep(750);
+      const prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
+      completed = prog.completed;
     }
 
     contextMetricsCache = null;
     return {
       ok: true,
-      message: prog.completed ? '上下文压缩已完成' : '已触发 /compact，压缩正在后台收尾',
+      message: completed ? '上下文压缩已完成' : '已触发 /compact，压缩正在后台收尾',
     };
   }
 
@@ -3177,10 +3265,6 @@ export default function activate(orca: OrcaWorkerApi) {
       }
       const mode = modeOverride || s.compactMode;
       const total = targets.length;
-      const usesGui = mode !== 'focus_and_copy';
-      if (usesGui && total > 1) {
-        await releasePluginFocusToMainWindow();
-      }
 
       for (let i = 0; i < total; i++) {
         if (disposed || compactCancelRequested) {
@@ -3200,7 +3284,6 @@ export default function activate(orca: OrcaWorkerApi) {
         };
         postProg(mode === 'anchor_then_compact' ? '沉淀关键锚点中...' : '准备执行压缩...');
         const res = await compactSingleChatSafe(bin, s.orcaCliPath, t, mode, {
-          skipSidebarToggle: usesGui && total > 1,
           onPhase: postProg,
         });
         if (res.permissionError) {
