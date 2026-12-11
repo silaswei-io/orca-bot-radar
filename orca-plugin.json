@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "bot-radar",
   "name": "Bot 工作台",
-  "version": "2.2.0",
-  "description": "跨平台（macOS/Windows/Linux）Orca 多 Bot 任务层级管理、新完成提醒、异常重试与实时关系图谱工作台。",
+  "version": "2.3.0",
+  "description": "跨平台（macOS/Windows/Linux）Orca 多 Bot 任务层级管理、上下文占用监测与一键压缩、新完成提醒、异常重试与实时关系图谱工作台。",
   "author": {
     "name": "silaswei"
   },
@@ -109,6 +109,32 @@
         "description": "留空自动探测 /Applications/Orca.app/Contents/Resources/bin/orca 或 PATH 中的 orca。",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "contextWarnTokens",
+        "title": "上下文提醒阈值（tokens）",
+        "description": "主会话达到该值即显示「压缩」按钮（小窗口模型如 Codex 同时按 45% 比例触发）。",
+        "type": "number",
+        "default": 90000,
+        "minimum": 20000,
+        "maximum": 500000
+      },
+      {
+        "key": "contextHighTokens",
+        "title": "重上下文预警阈值（tokens）",
+        "description": "达到该值（或小窗口占比 ≥65%）计入「重上下文」筛选并建议压缩。",
+        "type": "number",
+        "default": 160000,
+        "minimum": 40000,
+        "maximum": 800000
+      },
+      {
+        "key": "compactMode",
+        "title": "一键压缩模式",
+        "description": "anchor_then_compact（推荐：先沉淀关键锚点再自动压缩）、direct_compact（直接自动压缩）、focus_and_copy（仅跳转并复制 /compact）。",
+        "type": "string",
+        "enum": ["anchor_then_compact", "direct_compact", "focus_and_copy"],
+        "default": "anchor_then_compact"
       }
     ]
   }

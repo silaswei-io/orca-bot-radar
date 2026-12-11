@@ -352,6 +352,21 @@
     .item-foot { margin-top: 5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
     .item-meta { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
     .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.14); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
+    .tag.ctx-ok { color: var(--muted); background: rgba(148, 163, 184, 0.11); font-variant-numeric: tabular-nums; }
+    .tag.ctx-warn { color: var(--accent-blue); background: var(--accent-blue-bg); font-variant-numeric: tabular-nums; }
+    .tag.ctx-high { color: var(--warn); background: var(--warn-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tag.ctx-compacted { color: #16a34a; background: rgba(34, 197, 94, 0.14); font-weight: 600; }
+    .ctx-filter-btn {
+      appearance: none; height: 28px; padding: 0 8px; border-radius: 7px;
+      border: 1px solid rgba(245, 158, 11, 0.35); background: var(--warn-bg); color: var(--warn);
+      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+      display: none; align-items: center; justify-content: center; gap: 4px;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .ctx-filter-btn.show { display: inline-flex; }
+    .ctx-filter-btn:hover { background: rgba(245, 158, 11, 0.22); }
+    .ctx-filter-btn.active { border-color: var(--warn); background: rgba(245, 158, 11, 0.26); }
     .item-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 
     .badge {
@@ -502,6 +517,8 @@
     <div id="listShell" class="list-shell open">
       <div class="toolbar">
         <input id="searchInput" class="search" type="search" placeholder="搜 Bot / 任务..." />
+        <button id="btnHeavyCtx" class="ctx-filter-btn" title="仅筛选上下文占用偏高（建议压缩）的会话">重上下文 (0)</button>
+        <button id="btnBatchCompact" class="batch-retry-btn" title="一键压缩所有空闲的重上下文 Bot 对话">压缩空闲 (0)</button>
         <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
         <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
         <button id="btnAckAllDone" class="batch-retry-btn" title="将所有刚完成提醒标记为已读">全部已读</button>
@@ -556,7 +573,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.2.0</span>
+      <span id="footerTime">v2.3.0</span>
     </div>
   </div>
 
@@ -566,6 +583,7 @@
       view: 'list',
       orientation: 'vertical',
       filterBucket: 'all',
+      onlyHeavyContext: false,
       query: '',
       expandedBots: new Set(),
       collapsedInFilter: new Set(),
@@ -577,6 +595,7 @@
       batchRetrying: false,
       refreshing: false,
       batchProgress: { running: false, current: 0, total: 0, title: '' },
+      compactProgress: { running: false, current: 0, total: 0, key: '', title: '', phase: '' },
       panX: 16,
       panY: 42,
       scale: 1,
@@ -623,6 +642,45 @@
       const d = new Date(ts);
       const pad = (n) => String(n).padStart(2, '0');
       return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    }
+
+    function fmtTokens(tokens) {
+      if (typeof tokens !== 'number' || !isFinite(tokens) || tokens <= 0) return '';
+      if (tokens >= 1000000) return `${(tokens / 1000000).toFixed(1)}M`;
+      if (tokens >= 10000) return `${Math.round(tokens / 1000)}k`;
+      if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}k`;
+      return String(Math.round(tokens));
+    }
+
+    function compactModeTooltip() {
+      const mode = state.snapshot?.settings?.compactMode || 'anchor_then_compact';
+      if (mode === 'direct_compact') return '直接精准聚焦并执行 /compact（可在插件设置切换模式）';
+      if (mode === 'focus_and_copy') return '聚焦该对话并复制 /compact 到剪贴板（可在插件设置切换模式）';
+      return '先沉淀《压缩前关键锚点》再自动执行 /compact（可在插件设置切换模式）';
+    }
+
+    function renderContextTag(e) {
+      if (e.justCompacted) {
+        const tip = e.lastCompactedAt ? `上次压缩：${fmtRelative(e.lastCompactedAt)}` : '刚刚完成上下文压缩';
+        return `<span class="tag ctx-compacted" title="${esc(tip)}">已压缩</span>`;
+      }
+      if (typeof e.contextTokens !== 'number' || e.contextTokens <= 0) return '';
+      const short = fmtTokens(e.contextTokens);
+      const lvl = e.contextLevel || 'ok';
+      const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
+      const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
+      const cmpStr = e.lastCompactedAt ? ` · 上次压缩 ${fmtRelative(e.lastCompactedAt)}` : '';
+      const tip = `当前上下文约 ${short}${winStr}${pctStr}${cmpStr}`;
+      return `<span class="tag ctx-${esc(lvl)}" title="${esc(tip)}">${esc(short)}</span>`;
+    }
+
+    function renderCompactButton(e) {
+      if (!e.canCompact) return '';
+      const isThisRunning = state.compactProgress.running && state.compactProgress.key === e.key;
+      const busy = state.compactProgress.running || state.batchProgress.running;
+      const cls = e.contextLevel === 'high' || e.contextLevel === 'critical' ? 'mini-btn warn' : 'mini-btn';
+      const label = isThisRunning ? '压缩中...' : '压缩';
+      return `<button class="${cls}"${busy ? ' disabled' : ''} title="${esc(compactModeTooltip())}" data-action="compactOne" data-key="${esc(e.key)}">${label}</button>`;
     }
 
     function bucketLabel(bucket, rawState, waitingOnChildren, itemStatus) {
@@ -707,6 +765,8 @@
       }
       if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
       if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
+      const ctxTag = renderContextTag(e);
+      if (ctxTag) tags.push(ctxTag);
 
       let routeLine = '';
       if (sessionKind === 'call-bot') {
@@ -731,7 +791,11 @@
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
         ops.push(`<button class="mini-btn" title="标为已读后将进入可关闭列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+        const cmpBtn = renderCompactButton(e);
+        if (cmpBtn) ops.push(cmpBtn);
       } else if (e.bucket === 'closable') {
+        const cmpBtn = renderCompactButton(e);
+        if (cmpBtn && !(Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2)) ops.push(cmpBtn);
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
           ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键精准关闭整组已完成对话与左侧标签（共 ${groupCloseKeys.length} 条，4 道门禁防误关）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
@@ -785,6 +849,8 @@
       }
       if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
       if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
+      const homeCtxTag = renderContextTag(e);
+      if (homeCtxTag) tags.push(homeCtxTag);
 
       const ops = [];
       if (e.bucket === 'interrupted') {
@@ -796,6 +862,11 @@
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
         ops.push(`<button class="mini-btn" title="标为已读" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+        const cmpBtn = renderCompactButton(e);
+        if (cmpBtn) ops.push(cmpBtn);
+      } else {
+        const cmpBtn = renderCompactButton(e);
+        if (cmpBtn) ops.push(cmpBtn);
       }
 
       return `
@@ -822,6 +893,7 @@
 
       const matchesFilter = (e) => {
         if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) return false;
+        if (state.onlyHeavyContext && e.contextLevel !== 'high' && e.contextLevel !== 'critical') return false;
         if (!q) return true;
         return (
           (e.name || '').toLowerCase().includes(q) ||
@@ -943,7 +1015,7 @@
         seen.add(entry.key);
 
         const rawChildren = (childrenByParentKey.get(entry.key) || []).filter((ch) =>
-          state.filterBucket === 'all' && !q ? true : subtreeHasMatch(ch, new Set(seen))
+          state.filterBucket === 'all' && !state.onlyHeavyContext && !q ? true : subtreeHasMatch(ch, new Set(seen))
         );
         rawChildren.sort((a, b) => (prio[a.bucket] - prio[b.bucket]) || (b.updatedAt - a.updatedAt));
 
@@ -980,7 +1052,7 @@
         `;
       };
 
-      const isFiltered = state.filterBucket !== 'all' || Boolean(q);
+      const isFiltered = state.filterBucket !== 'all' || state.onlyHeavyContext || Boolean(q);
       const isGroupExpanded = (id) => (isFiltered ? !state.collapsedInFilter.has(id) : state.expandedBots.has(id));
 
       const collectScoredEntries = (entry, seen = new Set()) => {
@@ -1001,9 +1073,12 @@
       const botItems = botNodes.map((bNode) => {
         const homeEntry = homeByBot.get(bNode.name) || null;
         const homeDesc = homeEntry ? collectDescendants(homeEntry.key) : [];
+        const homeHasHeavyCtx = Boolean(
+          homeEntry && (homeEntry.contextLevel === 'high' || homeEntry.contextLevel === 'critical')
+        );
         const showHomeTree = Boolean(
           homeEntry &&
-            (homeEntry.bucket !== 'home_idle' || homeDesc.length > 0) &&
+            (homeEntry.bucket !== 'home_idle' || homeDesc.length > 0 || (state.onlyHeavyContext && homeHasHeavyCtx)) &&
             subtreeHasMatch(homeEntry)
         );
 
@@ -1030,11 +1105,24 @@
           }
         }
 
+        let maxGroupCtx = 0;
+        let maxGroupCtxLevel = null;
+        for (const item of scoredEntries) {
+          if (typeof item.contextTokens === 'number' && item.contextTokens > maxGroupCtx) {
+            maxGroupCtx = item.contextTokens;
+            maxGroupCtxLevel = item.contextLevel || null;
+          }
+        }
+        if (homeEntry && typeof homeEntry.contextTokens === 'number' && homeEntry.contextTokens > maxGroupCtx) {
+          maxGroupCtx = homeEntry.contextTokens;
+          maxGroupCtxLevel = homeEntry.contextLevel || null;
+        }
+
         const nonHomeCount = scoredEntries.filter((x) => !(x.isBot && x.isHome)).length;
         const hasActiveHome = scoredEntries.some((x) => x.isBot && x.isHome && x.bucket !== 'home_idle');
         const totalTasks = nonHomeCount + (hasActiveHome ? 1 : 0);
 
-        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState };
+        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, maxGroupCtx, maxGroupCtxLevel };
       });
 
       botItems.sort((a, b) => {
@@ -1043,9 +1131,9 @@
       });
 
       const activeBotGroups = [];
-      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState } of botItems) {
+      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, maxGroupCtx, maxGroupCtxLevel } of botItems) {
         if (!showHomeTree && visibleSides.length === 0 && visibleLoose.length === 0) {
-          if (state.filterBucket === 'all' && !q) {
+          if (state.filterBucket === 'all' && !state.onlyHeavyContext && !q) {
             idleHomeBots.push({ bNode, homeEntry });
           }
           continue;
@@ -1082,6 +1170,10 @@
         }
 
         const subTag = nonHomeCount === 0 && hasActiveHome ? '主会话' : `${totalTasks} 会话`;
+        const headCtxTag =
+          maxGroupCtxLevel === 'high' || maxGroupCtxLevel === 'critical'
+            ? `<span class="tag ctx-${esc(maxGroupCtxLevel)}" title="该 Bot 组内最高上下文约 ${esc(fmtTokens(maxGroupCtx))}">${esc(fmtTokens(maxGroupCtx))}</span>`
+            : '';
         activeBotGroups.push(`
           <div class="tree-group ${esc(effBucket)}">
             <div class="tree-head" data-action="toggleBot" data-bot-id="${esc(bNode.id)}" title="点击展开或缩起">
@@ -1091,6 +1183,7 @@
                 <span class="tree-bot-name">${esc(bNode.shortName)}</span>
               </div>
               <div class="tree-head-right">
+                ${headCtxTag}
                 <span class="sub-count">${subTag}</span>
                 <span class="badge ${esc(effBucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(effBucket, effRawState, false))}</span>
               </div>
@@ -1137,31 +1230,38 @@
         blocks.push(activeBotGroups.join(''));
       } else {
         const emptyText =
-          state.filterBucket === 'interrupted'
-            ? '没有异常中断的会话 👍'
-            : state.filterBucket === 'needs_you'
-              ? '目前没有待确认的对话 👍'
-              : state.filterBucket === 'just_done'
-                ? '没有未查看的刚完成主任务 👍'
-                : state.filterBucket === 'working'
-                  ? '当前没有进行中的任务'
-                  : state.filterBucket === 'closable'
-                    ? '很干净！没有可关闭的闲置对话 ✨'
-                    : '全员空闲，聊天框很干净 ✨';
+          state.onlyHeavyContext
+            ? '上下文很轻快！没有需要压缩的重上下文会话 ✨'
+            : state.filterBucket === 'interrupted'
+              ? '没有异常中断的会话 👍'
+              : state.filterBucket === 'needs_you'
+                ? '目前没有待确认的对话 👍'
+                : state.filterBucket === 'just_done'
+                  ? '没有未查看的刚完成主任务 👍'
+                  : state.filterBucket === 'working'
+                    ? '当前没有进行中的任务'
+                    : state.filterBucket === 'closable'
+                      ? '很干净！没有可关闭的闲置对话 ✨'
+                      : '全员空闲，聊天框很干净 ✨';
         blocks.push(`<div class="empty">${emptyText}</div>`);
       }
 
-      if (idleHomeBots.length > 0 && state.filterBucket === 'all' && !q) {
+      if (idleHomeBots.length > 0 && state.filterBucket === 'all' && !state.onlyHeavyContext && !q) {
         const rows = idleHomeBots.map(({ bNode, homeEntry }) => {
           const assisting = assistingMap.get(bNode.name);
           const assistLabel = assisting && assisting.size > 0
             ? `协助 ${Array.from(assisting).slice(0, 2).join('、')} 中`
             : '常驻空闲';
+          const idleCtxTag = homeEntry ? renderContextTag(homeEntry) : '';
+          const idleCmpBtn = homeEntry ? renderCompactButton(homeEntry) : '';
           return `
             <div class="tree-item kind-temp" data-action="focus" data-ws="${esc(homeEntry?.workspaceId || bNode.workspaceId)}" data-sid="${esc(homeEntry?.sessionId || '')}" data-bot="${esc(bNode.name)}">
               <div class="item-top">
-                <div class="item-title" style="display:flex;align-items:center;gap:5px">${svgKindBadge('home')}<span>${esc(bNode.shortName)}</span></div>
-                <span class="badge home_idle">${esc(assistLabel)}</span>
+                <div class="item-title" style="display:flex;align-items:center;gap:5px">${svgKindBadge('home')}<span>${esc(bNode.shortName)}</span>${idleCtxTag}</div>
+                <div class="item-ops">
+                  ${idleCmpBtn}
+                  <span class="badge home_idle">${esc(assistLabel)}</span>
+                </div>
               </div>
             </div>
           `;
@@ -1371,9 +1471,56 @@
         .map((e) => e.key);
       state.matchedInterruptedKeys = matchedInterruptedKeys;
 
+      const matchedHeavyCompactKeys = (snap.entries || [])
+        .filter((e) => {
+          if (!e.canCompact) return false;
+          if (e.contextLevel !== 'high' && e.contextLevel !== 'critical') return false;
+          if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) return false;
+          if (!q) return true;
+          return (
+            (e.name || '').toLowerCase().includes(q) ||
+            (e.title || '').toLowerCase().includes(q) ||
+            (e.lastMessage || '').toLowerCase().includes(q) ||
+            (e.delegatedFrom || '').toLowerCase().includes(q)
+          );
+        })
+        .map((e) => e.key);
+      state.matchedHeavyCompactKeys = matchedHeavyCompactKeys;
+
       const closableCount = matchedClosableKeys.length;
       const intCount = matchedInterruptedKeys.length;
+      const heavyTotal = c.heavyContext || 0;
+      const heavyCompactCount = matchedHeavyCompactKeys.length;
       const fTab = state.filterBucket;
+
+      if (heavyTotal === 0 && state.onlyHeavyContext && !state.compactProgress.running) {
+        state.onlyHeavyContext = false;
+      }
+
+      const heavyBtn = $('btnHeavyCtx');
+      const showHeavyBtn = heavyTotal > 0 || state.onlyHeavyContext;
+      heavyBtn.classList.toggle('show', showHeavyBtn);
+      heavyBtn.classList.toggle('active', state.onlyHeavyContext);
+      heavyBtn.textContent = `重上下文 (${heavyTotal})`;
+      heavyBtn.title = state.onlyHeavyContext
+        ? '点击退出重上下文筛选，恢复全部视图'
+        : `当前有 ${heavyTotal} 个会话上下文偏高（最高 ${fmtTokens(c.maxContextTokens)}），点击筛选`;
+
+      const batchCompactBtn = $('btnBatchCompact');
+      const showBatchCompact = state.compactProgress.running || (state.onlyHeavyContext && heavyCompactCount > 0);
+      batchCompactBtn.classList.toggle('show', showBatchCompact);
+      if (state.compactProgress.running) {
+        batchCompactBtn.textContent =
+          state.compactProgress.total > 1
+            ? `停止压缩 (${state.compactProgress.current}/${state.compactProgress.total})`
+            : '停止压缩';
+        batchCompactBtn.disabled = false;
+        batchCompactBtn.title = state.compactProgress.phase || '点击请求停止压缩队列';
+      } else {
+        batchCompactBtn.textContent = `压缩空闲 (${heavyCompactCount})`;
+        batchCompactBtn.disabled = !(heavyCompactCount > 0) || state.batchProgress.running;
+        batchCompactBtn.title = `按当前模式批量压缩 ${heavyCompactCount} 个空闲的重上下文 Bot 会话（进行中/待确认项绝不会被压缩）`;
+      }
 
       // Context-scoped toolbar actions: only show the action that belongs to the active tab
       const retryBtn = $('btnBatchRetry');
@@ -1431,7 +1578,8 @@
       $('graphShell').classList.toggle('open', state.view === 'graph');
       if (state.view !== 'graph') $('inspector').classList.remove('open');
 
-      $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条可安全关闭`;
+      const heavyFooter = heavyTotal > 0 ? ` · ${heavyTotal} 重上下文` : '';
+      $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条可安全关闭${heavyFooter}`;
       $('footerTime').textContent = snap.version ? `v${snap.version}` : '';
 
       if (state.view === 'list') renderTreeList(snap);
@@ -1497,7 +1645,7 @@
         return;
       }
 
-      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
+      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnHeavyCtx, #btnBatchCompact, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
       if (!target) return;
 
       const view = target.getAttribute('data-view');
@@ -1545,6 +1693,30 @@
         } finally {
           state.refreshing = false;
           render();
+        }
+        return;
+      }
+      if (target.id === 'btnHeavyCtx') {
+        state.onlyHeavyContext = !state.onlyHeavyContext;
+        state.collapsedInFilter.clear();
+        render();
+        return;
+      }
+      if (target.id === 'btnBatchCompact') {
+        if (state.compactProgress.running) {
+          await rpc('stopBatchCompact');
+          showToast('已请求停止批量压缩（当前对话完成后停止）...');
+          return;
+        }
+        const keys = state.matchedHeavyCompactKeys || [];
+        if (keys.length === 0) return;
+        const res = await rpc('compactAllHeavy', { keys });
+        if (res?.started) {
+          state.compactProgress = { running: true, current: 0, total: res.total || keys.length, key: '', title: '', phase: '准备压缩...' };
+          showToast(`已启动批量压缩（共 ${res.total || keys.length} 条空闲重上下文对话），请稍候勿切窗口...`);
+          render();
+        } else {
+          showToast(res?.error || '无法启动批量压缩');
         }
         return;
       }
@@ -1596,7 +1768,7 @@
       const action = target.getAttribute('data-action');
       if (action === 'toggleBot') {
         const bid = target.getAttribute('data-bot-id');
-        const isFiltered = state.filterBucket !== 'all' || Boolean(state.query.trim());
+        const isFiltered = state.filterBucket !== 'all' || state.onlyHeavyContext || Boolean(state.query.trim());
         if (isFiltered) {
           if (state.collapsedInFilter.has(bid)) state.collapsedInFilter.delete(bid);
           else state.collapsedInFilter.add(bid);
@@ -1631,6 +1803,27 @@
         if (snap) state.snapshot = snap;
         showToast('已忽略本次异常提示');
         render();
+        return;
+      }
+      if (action === 'compactOne') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        if (!key || state.compactProgress.running || state.batchProgress.running) return;
+        const res = await rpc('compactOne', { key });
+        if (res?.started) {
+          state.compactProgress = { running: true, current: 1, total: 1, key, title: '', phase: '准备压缩...' };
+          const mode = state.snapshot?.settings?.compactMode || 'anchor_then_compact';
+          showToast(
+            mode === 'anchor_then_compact'
+              ? '开始压缩：先让 Bot 沉淀《压缩前关键锚点》，再自动执行 /compact...'
+              : mode === 'focus_and_copy'
+                ? '正在聚焦对话并复制 /compact...'
+                : '正在聚焦对话并自动执行 /compact...'
+          );
+          render();
+        } else {
+          showToast(res?.error || '无法触发压缩');
+        }
         return;
       }
       if (action === 'retryOne') {
@@ -1721,6 +1914,38 @@
       window.orca.plugin.on('batchProgress', (prog) => {
         state.batchProgress = prog || { running: false, current: 0, total: 0, title: '' };
         render();
+      });
+      window.orca.plugin.on('compactProgress', (prog) => {
+        state.compactProgress = prog || { running: false, current: 0, total: 0, key: '', title: '', phase: '' };
+        if (state.compactProgress.running && state.compactProgress.phase) {
+          const prefix = state.compactProgress.total > 1 ? `(${state.compactProgress.current}/${state.compactProgress.total}) ` : '';
+          const title = state.compactProgress.title ? `${state.compactProgress.title}：` : '';
+          showToast(`${prefix}${title}${state.compactProgress.phase}`);
+        }
+        render();
+      });
+      window.orca.plugin.on('compactDone', (res) => {
+        if (res?.snapshot) state.snapshot = res.snapshot;
+        state.compactProgress = { running: false, current: 0, total: 0, key: '', title: '', phase: '' };
+        render();
+        if (res?.permissionError) {
+          showToast('需要 macOS 辅助功能权限才能自动发送 /compact：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca，或在插件设置切换为 focus_and_copy 模式');
+        } else if (res?.error && !(res?.compacted > 0 || res?.manualCount > 0)) {
+          showToast(res.error);
+        } else if (res?.manualCount > 0 && !(res?.compacted > 0)) {
+          showToast(res.message || '已聚焦该对话并复制 /compact，请按 ⌘V + 回车执行压缩');
+        } else {
+          const okN = res?.compacted || 0;
+          const failN = res?.failed || 0;
+          const suffix = failN > 0 ? `，${failN} 条未完成${res?.error ? `（${res.error}）` : ''}` : '';
+          showToast(
+            res?.cancelled
+              ? `已中止压缩，已完成 ${okN} 条${suffix}`
+              : okN === 1 && failN === 0 && res?.message
+                ? res.message
+                : `压缩完成：成功 ${okN} 条${suffix}`
+          );
+        }
       });
       window.orca.plugin.on('batchDone', (res) => {
         if (res?.snapshot) state.snapshot = res.snapshot;

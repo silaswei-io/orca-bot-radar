@@ -1,11 +1,15 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { OrcaWorkerApi } from 'orca/worker';
 
 const execFileAsync = promisify(execFile);
 
 export type BucketKind = 'interrupted' | 'needs_you' | 'working' | 'just_done' | 'closable' | 'home_idle';
+export type ContextLevel = 'ok' | 'warn' | 'high' | 'critical';
+export type CompactMode = 'anchor_then_compact' | 'direct_compact' | 'focus_and_copy';
 
 export interface RadarEntry {
   key: string;
@@ -36,6 +40,13 @@ export interface RadarEntry {
   delegationLabel: string;
   updatedAt: number;
   stateStartedAt: number;
+  contextTokens?: number | null;
+  contextWindow?: number | null;
+  contextPercent?: number | null;
+  contextLevel?: ContextLevel | null;
+  lastCompactedAt?: number | null;
+  justCompacted?: boolean;
+  canCompact?: boolean;
 }
 
 export interface GraphNode {
@@ -78,6 +89,9 @@ export interface RadarSettings {
   onlyBotsDefault: boolean;
   pollIntervalSeconds: number;
   orcaCliPath: string;
+  contextWarnTokens: number;
+  contextHighTokens: number;
+  compactMode: CompactMode;
 }
 
 export interface RadarSnapshot {
@@ -92,6 +106,9 @@ export interface RadarSnapshot {
     justCompleted: number;
     homeIdle: number;
     totalBots: number;
+    heavyContext: number;
+    heavyContextCompactable: number;
+    maxContextTokens: number;
   };
   platform: string;
   entries: RadarEntry[];
@@ -204,6 +221,212 @@ const JUST_COMPLETED_STORAGE_KEY = 'justCompletedMap';
 const JUST_COMPLETED_TTL_MS = 24 * 60 * 60 * 1000;
 const NOTIFY_COOLDOWN_MS = 30 * 1000;
 const BOT_ITEMS_CACHE_TTL_MS = 10 * 1000;
+const CONTEXT_METRICS_CACHE_TTL_MS = 4 * 1000;
+const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface SessionContextMetric {
+  sessionId: string;
+  tokens: number | null;
+  windowTokens: number | null;
+  lastCompactedAt: number | null;
+  justCompacted: boolean;
+}
+
+export function parseContextUsageJson(raw: string | null | undefined): {
+  tokens: number;
+  windowTokens: number | null;
+} | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const parsed = JSON.parse(raw) as {
+      used?: {
+        kind?: string;
+        usedTokens?: number;
+        windowTokens?: number;
+        usage?: {
+          inputTokens?: number;
+          cacheReadInputTokens?: number;
+        };
+      };
+      window?: {
+        tokens?: number;
+      };
+    };
+    const used = parsed?.used;
+    if (!used || typeof used !== 'object') return null;
+
+    if (used.kind === 'report' && typeof used.usedTokens === 'number' && Number.isFinite(used.usedTokens) && used.usedTokens >= 0) {
+      const win =
+        typeof used.windowTokens === 'number' && used.windowTokens > 0
+          ? used.windowTokens
+          : typeof parsed?.window?.tokens === 'number' && parsed.window.tokens > 0
+            ? parsed.window.tokens
+            : null;
+      return { tokens: Math.round(used.usedTokens), windowTokens: win ? Math.round(win) : null };
+    }
+
+    if (used.kind === 'estimate' && used.usage && typeof used.usage === 'object') {
+      const input = typeof used.usage.inputTokens === 'number' && Number.isFinite(used.usage.inputTokens) ? used.usage.inputTokens : 0;
+      const cacheRead =
+        typeof used.usage.cacheReadInputTokens === 'number' && Number.isFinite(used.usage.cacheReadInputTokens)
+          ? used.usage.cacheReadInputTokens
+          : 0;
+      const total = Math.round(input + cacheRead);
+      if (total <= 0) return null;
+      const win = typeof parsed?.window?.tokens === 'number' && parsed.window.tokens > 0 ? Math.round(parsed.window.tokens) : null;
+      return { tokens: total, windowTokens: win };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function classifyContextLevel(
+  tokens: number | null | undefined,
+  windowTokens: number | null | undefined,
+  warnTokens = 90_000,
+  highTokens = 160_000
+): { level: ContextLevel; percent: number | null } {
+  const safeWarn = Math.max(20_000, warnTokens);
+  const safeHigh = Math.max(safeWarn + 20_000, highTokens);
+  const criticalTokens = Math.max(safeHigh + 100_000, Math.round(safeHigh * 1.6));
+  const win = typeof windowTokens === 'number' && windowTokens > 0 ? windowTokens : null;
+
+  if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens <= 0) {
+    return { level: 'ok', percent: null };
+  }
+  const percent = win ? Math.min(100, Math.round((tokens / win) * 100)) : null;
+  const isSmallWindow = Boolean(win && win <= 400_000);
+
+  if (tokens >= criticalTokens || (isSmallWindow && percent !== null && percent >= 80)) {
+    return { level: 'critical', percent };
+  }
+  if (tokens >= safeHigh || (isSmallWindow && percent !== null && percent >= 65)) {
+    return { level: 'high', percent };
+  }
+  if (tokens >= safeWarn || (isSmallWindow && percent !== null && percent >= 45)) {
+    return { level: 'warn', percent };
+  }
+  return { level: 'ok', percent };
+}
+
+export function isEntryEligibleForCompact(entry: {
+  sessionId: string | null;
+  isBot: boolean;
+  botName: string | null;
+  isHome: boolean;
+  bucket: BucketKind;
+  waitingOnChildren: boolean;
+  justCompacted?: boolean;
+  contextLevel?: ContextLevel | null;
+}): boolean {
+  if (!entry.sessionId || !entry.isBot || !entry.botName) return false;
+  if (entry.justCompacted) return false;
+  if (
+    entry.bucket === 'working' ||
+    entry.bucket === 'needs_you' ||
+    entry.bucket === 'interrupted' ||
+    entry.waitingOnChildren
+  ) {
+    return false;
+  }
+  const lvl = entry.contextLevel || 'ok';
+  if (entry.isHome) {
+    return lvl === 'warn' || lvl === 'high' || lvl === 'critical';
+  }
+  return lvl === 'high' || lvl === 'critical';
+}
+
+export function formatContextTokensShort(tokens: number | null | undefined): string {
+  if (typeof tokens !== 'number' || !Number.isFinite(tokens) || tokens <= 0) return '';
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`;
+  if (tokens >= 10_000) return `${Math.round(tokens / 1000)}k`;
+  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}k`;
+  return String(Math.round(tokens));
+}
+
+function resolveOrcaSessionDbPath(): string {
+  if (process.platform === 'darwin') {
+    return join(homedir(), 'Library', 'Application Support', 'orca', 'agent-session-domain.db');
+  }
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA || join(homedir(), 'AppData', 'Roaming');
+    return join(appData, 'orca', 'agent-session-domain.db');
+  }
+  const xdg = process.env.XDG_CONFIG_HOME || join(homedir(), '.config');
+  return join(xdg, 'orca', 'agent-session-domain.db');
+}
+
+function resolveSqlite3Cli(): string | null {
+  const candidates =
+    process.platform === 'win32'
+      ? ['sqlite3.exe']
+      : ['/usr/bin/sqlite3', '/opt/homebrew/bin/sqlite3', '/usr/local/bin/sqlite3', 'sqlite3'];
+  for (const c of candidates) {
+    if (!c.includes('/') && !c.includes('\\')) return c;
+    if (existsSync(c)) return c;
+  }
+  return null;
+}
+
+type NodeSqliteCtor = new (path: string, opts?: { readOnly?: boolean }) => {
+  exec(sql: string): void;
+  prepare(sql: string): { all(...params: unknown[]): Record<string, unknown>[] };
+  close(): void;
+};
+
+let cachedNodeSqliteCtor: NodeSqliteCtor | null | undefined = undefined;
+
+async function getNodeSqliteCtor(): Promise<NodeSqliteCtor | null> {
+  if (cachedNodeSqliteCtor !== undefined) return cachedNodeSqliteCtor;
+  try {
+    const mod = (await import('node:sqlite')) as { DatabaseSync?: NodeSqliteCtor };
+    cachedNodeSqliteCtor = typeof mod?.DatabaseSync === 'function' ? mod.DatabaseSync : null;
+  } catch {
+    cachedNodeSqliteCtor = null;
+  }
+  return cachedNodeSqliteCtor;
+}
+
+async function queryOrcaSessionDbRows(sql: string): Promise<Record<string, unknown>[] | null> {
+  const dbPath = resolveOrcaSessionDbPath();
+  if (!existsSync(dbPath)) return null;
+
+  const DatabaseSync = await getNodeSqliteCtor();
+  if (DatabaseSync) {
+    let db: InstanceType<NodeSqliteCtor> | null = null;
+    try {
+      db = new DatabaseSync(dbPath, { readOnly: true });
+      db.exec('PRAGMA busy_timeout = 1000;');
+      return db.prepare(sql).all();
+    } catch {
+      // Fall through to sqlite3 CLI fallback
+    } finally {
+      try {
+        db?.close();
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const cli = resolveSqlite3Cli();
+  if (!cli) return null;
+  try {
+    const { stdout } = await execFileAsync(
+      cli,
+      ['-readonly', '-json', dbPath, `PRAGMA query_only = ON; PRAGMA busy_timeout = 1000; ${sql}`],
+      { timeout: 3000, maxBuffer: 4 * 1024 * 1024 }
+    );
+    const trimmed = stdout.trim();
+    if (!trimmed) return [];
+    const parsed = JSON.parse(trimmed);
+    return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+  } catch {
+    return null;
+  }
+}
 
 export type NormalizedItemStatus = 'needs_you' | 'waiting' | 'in_progress' | 'planned' | 'done' | 'canceled' | '';
 
@@ -446,6 +669,8 @@ export default function activate(orca: OrcaWorkerApi) {
   let refreshInFlight: Promise<RadarSnapshot> | null = null;
   let batchRunning = false;
   let batchCancelRequested = false;
+  let compactRunning = false;
+  let compactCancelRequested = false;
 
   const liveEvents = new Map<string, LiveEventRecord>();
   const lastKnownBucket = new Map<string, BucketKind>();
@@ -458,11 +683,24 @@ export default function activate(orca: OrcaWorkerApi) {
   let ignoredAlertsMap: Record<string, number> = {};
   const latestBotHomeChatIds = new Map<string, string>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
-  const PLUGIN_VERSION = '2.2.0';
+  let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
+  const PLUGIN_VERSION = '2.3.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
-    counts: { interrupted: 0, needsYou: 0, working: 0, closable: 0, closableDirect: 0, justCompleted: 0, homeIdle: 0, totalBots: 0 },
+    counts: {
+      interrupted: 0,
+      needsYou: 0,
+      working: 0,
+      closable: 0,
+      closableDirect: 0,
+      justCompleted: 0,
+      homeIdle: 0,
+      totalBots: 0,
+      heavyContext: 0,
+      heavyContextCompactable: 0,
+      maxContextTokens: 0,
+    },
     platform: process.platform,
     entries: [],
     graph: { nodes: [], edges: [] },
@@ -472,6 +710,9 @@ export default function activate(orca: OrcaWorkerApi) {
       onlyBotsDefault: false,
       pollIntervalSeconds: 8,
       orcaCliPath: '',
+      contextWarnTokens: 90_000,
+      contextHighTokens: 160_000,
+      compactMode: 'anchor_then_compact',
     },
     cliAvailable: true,
   };
@@ -479,16 +720,183 @@ export default function activate(orca: OrcaWorkerApi) {
   async function readSettings(): Promise<RadarSettings> {
     try {
       const all = await orca.settings.get();
+      const rawWarn = Number(all.contextWarnTokens);
+      const rawHigh = Number(all.contextHighTokens);
+      const warnTokens = Number.isFinite(rawWarn) ? Math.min(500_000, Math.max(20_000, Math.round(rawWarn))) : 90_000;
+      const highTokens = Number.isFinite(rawHigh) ? Math.min(800_000, Math.max(warnTokens + 20_000, Math.round(rawHigh))) : Math.max(160_000, warnTokens + 20_000);
+      const rawMode = typeof all.compactMode === 'string' ? all.compactMode : 'anchor_then_compact';
+      const compactMode: CompactMode =
+        rawMode === 'direct_compact' || rawMode === 'focus_and_copy' ? rawMode : 'anchor_then_compact';
       return {
         notifyOnNeedsYou: all.notifyOnNeedsYou !== false,
         notifyOnDone: all.notifyOnDone !== false,
         onlyBotsDefault: Boolean(all.onlyBotsDefault),
         pollIntervalSeconds: Math.min(60, Math.max(2, Number(all.pollIntervalSeconds) || 3)),
         orcaCliPath: typeof all.orcaCliPath === 'string' ? all.orcaCliPath : '',
+        contextWarnTokens: warnTokens,
+        contextHighTokens: highTokens,
+        compactMode,
       };
     } catch {
       return latestSnapshot.settings;
     }
+  }
+
+  async function fetchSessionsContextMetrics(
+    sessionIds: string[],
+    force = false
+  ): Promise<Map<string, SessionContextMetric>> {
+    const validIds = Array.from(
+      new Set(
+        sessionIds
+          .map((s) => s.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase())
+          .filter((s) => SESSION_UUID_RE.test(s))
+      )
+    ).sort();
+    if (validIds.length === 0) return new Map();
+
+    const cacheKey = validIds.join(',');
+    const now = Date.now();
+    if (
+      !force &&
+      contextMetricsCache &&
+      contextMetricsCache.key === cacheKey &&
+      now - contextMetricsCache.fetchedAt < CONTEXT_METRICS_CACHE_TTL_MS
+    ) {
+      return contextMetricsCache.bySession;
+    }
+
+    const inList = validIds.map((id) => `'${id}'`).join(',');
+    const turnSql = `
+      SELECT cs.session_id AS session_id,
+             j.ordinal AS ordinal,
+             json_extract(j.payload_json, '$.body.contextUsage') AS cu
+      FROM journal_chat_state cs
+      JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
+      WHERE cs.session_id IN (${inList})
+        AND j.hidden = 0
+        AND j.kind = 'turn'
+        AND json_extract(j.payload_json, '$.body.contextUsage.used.kind') IN ('estimate', 'report')
+      ORDER BY cs.session_id, j.ordinal DESC
+    `;
+    const compactSql = `
+      SELECT cs.session_id AS session_id,
+             MAX(j.ordinal) AS max_ord,
+             MAX(CAST(json_extract(j.payload_json, '$.observedAt') AS INTEGER)) AS compacted_at
+      FROM journal_chat_state cs
+      JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
+      WHERE cs.session_id IN (${inList})
+        AND j.hidden = 0
+        AND j.kind = 'status'
+        AND json_extract(j.payload_json, '$.body.presentation') = 'compaction'
+      GROUP BY cs.session_id
+    `;
+
+    const [turnRows, compactRows] = await Promise.all([
+      queryOrcaSessionDbRows(turnSql),
+      queryOrcaSessionDbRows(compactSql),
+    ]);
+
+    if (!turnRows && !compactRows) {
+      return contextMetricsCache?.bySession || new Map();
+    }
+
+    const latestTurnBySid = new Map<string, { ordinal: number; tokens: number; windowTokens: number | null }>();
+    for (const row of turnRows || []) {
+      const sid = String(row.session_id || '').toLowerCase();
+      if (!sid || latestTurnBySid.has(sid)) continue;
+      const parsed = parseContextUsageJson(typeof row.cu === 'string' ? row.cu : null);
+      if (!parsed) continue;
+      latestTurnBySid.set(sid, {
+        ordinal: Number(row.ordinal) || 0,
+        tokens: parsed.tokens,
+        windowTokens: parsed.windowTokens,
+      });
+    }
+
+    const latestCompactBySid = new Map<string, { ordinal: number; compactedAt: number | null }>();
+    for (const row of compactRows || []) {
+      const sid = String(row.session_id || '').toLowerCase();
+      if (!sid) continue;
+      const ord = Number(row.max_ord) || 0;
+      const ts = Number(row.compacted_at);
+      latestCompactBySid.set(sid, {
+        ordinal: ord,
+        compactedAt: Number.isFinite(ts) && ts > 0 ? ts : null,
+      });
+    }
+
+    const bySession = new Map<string, SessionContextMetric>();
+    for (const sid of validIds) {
+      const turn = latestTurnBySid.get(sid);
+      const cmp = latestCompactBySid.get(sid);
+      if (!turn && !cmp) continue;
+
+      if (cmp && (!turn || cmp.ordinal > turn.ordinal)) {
+        bySession.set(sid, {
+          sessionId: sid,
+          tokens: null,
+          windowTokens: turn?.windowTokens ?? null,
+          lastCompactedAt: cmp.compactedAt,
+          justCompacted: true,
+        });
+      } else if (turn) {
+        bySession.set(sid, {
+          sessionId: sid,
+          tokens: turn.tokens,
+          windowTokens: turn.windowTokens,
+          lastCompactedAt: cmp?.compactedAt ?? null,
+          justCompacted: false,
+        });
+      }
+    }
+
+    contextMetricsCache = { fetchedAt: Date.now(), key: cacheKey, bySession };
+    return bySession;
+  }
+
+  async function checkCompactionProgressInDb(
+    sessionId: string,
+    sinceMs: number
+  ): Promise<{ started: boolean; completed: boolean }> {
+    const clean = sessionId.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase();
+    if (!SESSION_UUID_RE.test(clean)) return { started: false, completed: false };
+    const cutoff = Math.max(0, Math.floor(sinceMs - 2000));
+    const sql = `
+      SELECT j.kind AS kind,
+             j.command_entry AS command_entry,
+             json_extract(j.payload_json, '$.body.presentation') AS pres,
+             json_extract(j.payload_json, '$.body.turnId') AS turn_id,
+             json_extract(j.payload_json, '$.body.command.name') AS cmd_name,
+             CAST(json_extract(j.payload_json, '$.observedAt') AS INTEGER) AS obs_at
+      FROM journal_chat_state cs
+      JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
+      WHERE cs.session_id = '${clean}'
+        AND j.hidden = 0
+        AND (
+          (j.kind = 'status' AND json_extract(j.payload_json, '$.body.presentation') = 'compaction')
+          OR (j.command_entry = 1 AND json_extract(j.payload_json, '$.body.command.name') = 'compact')
+          OR (j.kind = 'turn' AND json_extract(j.payload_json, '$.body.turnId') LIKE 'compact:%')
+        )
+      ORDER BY j.ordinal DESC
+      LIMIT 6
+    `;
+    const rows = await queryOrcaSessionDbRows(sql);
+    if (!rows) return { started: false, completed: false };
+
+    let started = false;
+    let completed = false;
+    for (const r of rows) {
+      const obs = Number(r.obs_at) || 0;
+      if (obs < cutoff) continue;
+      if (r.kind === 'status' && r.pres === 'compaction') {
+        started = true;
+        completed = true;
+      } else if (r.cmd_name === 'compact' || String(r.turn_id || '').startsWith('compact:')) {
+        started = true;
+      }
+    }
+    return { started, completed };
   }
 
   async function fetchOpenAgents(cliPath: string): Promise<Map<string, OpenAgentItem> | null> {
@@ -755,7 +1163,7 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   async function updateStatusBar(snapshot: RadarSnapshot): Promise<void> {
-    const { interrupted, needsYou, working, closable, justCompleted } = snapshot.counts;
+    const { interrupted, needsYou, working, closable, justCompleted, heavyContext, maxContextTokens } = snapshot.counts;
     let text = '全员空闲';
 
     if (interrupted > 0) {
@@ -770,7 +1178,11 @@ export default function activate(orca: OrcaWorkerApi) {
       text = `${closable} 可关闭`;
     }
 
-    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 刚完成: ${justCompleted} | 进行中: ${working} | 可关闭: ${closable}（点击刷新）`;
+    const ctxTip =
+      heavyContext > 0
+        ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
+        : '';
+    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 刚完成: ${justCompleted} | 进行中: ${working} | 可关闭: ${closable}${ctxTip}（点击刷新）`;
     await orca.host.call('statusBar.update', {
       id: 'bot-radar-status',
       icon: 'bot',
@@ -1692,6 +2104,57 @@ export default function activate(orca: OrcaWorkerApi) {
       return b.updatedAt - a.updatedAt;
     });
 
+    // Attach live context usage metrics (Antigravity / OpenCode / Codex) from Orca's local read-only session DB
+    const sessionIdsForContext = entries
+      .map((e) => e.sessionId)
+      .filter((sid): sid is string => Boolean(sid));
+    const ctxMetricsMap = await fetchSessionsContextMetrics(sessionIdsForContext, forceItems);
+    let heavyContextCount = 0;
+    let heavyContextCompactableCount = 0;
+    let maxContextTokens = 0;
+
+    for (const e of entries) {
+      const cleanSid = e.sessionId
+        ? e.sessionId.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase()
+        : '';
+      const metric = cleanSid ? ctxMetricsMap.get(cleanSid) : undefined;
+      if (metric) {
+        e.contextTokens = metric.tokens;
+        e.contextWindow = metric.windowTokens;
+        e.lastCompactedAt = metric.lastCompactedAt;
+        e.justCompacted = metric.justCompacted;
+        if (metric.justCompacted) {
+          e.contextLevel = 'ok';
+          e.contextPercent = null;
+        } else {
+          const cls = classifyContextLevel(
+            metric.tokens,
+            metric.windowTokens,
+            settings.contextWarnTokens,
+            settings.contextHighTokens
+          );
+          e.contextLevel = cls.level;
+          e.contextPercent = cls.percent;
+          if (typeof metric.tokens === 'number' && metric.tokens > maxContextTokens) {
+            maxContextTokens = metric.tokens;
+          }
+        }
+      } else {
+        e.contextTokens = null;
+        e.contextWindow = null;
+        e.contextPercent = null;
+        e.contextLevel = null;
+        e.lastCompactedAt = null;
+        e.justCompacted = false;
+      }
+
+      e.canCompact = isEntryEligibleForCompact(e);
+      if (e.contextLevel === 'high' || e.contextLevel === 'critical') {
+        heavyContextCount++;
+        if (e.canCompact) heavyContextCompactableCount++;
+      }
+    }
+
     const graph = buildGraph(entries, psResult.items, liveWorkers);
     const botWorkspaceIds = new Set(entries.filter((e) => e.isBot).map((e) => e.workspaceId));
     const closableEntries = entries.filter((e) => e.bucket === 'closable');
@@ -1708,6 +2171,9 @@ export default function activate(orca: OrcaWorkerApi) {
         justCompleted: entries.filter((e) => e.bucket === 'just_done').length,
         homeIdle: entries.filter((e) => e.bucket === 'home_idle').length,
         totalBots: botWorkspaceIds.size,
+        heavyContext: heavyContextCount,
+        heavyContextCompactable: heavyContextCompactableCount,
+        maxContextTokens,
       },
       platform: process.platform,
       entries,
@@ -2174,8 +2640,8 @@ export default function activate(orca: OrcaWorkerApi) {
       workspaceId?: string;
       canDirectClose?: boolean;
     };
-    if (batchRunning) {
-      return { snapshot: latestSnapshot, closed: false, error: '批量关闭正在进行中' };
+    if (batchRunning || compactRunning) {
+      return { snapshot: latestSnapshot, closed: false, error: '当前有批量关闭或压缩任务正在进行中' };
     }
     // Verify entry is still safely closable (or explicitly force-closing an interrupted chat)
     const fresh = await refreshNow(true);
@@ -2330,8 +2796,531 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
+  async function readClipboardText(): Promise<string | null> {
+    try {
+      if (process.platform === 'darwin') {
+        const { stdout } = await execFileAsync('pbpaste', [], { timeout: 2000, maxBuffer: 2 * 1024 * 1024 });
+        return stdout;
+      }
+      if (process.platform === 'win32') {
+        const { stdout } = await execFileAsync(
+          'powershell.exe',
+          ['-NoProfile', '-NonInteractive', '-Command', 'Get-Clipboard -Raw'],
+          { timeout: 3000, maxBuffer: 2 * 1024 * 1024 }
+        );
+        return stdout;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  function writeClipboardText(text: string): Promise<boolean> {
+    return new Promise((resolve) => {
+      try {
+        if (process.platform === 'darwin') {
+          const child = spawn('pbcopy', [], { stdio: ['pipe', 'ignore', 'ignore'] });
+          child.on('error', () => resolve(false));
+          child.on('close', (code) => resolve(code === 0));
+          child.stdin.end(text);
+          return;
+        }
+        if (process.platform === 'win32') {
+          const child = spawn(
+            'powershell.exe',
+            ['-NoProfile', '-NonInteractive', '-Command', '$input | Set-Clipboard'],
+            { stdio: ['pipe', 'ignore', 'ignore'] }
+          );
+          child.on('error', () => resolve(false));
+          child.on('close', (code) => resolve(code === 0));
+          child.stdin.end(text);
+          return;
+        }
+        const child = spawn('xclip', ['-selection', 'clipboard'], { stdio: ['pipe', 'ignore', 'ignore'] });
+        child.on('error', () => resolve(false));
+        child.on('close', (code) => resolve(code === 0));
+        child.stdin.end(text);
+      } catch {
+        resolve(false);
+      }
+    });
+  }
+
+  async function sendPasteAndEnterToOrca(): Promise<{ ok: boolean; error?: string }> {
+    if (process.platform === 'darwin') {
+      try {
+        await execFileAsync(
+          'osascript',
+          [
+            '-e',
+            'tell application "Orca" to activate',
+            '-e',
+            'delay 0.08',
+            '-e',
+            'tell application "System Events" to tell process "Orca" to keystroke "v" using command down',
+            '-e',
+            'delay 0.16',
+            '-e',
+            'tell application "System Events" to tell process "Orca" to key code 36',
+          ],
+          { timeout: 5000 }
+        );
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    if (process.platform === 'win32') {
+      try {
+        const psScript = [
+          '$ws = New-Object -ComObject WScript.Shell;',
+          '$null = $ws.AppActivate("Orca");',
+          'Start-Sleep -Milliseconds 100;',
+          '$ws.SendKeys("^v");',
+          'Start-Sleep -Milliseconds 160;',
+          '$ws.SendKeys("{ENTER}")',
+        ].join(' ');
+        await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+          timeout: 5000,
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    try {
+      await execFileAsync('xdotool', ['key', '--clearmodifiers', 'ctrl+v'], { timeout: 3500 });
+      await sleep(160);
+      await execFileAsync('xdotool', ['key', '--clearmodifiers', 'Return'], { timeout: 3500 });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async function sendEnterToOrca(): Promise<{ ok: boolean; error?: string }> {
+    if (process.platform === 'darwin') {
+      try {
+        await execFileAsync(
+          'osascript',
+          [
+            '-e',
+            'tell application "Orca" to activate',
+            '-e',
+            'delay 0.05',
+            '-e',
+            'tell application "System Events" to tell process "Orca" to key code 36',
+          ],
+          { timeout: 4000 }
+        );
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    if (process.platform === 'win32') {
+      try {
+        const psScript = '$ws = New-Object -ComObject WScript.Shell; $null = $ws.AppActivate("Orca"); Start-Sleep -Milliseconds 60; $ws.SendKeys("{ENTER}")';
+        await execFileAsync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', psScript], {
+          timeout: 4000,
+        });
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    }
+    try {
+      await execFileAsync('xdotool', ['key', '--clearmodifiers', 'Return'], { timeout: 3500 });
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  async function writeAnchorBeforeCompact(
+    bin: string,
+    cliPath: string,
+    cleanSid: string
+  ): Promise<{ ok: boolean; error?: string }> {
+    const handle = `orca_session_id:${cleanSid}`;
+    const anchorPrompt =
+      '即将执行上下文压缩。请先用 3-5 条极简要点输出《压缩前关键锚点》（包含：关键文件路径、已确认配置或决策、未完待办与下一步），不要执行任何改动或调用写工具，输出完即可停下。';
+    try {
+      const { stdout } = await execFileAsync(bin, ['agent', 'send', handle, anchorPrompt, '--json'], {
+        timeout: 12000,
+        maxBuffer: 2 * 1024 * 1024,
+      });
+      let requestId: string | null = null;
+      try {
+        const parsed = JSON.parse(stdout) as {
+          ok?: boolean;
+          result?: { requestId?: string; request_id?: string; id?: string };
+          error?: { message?: string };
+        };
+        if (parsed?.ok === false) {
+          return { ok: false, error: parsed?.error?.message || '发送锚点指令失败' };
+        }
+        requestId = parsed?.result?.requestId || parsed?.result?.request_id || parsed?.result?.id || null;
+      } catch {
+        // ignore parse fallback
+      }
+
+      if (requestId) {
+        try {
+          await execFileAsync(bin, ['agent', 'wait', requestId, '--timeout', '90', '--json'], {
+            timeout: 95000,
+            maxBuffer: 2 * 1024 * 1024,
+          });
+          return { ok: true };
+        } catch (waitErr) {
+          return {
+            ok: false,
+            error: `等待锚点生成超时或中断：${cleanSnippet(waitErr instanceof Error ? waitErr.message : String(waitErr), 70)}`,
+          };
+        }
+      }
+
+      // Fallback polling if CLI didn't return requestId
+      const deadline = Date.now() + 65_000;
+      await sleep(1200);
+      while (Date.now() < deadline && !disposed) {
+        const openNow = await fetchOpenAgents(cliPath);
+        const st = (openNow?.get(cleanSid.toLowerCase())?.state || '').toLowerCase();
+        if (st && st !== 'working' && st !== 'running') {
+          return { ok: true };
+        }
+        await sleep(1200);
+      }
+      return { ok: false, error: '等待锚点生成超时，为防打断已中止压缩' };
+    } catch (err) {
+      return {
+        ok: false,
+        error: `发送锚点指令失败：${cleanSnippet(err instanceof Error ? err.message : String(err), 70)}`,
+      };
+    }
+  }
+
+  async function compactSingleChatSafe(
+    bin: string,
+    cliPath: string,
+    entry: {
+      key: string;
+      sessionId: string | null;
+      botName: string | null;
+      isBot: boolean;
+      title: string;
+    },
+    mode: CompactMode,
+    options?: { skipSidebarToggle?: boolean; onPhase?: (phase: string) => void }
+  ): Promise<{ ok: boolean; manualPaste?: boolean; permissionError?: boolean; message?: string; error?: string }> {
+    const cleanSid = (entry.sessionId || '').replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim();
+    const sidLower = cleanSid.toLowerCase();
+    const botName = (entry.botName || '').trim();
+
+    if (!entry.isBot || !cleanSid || !botName) {
+      return { ok: false, error: '仅支持对具名 Bot 原生对话执行精准压缩' };
+    }
+
+    // Gate 1: Fresh idle guard — NEVER compact a running / waiting / blocked session
+    const openNow = await fetchOpenAgents(cliPath);
+    const live = openNow?.get(sidLower);
+    const liveState = (live?.state || '').toLowerCase();
+    if (
+      live &&
+      (liveState === 'working' ||
+        liveState === 'running' ||
+        liveState === 'blocked' ||
+        liveState === 'waiting' ||
+        liveState === 'permission')
+    ) {
+      return { ok: false, error: '该对话当前正在运行或待确认，已跳过防误压缩' };
+    }
+
+    // Step 1 (optional): Let the Bot write 《压缩前关键锚点》 first via official `agent send` + `agent wait`
+    if (mode === 'anchor_then_compact') {
+      options?.onPhase?.('沉淀关键锚点中...');
+      const anchorRes = await writeAnchorBeforeCompact(bin, cliPath, cleanSid);
+      if (!anchorRes.ok) {
+        return { ok: false, error: anchorRes.error };
+      }
+      await sleep(400);
+    }
+
+    // Mode: focus_and_copy — zero GUI keystrokes, just focus exact chat & copy `/compact`
+    if (mode === 'focus_and_copy') {
+      options?.onPhase?.('聚焦对话并复制 /compact...');
+      await writeClipboardText('/compact');
+      try {
+        const { stdout } = await execFileAsync(
+          bin,
+          ['bot', 'chats', 'open', `chat:${cleanSid}`, '--bot', botName, '--focus', '--json'],
+          { timeout: 5000 }
+        );
+        const parsed = JSON.parse(stdout) as { ok?: boolean; error?: { message?: string } };
+        if (!parsed?.ok) {
+          return { ok: false, error: parsed?.error?.message || '聚焦该对话失败' };
+        }
+        return {
+          ok: true,
+          manualPaste: true,
+          message: '已聚焦该对话并复制 /compact，请按 ⌘V + 回车执行压缩',
+        };
+      } catch (err) {
+        return { ok: false, error: `聚焦对话失败：${err instanceof Error ? err.message : String(err)}` };
+      }
+    }
+
+    // Step 2: Gate 2 — Verified exact tab focus via official `orca bot chats open --focus`
+    options?.onPhase?.('聚焦对话并执行 /compact...');
+    if (!options?.skipSidebarToggle) {
+      await releasePluginFocusToMainWindow();
+    }
+    try {
+      const { stdout } = await execFileAsync(
+        bin,
+        ['bot', 'chats', 'open', `chat:${cleanSid}`, '--bot', botName, '--focus', '--json'],
+        { timeout: 5000 }
+      );
+      const parsed = JSON.parse(stdout) as {
+        ok?: boolean;
+        result?: { focused?: boolean; sessionId?: string; chatId?: string };
+        error?: { message?: string };
+      };
+      const focusedId = (parsed?.result?.sessionId || parsed?.result?.chatId || '').toLowerCase();
+      if (!parsed?.ok || parsed?.result?.focused !== true || focusedId !== sidLower) {
+        return {
+          ok: false,
+          error: parsed?.error?.message || '精准聚焦校验未通过，为防误发已中止压缩',
+        };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: `精准聚焦失败（为防误发已中止）：${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+
+    // Step 3: Gate 3 — IME-safe clipboard paste `/compact` + verified Enter (handles slash-menu safely)
+    await sleep(340);
+    const compactStartMs = Date.now();
+    const prevClip = await readClipboardText();
+    const copied = await writeClipboardText('/compact');
+    if (!copied) {
+      return { ok: false, error: '写入剪贴板失败，请手动输入 /compact' };
+    }
+
+    const pasteRes = await sendPasteAndEnterToOrca();
+    if (!pasteRes.ok) {
+      const lower = (pasteRes.error || '').toLowerCase();
+      const isPerm = lower.includes('1002') || lower.includes('assistive') || lower.includes('not allowed');
+      return { ok: false, permissionError: isPerm, error: pasteRes.error };
+    }
+
+    await sleep(550);
+    let prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
+    if (!prog.started) {
+      // First Enter may have selected the `/compact` slash-command suggestion; send Enter once more
+      await sendEnterToOrca();
+      await sleep(650);
+      prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
+    }
+
+    if (!prog.started) {
+      // Keep `/compact` in clipboard so the user can immediately press Cmd+V + Enter
+      return {
+        ok: false,
+        manualPaste: true,
+        error: '已聚焦对话但未检测到输入框触发 /compact（已为你复制 /compact，可直接 ⌘V 回车）',
+      };
+    }
+
+    // Restore original clipboard once compaction command is confirmed accepted
+    if (prevClip !== null) {
+      void writeClipboardText(prevClip);
+    }
+
+    // Step 4: Gate 4 — Wait briefly for compaction completion status in DB (up to 18s)
+    options?.onPhase?.('等待上下文压缩完成...');
+    const waitDeadline = Date.now() + 18_000;
+    while (!prog.completed && Date.now() < waitDeadline && !disposed) {
+      await sleep(650);
+      prog = await checkCompactionProgressInDb(cleanSid, compactStartMs);
+    }
+
+    contextMetricsCache = null;
+    return {
+      ok: true,
+      message: prog.completed ? '上下文压缩已完成' : '已触发 /compact，压缩正在后台收尾',
+    };
+  }
+
+  async function runCompactBackground(
+    targets: { key: string; sessionId: string | null; botName: string | null; isBot: boolean; title: string }[],
+    modeOverride?: CompactMode
+  ): Promise<void> {
+    let compacted = 0;
+    let manualCount = 0;
+    let failed = 0;
+    let permissionError = false;
+    let cancelled = false;
+    let lastMsg = '';
+    let lastErr = '';
+
+    try {
+      const s = await readSettings();
+      const bin = resolveOrcaCli(s.orcaCliPath);
+      if (!bin) {
+        lastErr = '未找到 orca CLI';
+        failed = targets.length;
+        return;
+      }
+      const mode = modeOverride || s.compactMode;
+      const total = targets.length;
+      const usesGui = mode !== 'focus_and_copy';
+      if (usesGui && total > 1) {
+        await releasePluginFocusToMainWindow();
+      }
+
+      for (let i = 0; i < total; i++) {
+        if (disposed || compactCancelRequested) {
+          cancelled = true;
+          break;
+        }
+        const t = targets[i];
+        const postProg = (phase: string) => {
+          orca.panels.post('compactProgress', {
+            running: true,
+            current: i + 1,
+            total,
+            key: t.key,
+            title: t.title,
+            phase,
+          });
+        };
+        postProg(mode === 'anchor_then_compact' ? '沉淀关键锚点中...' : '准备执行压缩...');
+        const res = await compactSingleChatSafe(bin, s.orcaCliPath, t, mode, {
+          skipSidebarToggle: usesGui && total > 1,
+          onPhase: postProg,
+        });
+        if (res.permissionError) {
+          permissionError = true;
+          lastErr = res.error || '';
+          failed++;
+          break;
+        }
+        if (res.ok) {
+          if (res.manualPaste) manualCount++;
+          else compacted++;
+          if (res.message) lastMsg = res.message;
+        } else {
+          failed++;
+          if (res.error) lastErr = res.error;
+        }
+        if (i + 1 < total) await sleep(350);
+      }
+    } finally {
+      compactRunning = false;
+      compactCancelRequested = false;
+      contextMetricsCache = null;
+      orca.panels.post('compactProgress', {
+        running: false,
+        current: 0,
+        total: 0,
+        key: '',
+        title: '',
+        phase: '',
+      });
+      await keepPanelOpen();
+      const snap = await refreshNow(true);
+      orca.panels.post('compactDone', {
+        snapshot: snap,
+        compacted,
+        manualCount,
+        failed,
+        permissionError,
+        cancelled,
+        message: lastMsg,
+        error: lastErr,
+      });
+    }
+  }
+
+  orca.panels.handle('compactOne', async (payload: unknown) => {
+    if (batchRunning || compactRunning) {
+      return { started: false, error: '当前有批量关闭或压缩任务正在进行中，请稍候' };
+    }
+    const p = (payload || {}) as { key?: string; mode?: CompactMode };
+    const fresh = await refreshNow(true);
+    const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
+    if (!target) {
+      return { started: false, error: '未找到目标会话，请刷新后重试' };
+    }
+    if (!target.sessionId || !target.isBot || !target.botName) {
+      return { started: false, error: '仅支持对具名 Bot 原生对话执行压缩' };
+    }
+    if (
+      target.bucket === 'working' ||
+      target.bucket === 'needs_you' ||
+      target.bucket === 'interrupted' ||
+      target.waitingOnChildren
+    ) {
+      return { started: false, error: '该对话当前正在运行、待确认或异常中断，已禁止压缩' };
+    }
+    compactRunning = true;
+    compactCancelRequested = false;
+    void runCompactBackground(
+      [
+        {
+          key: target.key,
+          sessionId: target.sessionId,
+          botName: target.botName,
+          isBot: target.isBot,
+          title: target.isHome ? `${shortenBotName(target.name)} 主会话` : target.title,
+        },
+      ],
+      p.mode
+    );
+    return { started: true, key: target.key };
+  });
+
+  orca.panels.handle('compactAllHeavy', async (payload: unknown) => {
+    if (batchRunning || compactRunning) {
+      return { started: false, alreadyRunning: true, error: '当前有批量操作正在进行中' };
+    }
+    const p = (payload || {}) as { keys?: string[]; mode?: CompactMode };
+    const keyFilter = Array.isArray(p.keys) && p.keys.length > 0 ? new Set(p.keys) : null;
+    const fresh = await refreshNow(true);
+    const targets = fresh.entries
+      .filter(
+        (e) =>
+          e.canCompact &&
+          (e.contextLevel === 'high' || e.contextLevel === 'critical' || (keyFilter && keyFilter.has(e.key))) &&
+          (!keyFilter || keyFilter.has(e.key))
+      )
+      .map((e) => ({
+        key: e.key,
+        sessionId: e.sessionId,
+        botName: e.botName,
+        isBot: e.isBot,
+        title: e.isHome ? `${shortenBotName(e.name)} 主会话` : e.title,
+      }));
+    if (targets.length === 0) {
+      return { started: false, error: '当前没有可安全压缩的空闲重上下文会话' };
+    }
+    compactRunning = true;
+    compactCancelRequested = false;
+    void runCompactBackground(targets, p.mode);
+    return { started: true, total: targets.length };
+  });
+
+  orca.panels.handle('stopBatchCompact', async () => {
+    compactCancelRequested = true;
+    return { ok: true };
+  });
+
   orca.panels.handle('closeAllClosable', async (payload: unknown) => {
-    if (batchRunning) {
+    if (batchRunning || compactRunning) {
       return { started: false, alreadyRunning: true };
     }
     const p = (payload || {}) as { keys?: string[] };
