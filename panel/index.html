@@ -556,7 +556,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.0.4</span>
+      <span id="footerTime">v2.1.1</span>
     </div>
   </div>
 
@@ -683,7 +683,7 @@
       const isWorker = !e.isBot;
       const sessionKind = isWorker ? 'worker' : (isDelegatedChild ? 'call-bot' : 'temp');
       const tags = [];
-      if (e.justCompletedAt) {
+      if (e.bucket === 'just_done' && e.justCompletedAt) {
         tags.push(`<span class="just-done-tag">✨ 刚完成</span>`);
       }
       if (e.bucket === 'interrupted' && e.interruptReason) {
@@ -731,7 +731,7 @@
       }
 
       return `
-        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.justCompletedAt ? ' just-done' : ''}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
           ${routeLine}
           <div class="item-top">
             <div class="item-title" style="display:flex;align-items:center;gap:5px" title="${esc(e.title)}">
@@ -877,20 +877,12 @@
           continue;
         }
 
-        // Priority 2: Known delegator Bot name fallback
+        // Priority 2: Known delegator Bot name without exact parent session ID — keep as direct loose child under the delegator Bot
+        // (NEVER blindly graft unrelated loose chats onto an active Home Chat or another side chat!)
         if (e.delegatedFrom && botNameSet.has(e.delegatedFrom)) {
-          const sides = sideByBot.get(e.delegatedFrom) || [];
-          const waitingSide = sides.find((s) => s.waitingOnChildren && !wouldCycle(e.key, s.key));
-          const homeParent = homeByBot.get(e.delegatedFrom);
-          if (waitingSide) {
-            attachChild(waitingSide.key, e);
-          } else if (homeParent && homeParent.bucket !== 'home_idle' && !wouldCycle(e.key, homeParent.key)) {
-            attachChild(homeParent.key, e);
-          } else {
-            const arr = looseDelegatedByBot.get(e.delegatedFrom) || [];
-            arr.push(e);
-            looseDelegatedByBot.set(e.delegatedFrom, arr);
-          }
+          const arr = looseDelegatedByBot.get(e.delegatedFrom) || [];
+          arr.push(e);
+          looseDelegatedByBot.set(e.delegatedFrom, arr);
           continue;
         }
 
@@ -963,6 +955,22 @@
         `;
       };
 
+      const isFiltered = state.filterBucket !== 'all' || Boolean(q);
+      const isGroupExpanded = (id) => (isFiltered ? !state.collapsedInFilter.has(id) : state.expandedBots.has(id));
+
+      const collectScoredEntries = (entry, seen = new Set()) => {
+        if (!entry || seen.has(entry.key)) return [];
+        seen.add(entry.key);
+        const res = [];
+        if (!isFiltered || matchesFilter(entry)) {
+          res.push(entry);
+        }
+        for (const ch of childrenByParentKey.get(entry.key) || []) {
+          res.push(...collectScoredEntries(ch, seen));
+        }
+        return res;
+      };
+
       const idleHomeBots = [];
 
       const botItems = botNodes.map((bNode) => {
@@ -977,34 +985,31 @@
         const visibleSides = (sideByBot.get(bNode.name) || []).filter((s) => subtreeHasMatch(s));
         const visibleLoose = (looseDelegatedByBot.get(bNode.name) || []).filter((d) => subtreeHasMatch(d));
 
-        let effBucket = 'home_idle';
-        let totalTasks = 0;
-
+        const scoredEntries = [];
         if (showHomeTree && homeEntry) {
-          if (prio[homeEntry.bucket] < prio[effBucket]) effBucket = homeEntry.bucket;
-          for (const d of homeDesc) {
-            if (prio[d.bucket] < prio[effBucket]) effBucket = d.bucket;
-          }
-          totalTasks += homeDesc.length;
+          scoredEntries.push(...collectScoredEntries(homeEntry));
         }
         for (const s of visibleSides) {
-          totalTasks += 1;
-          if (prio[s.bucket] < prio[effBucket]) effBucket = s.bucket;
-          for (const d of collectDescendants(s.key)) {
-            totalTasks += 1;
-            if (prio[d.bucket] < prio[effBucket]) effBucket = d.bucket;
-          }
+          scoredEntries.push(...collectScoredEntries(s));
         }
         for (const l of visibleLoose) {
-          totalTasks += 1;
-          if (prio[l.bucket] < prio[effBucket]) effBucket = l.bucket;
-          for (const d of collectDescendants(l.key)) {
-            totalTasks += 1;
-            if (prio[d.bucket] < prio[effBucket]) effBucket = d.bucket;
+          scoredEntries.push(...collectScoredEntries(l));
+        }
+
+        let effBucket = 'home_idle';
+        let effRawState = undefined;
+        for (const item of scoredEntries) {
+          if (prio[item.bucket] < prio[effBucket]) {
+            effBucket = item.bucket;
+            effRawState = item.rawState;
           }
         }
 
-        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, effBucket };
+        const nonHomeCount = scoredEntries.filter((x) => !(x.isBot && x.isHome)).length;
+        const hasActiveHome = scoredEntries.some((x) => x.isBot && x.isHome && x.bucket !== 'home_idle');
+        const totalTasks = nonHomeCount + (hasActiveHome ? 1 : 0);
+
+        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState };
       });
 
       botItems.sort((a, b) => {
@@ -1012,11 +1017,8 @@
         return a.bNode.name.localeCompare(b.bNode.name);
       });
 
-      const isFiltered = state.filterBucket !== 'all' || Boolean(q);
-      const isGroupExpanded = (id) => (isFiltered ? !state.collapsedInFilter.has(id) : state.expandedBots.has(id));
-
       const activeBotGroups = [];
-      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, effBucket } of botItems) {
+      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState } of botItems) {
         if (!showHomeTree && visibleSides.length === 0 && visibleLoose.length === 0) {
           if (state.filterBucket === 'all' && !q) {
             idleHomeBots.push({ bNode, homeEntry });
@@ -1054,7 +1056,7 @@
           `);
         }
 
-        const subTag = totalTasks > 0 ? `${totalTasks} 会话` : '主会话';
+        const subTag = nonHomeCount === 0 && hasActiveHome ? '主会话' : `${totalTasks} 会话`;
         activeBotGroups.push(`
           <div class="tree-group ${esc(effBucket)}">
             <div class="tree-head" data-action="toggleBot" data-bot-id="${esc(bNode.id)}" title="点击展开或缩起">
@@ -1065,7 +1067,7 @@
               </div>
               <div class="tree-head-right">
                 <span class="sub-count">${subTag}</span>
-                <span class="badge ${esc(effBucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(effBucket, bNode.rawState, false))}</span>
+                <span class="badge ${esc(effBucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(effBucket, effRawState, false))}</span>
               </div>
             </div>
             ${expanded && showHomeTree && homeEntry ? renderSubtree(homeEntry, 0) : ''}
@@ -1077,9 +1079,14 @@
       const visibleOrphans = orphanEntries.filter((o) => subtreeHasMatch(o));
       if (visibleOrphans.length > 0) {
         const orphanExpanded = isGroupExpanded('__orphans__');
+        const scoredOrphans = visibleOrphans.flatMap((x) => collectScoredEntries(x));
         let orphanBucket = 'closable';
-        for (const x of visibleOrphans) {
-          if (prio[x.bucket] < prio[orphanBucket]) orphanBucket = x.bucket;
+        let orphanRawState = undefined;
+        for (const x of scoredOrphans) {
+          if (prio[x.bucket] < prio[orphanBucket]) {
+            orphanBucket = x.bucket;
+            orphanRawState = x.rawState;
+          }
         }
         const orphanPulse = orphanBucket === 'working' || orphanBucket === 'needs_you' || orphanBucket === 'interrupted' ? ' pulse' : '';
         activeBotGroups.push(`
@@ -1091,8 +1098,8 @@
                 <span class="tree-bot-name">独立工作区</span>
               </div>
               <div class="tree-head-right">
-                <span class="sub-count">${visibleOrphans.length}</span>
-                <span class="badge ${esc(orphanBucket)}"><span class="dot${orphanPulse}"></span>${esc(bucketLabel(orphanBucket, undefined, false))}</span>
+                <span class="sub-count">${scoredOrphans.length || visibleOrphans.length}</span>
+                <span class="badge ${esc(orphanBucket)}"><span class="dot${orphanPulse}"></span>${esc(bucketLabel(orphanBucket, orphanRawState, false))}</span>
               </div>
             </div>
             ${orphanExpanded ? `<div class="tree-children">${visibleOrphans.map((e) => renderSubtree(e, 0)).join('')}</div>` : ''}
@@ -1268,7 +1275,7 @@
         const subClip = subChars.length > 15 ? subChars.slice(0, 14).join('') + '…' : sub;
         const isPulse = n.bucket === 'working' || n.bucket === 'needs_you';
         parts.push(`
-          <g class="g-node ${esc(n.bucket)}${state.selectedNodeId === n.id ? ' selected' : ''}" data-node-id="${esc(n.id)}" data-ws="${esc(n.workspaceId)}" data-term="${esc(n.terminalId || '')}" opacity="${dimmed ? '0.28' : '1'}" transform="translate(${p.x}, ${p.y})">
+          <g class="g-node ${esc(n.bucket)}${state.selectedNodeId === n.id ? ' selected' : ''}" data-node-id="${esc(n.id)}" data-ws="${esc(n.workspaceId)}" data-term="${esc(n.terminalId || '')}" data-sid="${esc(n.sessionId || '')}" data-bot="${esc(n.botName || '')}" opacity="${dimmed ? '0.28' : '1'}" transform="translate(${p.x}, ${p.y})">
             <rect class="g-node-rect" width="${p.w}" height="${p.h}" rx="10" />
             <text class="g-title" x="10" y="21">${n.kind === 'bot' ? '🤖' : '⚙'} ${esc(title)}</text>
             <rect x="${p.w - 50}" y="8" width="42" height="16" rx="8" fill="${colors.fill}" />
@@ -1290,6 +1297,8 @@
         $('inspMsg').textContent = selNode.lastMessage || selNode.subtitle || '点击「跳转」打开该窗口';
         $('inspFocus').setAttribute('data-ws', selNode.workspaceId);
         $('inspFocus').setAttribute('data-term', selNode.terminalId || '');
+        $('inspFocus').setAttribute('data-sid', selNode.sessionId || '');
+        $('inspFocus').setAttribute('data-bot', selNode.botName || '');
       } else {
         insp.classList.remove('open');
       }
@@ -1445,7 +1454,13 @@
     document.addEventListener('dblclick', async (ev) => {
       const node = ev.target.closest('.g-node');
       if (!node) return;
-      await rpc('focus', { workspaceId: node.getAttribute('data-ws') || '', terminalId: node.getAttribute('data-term') || null });
+      const res = await rpc('focus', {
+        workspaceId: node.getAttribute('data-ws') || '',
+        terminalId: node.getAttribute('data-term') || null,
+        sessionId: node.getAttribute('data-sid') || null,
+        botName: node.getAttribute('data-bot') || null,
+      });
+      if (res && res.ok === false) showToast(res.error || '无法跳转到该会话');
     });
 
     document.addEventListener('click', async (ev) => {
@@ -1466,7 +1481,13 @@
       if (target.id === 'btnFit') { if (lastBounds) fitGraph(lastBounds); return; }
       if (target.id === 'inspClose') { state.selectedNodeId = null; render(); return; }
       if (target.id === 'inspFocus') {
-        await rpc('focus', { workspaceId: target.getAttribute('data-ws') || '', terminalId: target.getAttribute('data-term') || null });
+        const res = await rpc('focus', {
+          workspaceId: target.getAttribute('data-ws') || '',
+          terminalId: target.getAttribute('data-term') || null,
+          sessionId: target.getAttribute('data-sid') || null,
+          botName: target.getAttribute('data-bot') || null,
+        });
+        if (res && res.ok === false) showToast(res.error || '无法跳转到该会话');
         return;
       }
       if (target.id === 'btnNextNeeds') {
@@ -1690,15 +1711,6 @@
       });
     }
     setInterval(() => { if (state.snapshot && document.visibilityState !== 'hidden') render(); }, 15000);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        void rpc('refresh').then((snap) => { if (snap) { state.snapshot = snap; render(); } });
-      }
-    });
-    window.addEventListener('focus', () => {
-      void rpc('refresh').then((snap) => { if (snap) { state.snapshot = snap; render(); } });
-    });
-
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         void rpc('refresh').then((snap) => { if (snap) { state.snapshot = snap; render(); } });

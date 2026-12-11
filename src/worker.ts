@@ -48,6 +48,8 @@ export interface GraphNode {
   lastMessage: string;
   workspaceId: string;
   terminalId: string | null;
+  sessionId: string | null;
+  botName: string | null;
   updatedAt: number;
 }
 
@@ -196,11 +198,12 @@ const BUCKET_PRIORITY: Record<BucketKind, number> = {
 
 const MODEL_ERROR_RE = /(rate.?limit|quota.?exceeded|insufficient_quota|429\b|502\b|503\b|504\b|overloaded|context_length_exceeded|token.?limit|timed?\s*out|econnreset|socket hang up|unexpected eof|api\s*error|internal server error|bad gateway|service unavailable|stream\s*(error|interrupted|aborted)|模型响应异常|额度不足|配额耗尽|请求超时|连接中断|生成中断)/i;
 
-function detectInterruptReason(params: {
+export function detectInterruptReason(params: {
   rawState: string;
   outcome?: string | null;
   interrupted?: boolean;
   lastMessage?: string;
+  rawLastMessage?: string | null;
   prompt?: string | null;
   isHome?: boolean;
 }): string | null {
@@ -214,15 +217,21 @@ function detectInterruptReason(params: {
   if (out === 'failure') return '执行失败';
   if (out === 'interruption') return '会话中断';
   if (params.interrupted) return '会话异常中断';
+  // Confirmed normal completion — never misclassify technical replies mentioning "502"/"timeout" etc.
+  if (out === 'success') return null;
 
   const msg = (params.lastMessage || '').trim();
   if (msg && MODEL_ERROR_RE.test(msg)) {
     return '模型/接口响应异常';
   }
 
+  // Intentional silent finish (e.g. multi-bot reply ending with NO_REPLY) is not an empty-reply interruption
+  const rawTrim = (params.rawLastMessage || '').trim();
+  if (rawTrim === 'NO_REPLY') return null;
+
   // Non-home chat stopped in `done` with zero assistant reply and non-trivial prompt, while outcome is not confirmed success
   const p = (params.prompt || '').trim();
-  if (!params.isHome && s === 'done' && !msg && p && p !== 'Getting set up' && out !== 'success') {
+  if (!params.isHome && s === 'done' && !msg && p && p !== 'Getting set up') {
     return '无回复异常中断';
   }
   return null;
@@ -297,6 +306,24 @@ function extractSessionUuid(text: string | null | undefined): string | null {
   return m ? m[1].toLowerCase() : null;
 }
 
+export function isReplyOrStatusPrompt(prompt: string | null | undefined): boolean {
+  if (!prompt) return false;
+  if (/────\s*From:[^\n]*\((status|reply|worker_done)\)\s*────/i.test(prompt)) return true;
+  if (/────\s*From:[^\n]*────\s*Subject:\s*Re:/i.test(prompt)) return true;
+  return false;
+}
+
+export function extractDelegatorSessionUuid(
+  prompt: string | null | undefined,
+  parentPaneKey?: string | null
+): string | null {
+  if (prompt && !isReplyOrStatusPrompt(prompt)) {
+    const u = extractSessionUuid(prompt);
+    if (u) return u;
+  }
+  return extractSessionUuid(parentPaneKey);
+}
+
 function extractStructWorkerId(text: string | null | undefined): string | null {
   if (!text) return null;
   const m = text.match(/structworker_([0-9a-f-]{36})/i);
@@ -334,7 +361,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let dismissedMap: Record<string, number> = {};
   let ignoredAlertsMap: Record<string, number> = {};
   const latestBotHomeChatIds = new Map<string, string>();
-  const PLUGIN_VERSION = '2.1.0';
+  const PLUGIN_VERSION = '2.1.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -539,8 +566,11 @@ export default function activate(orca: OrcaWorkerApi) {
       const prev = lastKnownBucket.get(e.key);
       lastKnownBucket.set(e.key, e.bucket);
 
-      // If a task starts working again, clear any stale just-completed badge
-      if (e.bucket === 'working' && e.key in justCompletedMap) {
+      // If a task becomes active or needs attention again, clear any stale just-completed badge
+      if (
+        (e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted') &&
+        e.key in justCompletedMap
+      ) {
         delete justCompletedMap[e.key];
         e.justCompletedAt = null;
         changedJustCompleted = true;
@@ -640,7 +670,9 @@ export default function activate(orca: OrcaWorkerApi) {
       const primary = wsEntries[0];
       const isBot = primary.isBot;
       let aggBucket: BucketKind = 'home_idle';
+      let aggRawState = primary.rawState;
       let bestTerminal: string | null = null;
+      let bestSessionId: string | null = null;
       let bestMsg = '';
       let bestSub = '';
       let bestTool: string | null = null;
@@ -648,7 +680,13 @@ export default function activate(orca: OrcaWorkerApi) {
       let maxUpdated = 0;
 
       for (const e of wsEntries) {
-        aggBucket = pickHigherBucket(aggBucket, e.bucket);
+        if (BUCKET_PRIORITY[e.bucket] < BUCKET_PRIORITY[aggBucket]) {
+          aggBucket = e.bucket;
+          aggRawState = e.rawState;
+          if (e.sessionId) bestSessionId = e.sessionId;
+        } else if (!bestSessionId && e.sessionId) {
+          bestSessionId = e.sessionId;
+        }
         if (!bestTerminal && e.terminalId) bestTerminal = e.terminalId;
         if (!bestMsg && e.lastMessage) bestMsg = e.lastMessage;
         if (!bestSub && e.title && e.title !== 'Home' && e.title !== '主对话') bestSub = e.title;
@@ -669,12 +707,14 @@ export default function activate(orca: OrcaWorkerApi) {
         shortName: isBot ? shortenBotName(primary.name) : cleanSnippet(primary.name, 26),
         subtitle: cleanSnippet(bestSub || (isBot ? '常驻 Bot' : primary.project), 34),
         bucket: aggBucket,
-        rawState: primary.rawState,
+        rawState: aggRawState,
         agentType: lw?.agent || bestAgent,
         toolName: bestTool,
         lastMessage: bestMsg,
         workspaceId: wsId,
         terminalId: bestTerminal,
+        sessionId: bestSessionId || (isBot ? latestBotHomeChatIds.get(primary.name) || null : null),
+        botName: primary.botName,
         updatedAt: maxUpdated,
       });
       wsIdToNode.set(wsId, nodeId);
@@ -740,7 +780,7 @@ export default function activate(orca: OrcaWorkerApi) {
               ? 'working'
               : 'closable';
 
-        const fromUuid = extractSessionUuid(ag.prompt) || extractSessionUuid(ag.parentPaneKey);
+        const fromUuid = extractDelegatorSessionUuid(ag.prompt, ag.parentPaneKey);
         if (fromUuid && sessionToNode.has(fromUuid)) {
           const fromId = sessionToNode.get(fromUuid)!;
           if (fromId !== targetNodeId) {
@@ -896,7 +936,7 @@ export default function activate(orca: OrcaWorkerApi) {
       const seenSessions = new Set<string>();
       const seenKeys = new Set<string>();
 
-      for (const pa of psAgents.slice(0, 12)) {
+      for (const pa of psAgents) {
         const sid = pa.orcaSessionId ? pa.orcaSessionId.toLowerCase() : null;
         if (sid && seenSessions.has(sid)) continue;
 
@@ -934,7 +974,8 @@ export default function activate(orca: OrcaWorkerApi) {
         // Trust live `orca agent list` state as ground truth; only let a brand-new push event (<2.5s) override it
         let rawState = psState;
         const freshEv = matchEv && (now - matchEv.receivedAt) < 2500 ? matchEv : null;
-        if (freshEv && (!openAg || freshEv.receivedAt >= (openAg.updatedAt || 0))) {
+        const useFreshEv = Boolean(freshEv && (!openAg || freshEv.receivedAt >= (openAg.updatedAt || 0)));
+        if (useFreshEv && freshEv) {
           rawState = freshEv.state;
         } else if (!openAg && matchHost && (matchHost.stateStartedAt || 0) >= psUpdated) {
           rawState = matchHost.state;
@@ -942,10 +983,12 @@ export default function activate(orca: OrcaWorkerApi) {
 
         const updatedAt = Math.max(psUpdated, freshEv?.receivedAt || 0, matchHost?.stateStartedAt || 0);
         const isHome = Boolean(chatMeta?.home);
-        const fromUuid = extractSessionUuid(pa.prompt) || extractSessionUuid(pa.parentPaneKey);
-        const delegatedFromRaw = fromUuid
-          ? (sessionToBotName.get(fromUuid) || null)
-          : (!isBot ? (ps?.bot || null) : null);
+        const fromUuid = isHome ? null : extractDelegatorSessionUuid(pa.prompt, pa.parentPaneKey);
+        const delegatedFromRaw = isHome
+          ? null
+          : fromUuid
+            ? (sessionToBotName.get(fromUuid) || null)
+            : (!isBot ? (ps?.bot || null) : null);
         const delegatedFrom = delegatedFromRaw && delegatedFromRaw !== displayName ? delegatedFromRaw : null;
         const delegationLabel = extractPromptSubject(pa.prompt);
 
@@ -957,27 +1000,29 @@ export default function activate(orca: OrcaWorkerApi) {
           delegationLabel ||
           (isHome ? 'Home 主入口' : displayName);
 
-        // Fallback: if latest prompt was overwritten by a worker reply, infer delegator from title prefix "<BotName>: ..."
+        // Fallback: if latest prompt was overwritten by a worker/child reply, infer delegator from title prefix "<BotName>: ..."
         let titleDelegator: string | null = null;
-        if (!delegatedFrom && rawTitle.includes(':')) {
+        if (!isHome && !delegatedFrom && rawTitle.includes(':')) {
           const prefix = rawTitle.split(':')[0].trim();
           if (botNamesSet.has(prefix) && prefix !== displayName) {
             titleDelegator = prefix;
           }
         }
-        const finalDelegatedFrom = delegatedFrom || titleDelegator;
+        const finalDelegatedFrom = isHome ? null : (delegatedFrom || titleDelegator);
         const cleanTitle =
           finalDelegatedFrom && rawTitle.startsWith(`${finalDelegatedFrom}:`)
             ? rawTitle.slice(finalDelegatedFrom.length + 1).trim() || rawTitle
             : rawTitle;
 
-        const outcome = matchEv?.outcome || pa.mainAgent?.outcome || null;
-        const lastMsg = cleanSnippet(pa.lastAssistantMessage || chatMeta?.lastSaid);
+        const outcome = (useFreshEv ? freshEv?.outcome : null) || pa.mainAgent?.outcome || null;
+        const rawLastMsg = pa.lastAssistantMessage || chatMeta?.lastSaid || null;
+        const lastMsg = cleanSnippet(rawLastMsg);
         const interruptReason = detectInterruptReason({
           rawState,
           outcome,
           interrupted: Boolean(pa.interrupted),
           lastMessage: lastMsg,
+          rawLastMessage: rawLastMsg,
           prompt: pa.prompt || chatMeta?.lastAsked,
           isHome,
         });
@@ -1091,19 +1136,30 @@ export default function activate(orca: OrcaWorkerApi) {
 
           const rawState = (oa.state || 'done').toLowerCase();
           const isHome = Boolean(chatMeta?.home);
-          const lastMsg = cleanSnippet(oa.lastAssistantMessage || chatMeta?.lastSaid);
+          const rawLastMsg = oa.lastAssistantMessage || chatMeta?.lastSaid || null;
+          const lastMsg = cleanSnippet(rawLastMsg);
           const interruptReason = detectInterruptReason({
             rawState,
             outcome: null,
             interrupted: false,
             lastMessage: lastMsg,
+            rawLastMessage: rawLastMsg,
             prompt: chatMeta?.lastAsked,
             isHome,
           });
-          const cleanTitle =
+          const rawTitle =
             (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
             (oa.title && oa.title !== displayName ? oa.title : '') ||
             (isHome ? 'Home 主入口' : displayName);
+          let fallbackDelegator: string | null = !isBot && botName && botName !== displayName ? botName : null;
+          if (!isHome && !fallbackDelegator && rawTitle.includes(':')) {
+            const prefix = rawTitle.split(':')[0].trim();
+            if (botNamesSet.has(prefix) && prefix !== displayName) fallbackDelegator = prefix;
+          }
+          const cleanTitle =
+            fallbackDelegator && rawTitle.startsWith(`${fallbackDelegator}:`)
+              ? rawTitle.slice(fallbackDelegator.length + 1).trim() || rawTitle
+              : rawTitle;
 
           const bucket: BucketKind =
             rawState === 'blocked' || rawState === 'waiting' || rawState === 'permission'
@@ -1137,7 +1193,7 @@ export default function activate(orca: OrcaWorkerApi) {
             waitingOnChildren: false,
             toolName: null,
             lastMessage: lastMsg,
-            delegatedFrom: !isBot && botName && botName !== displayName ? botName : null,
+            delegatedFrom: fallbackDelegator,
             delegatedFromSessionId: null,
             delegationLabel: '',
             updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || w.status?.lastActivityAt || now,
@@ -1190,12 +1246,14 @@ export default function activate(orca: OrcaWorkerApi) {
         const isBot = botNamesSet.has(name);
         const isHome = Boolean(chatMeta?.home);
         const rawState = (oa.state || 'done').toLowerCase();
-        const lastMsg = cleanSnippet(oa.lastAssistantMessage || chatMeta?.lastSaid);
+        const rawLastMsg = oa.lastAssistantMessage || chatMeta?.lastSaid || null;
+        const lastMsg = cleanSnippet(rawLastMsg);
         const interruptReason = detectInterruptReason({
           rawState,
           outcome: null,
           interrupted: false,
           lastMessage: lastMsg,
+          rawLastMessage: rawLastMsg,
           prompt: chatMeta?.lastAsked,
           isHome,
         });
@@ -1209,10 +1267,19 @@ export default function activate(orca: OrcaWorkerApi) {
                 : isHome
                   ? 'home_idle'
                   : 'closable';
-        const cleanTitle =
+        const rawTitle =
           (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
           (oa.title && oa.title !== name ? oa.title : '') ||
           (isHome ? 'Home 主入口' : name);
+        let fallbackDelegator: string | null = null;
+        if (!isHome && rawTitle.includes(':')) {
+          const prefix = rawTitle.split(':')[0].trim();
+          if (botNamesSet.has(prefix) && prefix !== name) fallbackDelegator = prefix;
+        }
+        const cleanTitle =
+          fallbackDelegator && rawTitle.startsWith(`${fallbackDelegator}:`)
+            ? rawTitle.slice(fallbackDelegator.length + 1).trim() || rawTitle
+            : rawTitle;
         entries.push({
           key: `${wsId || 'open'}::${sid}`,
           workspaceId: wsId,
@@ -1234,7 +1301,7 @@ export default function activate(orca: OrcaWorkerApi) {
           waitingOnChildren: false,
           toolName: null,
           lastMessage: lastMsg,
-          delegatedFrom: null,
+          delegatedFrom: fallbackDelegator,
           delegatedFromSessionId: null,
           delegationLabel: '',
           updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || now,
@@ -1320,18 +1387,27 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
-    // Safety protection: only promote the exact parent session that spawned an active child (never unrelated old chats)
-    const activeParentSessionIds = new Set<string>();
-    for (const e of entries) {
-      if ((e.bucket === 'working' || e.bucket === 'needs_you') && e.delegatedFromSessionId) {
-        activeParentSessionIds.add(e.delegatedFromSessionId.toLowerCase());
+    // Safety protection: promote exact ancestor sessions (multi-level) that spawned an active child
+    for (let pass = 0; pass < 5; pass++) {
+      const activeParentSessionIds = new Set<string>();
+      for (const e of entries) {
+        if ((e.bucket === 'working' || e.bucket === 'needs_you') && e.delegatedFromSessionId) {
+          activeParentSessionIds.add(e.delegatedFromSessionId.toLowerCase());
+        }
       }
-    }
-    for (const e of entries) {
-      if (e.bucket === 'closable' && e.sessionId && activeParentSessionIds.has(e.sessionId.toLowerCase())) {
-        e.bucket = 'working';
-        e.waitingOnChildren = true;
+      let promoted = false;
+      for (const e of entries) {
+        if (
+          (e.bucket === 'closable' || e.bucket === 'just_done') &&
+          e.sessionId &&
+          activeParentSessionIds.has(e.sessionId.toLowerCase())
+        ) {
+          e.bucket = 'working';
+          e.waitingOnChildren = true;
+          promoted = true;
+        }
       }
+      if (!promoted) break;
     }
 
     entries.sort((a, b) => {
@@ -1345,10 +1421,10 @@ export default function activate(orca: OrcaWorkerApi) {
       return b.updatedAt - a.updatedAt;
     });
 
-    // Ensure delegated sub-bot chats & code workers never carry a justCompletedAt badge,
+    // Ensure delegated sub-bot chats, code workers & active/error entries never carry a stale justCompletedAt badge,
     // and any unread just-completed top-level chat stays in `just_done` (NEVER `closable` until marked read!)
     for (const e of entries) {
-      if (!e.isBot || e.delegatedFrom) {
+      if (!e.isBot || e.delegatedFrom || e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted') {
         e.justCompletedAt = null;
       } else if (e.justCompletedAt && (e.bucket === 'closable' || e.bucket === 'home_idle')) {
         e.bucket = 'just_done';
