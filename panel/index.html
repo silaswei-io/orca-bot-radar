@@ -556,7 +556,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.1.1</span>
+      <span id="footerTime">v2.2.0</span>
     </div>
   </div>
 
@@ -625,10 +625,17 @@
       return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
     }
 
-    function bucketLabel(bucket, rawState, waitingOnChildren) {
+    function bucketLabel(bucket, rawState, waitingOnChildren, itemStatus) {
       if (bucket === 'interrupted') return '异常中断';
-      if (bucket === 'needs_you') return rawState === 'permission' ? '待授权' : '待确认';
-      if (bucket === 'working') return waitingOnChildren ? '等子任务' : '进行中';
+      if (bucket === 'needs_you') {
+        if (rawState === 'permission') return '待授权';
+        if (rawState === 'item_needs_you' || itemStatus === 'needs_you') return '需拍板';
+        return '待确认';
+      }
+      if (bucket === 'working') {
+        if (itemStatus === 'waiting') return '等回流';
+        return waitingOnChildren ? '等子任务' : '进行中';
+      }
       if (bucket === 'just_done') return '刚完成';
       if (bucket === 'closable') return '可关闭';
       return '主入口';
@@ -689,6 +696,15 @@
       if (e.bucket === 'interrupted' && e.interruptReason) {
         tags.push(`<span class="tag" style="color:var(--danger);background:var(--danger-bg)">${esc(e.interruptReason)}</span>`);
       }
+      if (e.itemNumber) {
+        if (e.itemStatus === 'needs_you') {
+          tags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)} 需拍板</span>`);
+        } else if (e.itemStatus === 'waiting') {
+          tags.push(`<span class="tag">#${esc(e.itemNumber)} 等回流</span>`);
+        } else if (e.itemStatus === 'in_progress') {
+          tags.push(`<span class="tag">#${esc(e.itemNumber)} 未结项</span>`);
+        }
+      }
       if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
       if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
 
@@ -738,7 +754,7 @@
               ${svgKindBadge(sessionKind)}
               <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
             </div>
-            <span class="badge ${esc(e.bucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren))}</span>
+            <span class="badge ${esc(e.bucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus))}</span>
           </div>
           ${e.lastMessage ? `<div class="item-msg">${esc(e.lastMessage)}</div>` : ''}
           <div class="item-foot">
@@ -757,6 +773,15 @@
       const tags = [];
       if (e.bucket === 'interrupted' && e.interruptReason) {
         tags.push(`<span class="tag" style="color:var(--danger);background:var(--danger-bg)">${esc(e.interruptReason)}</span>`);
+      }
+      if (e.itemNumber) {
+        if (e.itemStatus === 'needs_you') {
+          tags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)} 需拍板</span>`);
+        } else if (e.itemStatus === 'waiting') {
+          tags.push(`<span class="tag">#${esc(e.itemNumber)} 等回流</span>`);
+        } else if (e.itemStatus === 'in_progress') {
+          tags.push(`<span class="tag">#${esc(e.itemNumber)} 未结项</span>`);
+        }
       }
       if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
       if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
@@ -780,7 +805,7 @@
               ${svgKindBadge('home')}
               <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
             </div>
-            <span class="badge ${esc(e.bucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren))}</span>
+            <span class="badge ${esc(e.bucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus))}</span>
           </div>
           ${e.lastMessage ? `<div class="item-msg">${esc(e.lastMessage)}</div>` : ''}
           <div class="home-strip-foot">
@@ -927,7 +952,7 @@
           const allDesc = collectDescendants(entry.key);
           const allNodes = [entry, ...allDesc];
           const allSafelyClosable = allNodes.every(
-            (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren
+            (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting'
           );
           if (allSafelyClosable) {
             // Close descendants first, then root temp chat

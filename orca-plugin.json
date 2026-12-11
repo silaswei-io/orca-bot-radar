@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "bot-radar",
   "name": "Bot 工作台",
-  "version": "2.1.1",
+  "version": "2.2.0",
   "description": "跨平台（macOS/Windows/Linux）Orca 多 Bot 任务层级管理、新完成提醒、异常重试与实时关系图谱工作台。",
   "author": {
     "name": "silaswei"

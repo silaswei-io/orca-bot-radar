@@ -26,6 +26,9 @@ export interface RadarEntry {
   interruptReason: string | null;
   justCompletedAt: number | null;
   waitingOnChildren: boolean;
+  itemNumber?: number | null;
+  itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
+  itemTitle?: string | null;
   toolName: string | null;
   lastMessage: string;
   delegatedFrom: string | null;
@@ -158,6 +161,20 @@ interface BotChatMeta {
   closed?: boolean;
 }
 
+export interface BotItemMeta {
+  number: number;
+  title?: string | null;
+  status?: string | null;
+  owner?: { botId?: string; name?: string } | null;
+  assignee?: { kind?: string; botId?: string; name?: string } | null;
+  chat?: { id?: string | null; kind?: string | null; title?: string | null } | null;
+  question?: unknown;
+  wait?: { text?: string | null; at?: number | null } | null;
+  links?: { kind?: string; state?: string | null }[] | null;
+  updatedAt?: number | null;
+  lastActivityAt?: number | null;
+}
+
 interface OrchestrationWorker {
   dispatchId?: string;
   taskId?: string;
@@ -186,6 +203,85 @@ interface OpenAgentItem {
 const JUST_COMPLETED_STORAGE_KEY = 'justCompletedMap';
 const JUST_COMPLETED_TTL_MS = 24 * 60 * 60 * 1000;
 const NOTIFY_COOLDOWN_MS = 30 * 1000;
+const BOT_ITEMS_CACHE_TTL_MS = 10 * 1000;
+
+export type NormalizedItemStatus = 'needs_you' | 'waiting' | 'in_progress' | 'planned' | 'done' | 'canceled' | '';
+
+export function normalizeItemStatus(status: string | null | undefined): NormalizedItemStatus {
+  const s = (status || '').trim().toLowerCase().replace(/-/g, '_');
+  if (s === 'needs_you') return 'needs_you';
+  if (s === 'waiting') return 'waiting';
+  if (s === 'in_progress' || s === 'working') return 'in_progress';
+  if (s === 'planned') return 'planned';
+  if (s === 'done') return 'done';
+  if (s === 'canceled' || s === 'cancelled') return 'canceled';
+  return '';
+}
+
+export function extractItemQuestionText(item: BotItemMeta): string {
+  const q = item.question;
+  if (typeof q === 'string' && q.trim()) return q.trim();
+  if (q && typeof q === 'object') {
+    const obj = q as Record<string, unknown>;
+    if (typeof obj.prompt === 'string' && obj.prompt.trim()) return obj.prompt.trim();
+    if (typeof obj.text === 'string' && obj.text.trim()) return obj.text.trim();
+    if (typeof obj.context === 'string' && obj.context.trim()) return obj.context.trim();
+    if (Array.isArray(obj.questions)) {
+      for (const sub of obj.questions) {
+        if (sub && typeof sub === 'object' && typeof (sub as Record<string, unknown>).prompt === 'string') {
+          const p = String((sub as Record<string, unknown>).prompt).trim();
+          if (p) return p;
+        }
+      }
+    }
+  }
+  return (item.title || '').trim();
+}
+
+export type ClassifiedItemKind = 'needs_you' | 'waiting' | 'in_progress_active' | 'in_progress_passive' | 'ignore';
+
+export const CLASSIFIED_ITEM_PRIORITY: Record<ClassifiedItemKind, number> = {
+  needs_you: 0,
+  waiting: 1,
+  in_progress_active: 2,
+  in_progress_passive: 3,
+  ignore: 9,
+};
+
+export function classifyBotItemForRadar(item: BotItemMeta): {
+  kind: ClassifiedItemKind;
+  summary: string;
+} {
+  const st = normalizeItemStatus(item.status);
+  if (!st || st === 'done' || st === 'canceled') {
+    return { kind: 'ignore', summary: '' };
+  }
+  if (st === 'needs_you' || item.assignee?.kind === 'owner') {
+    return {
+      kind: 'needs_you',
+      summary: cleanSnippet(extractItemQuestionText(item) || item.title),
+    };
+  }
+  if (st === 'waiting') {
+    return {
+      kind: 'waiting',
+      summary: cleanSnippet(item.wait?.text || item.title),
+    };
+  }
+  if (st === 'in_progress') {
+    const hasLiveLink =
+      Array.isArray(item.links) &&
+      item.links.some((l) => {
+        const ls = (l?.state || '').toLowerCase();
+        return ls === 'working' || ls === 'running' || ls === 'blocked' || ls === 'waiting' || ls === 'permission';
+      });
+    return {
+      kind: hasLiveLink ? 'in_progress_active' : 'in_progress_passive',
+      summary: cleanSnippet(item.title),
+    };
+  }
+  return { kind: 'ignore', summary: '' };
+}
 
 const BUCKET_PRIORITY: Record<BucketKind, number> = {
   interrupted: 0,
@@ -361,7 +457,8 @@ export default function activate(orca: OrcaWorkerApi) {
   let dismissedMap: Record<string, number> = {};
   let ignoredAlertsMap: Record<string, number> = {};
   const latestBotHomeChatIds = new Map<string, string>();
-  const PLUGIN_VERSION = '2.1.1';
+  let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
+  const PLUGIN_VERSION = '2.2.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -458,6 +555,46 @@ export default function activate(orca: OrcaWorkerApi) {
       })
     );
     return map;
+  }
+
+  async function fetchBotItems(
+    cliPath: string,
+    botNames: string[],
+    force = false
+  ): Promise<Map<string, BotItemMeta[]>> {
+    const now = Date.now();
+    if (!force && botItemsCache && now - botItemsCache.fetchedAt < BOT_ITEMS_CACHE_TTL_MS) {
+      return botItemsCache.byBot;
+    }
+    const bin = resolveOrcaCli(cliPath);
+    if (!bin || botNames.length === 0) return botItemsCache?.byBot || new Map();
+
+    const prevByBot = botItemsCache?.byBot || new Map<string, BotItemMeta[]>();
+    const nextByBot = new Map<string, BotItemMeta[]>(prevByBot);
+
+    await Promise.all(
+      botNames.map(async (botName) => {
+        try {
+          const { stdout } = await execFileAsync(bin, ['bot', 'item', 'list', '--bot', botName, '--json'], {
+            timeout: 4500,
+            maxBuffer: 2 * 1024 * 1024,
+          });
+          const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { items?: BotItemMeta[] } };
+          if (parsed?.ok && Array.isArray(parsed.result?.items)) {
+            nextByBot.set(botName, parsed.result.items);
+          }
+        } catch {
+          // Preserve previous cached items on transient CLI error so close guards stay safe
+        }
+      })
+    );
+
+    const isPartialRefresh = prevByBot.size > 0 && botNames.length < prevByBot.size;
+    botItemsCache = {
+      fetchedAt: isPartialRefresh && botItemsCache ? botItemsCache.fetchedAt : Date.now(),
+      byBot: nextByBot,
+    };
+    return nextByBot;
   }
 
   async function fetchLiveWorkers(cliPath: string): Promise<OrchestrationWorker[]> {
@@ -842,7 +979,7 @@ export default function activate(orca: OrcaWorkerApi) {
     return { nodes, edges };
   }
 
-  async function doRefresh(): Promise<RadarSnapshot> {
+  async function doRefresh(forceItems = false): Promise<RadarSnapshot> {
     const settings = await readSettings();
     const [wsResult, psResult, liveWorkers, openAgentsMap] = await Promise.all([
       orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({
@@ -881,8 +1018,12 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
-    // Fetch exact Bot chat metadata (title, home: true/false, closed: true/false)
-    const chatMetaMap = await fetchBotChatsMeta(settings.orcaCliPath, Array.from(botNamesSet));
+    // Fetch exact Bot chat metadata & open Bot Items in parallel (Items use 10s TTL cache unless forced)
+    const botNamesArr = Array.from(botNamesSet);
+    const [chatMetaMap, botItemsByBot] = await Promise.all([
+      fetchBotChatsMeta(settings.orcaCliPath, botNamesArr),
+      fetchBotItems(settings.orcaCliPath, botNamesArr, forceItems),
+    ]);
 
     const activeWorkspaces = wsList.filter((w) => {
       const ps = psByPath.get(w.path) || psById.get(w.id);
@@ -1310,6 +1451,115 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
+    // Merge official Orca Bot Items (`needs_you`, `waiting`, `in_progress`) BEFORE dismissed/waitingOnChildren filtering
+    const botWorkspaceInfo = new Map<string, { wsId: string; project: string }>();
+    for (const w of wsList) {
+      const ps = psByPath.get(w.path) || psById.get(w.id);
+      if (looksLikeBotHome(w.path, w.project, ps?.botHome)) {
+        const bName = ps?.bot || ps?.displayName || w.name || 'Bot';
+        botWorkspaceInfo.set(bName, { wsId: w.id, project: w.project || ps?.repo || 'Bots' });
+      }
+    }
+
+    const bestItemBySession = new Map<
+      string,
+      { botName: string; item: BotItemMeta; cls: ReturnType<typeof classifyBotItemForRadar> }
+    >();
+    const allNeedsYouItems: { botName: string; item: BotItemMeta; cls: ReturnType<typeof classifyBotItemForRadar> }[] = [];
+
+    for (const [bName, items] of botItemsByBot.entries()) {
+      for (const item of items) {
+        const cls = classifyBotItemForRadar(item);
+        if (cls.kind === 'ignore') continue;
+        if (cls.kind === 'needs_you') {
+          allNeedsYouItems.push({ botName: bName, item, cls });
+        }
+        const chatId = item.chat?.id ? item.chat.id.toLowerCase() : null;
+        if (chatId) {
+          const prev = bestItemBySession.get(chatId);
+          if (!prev || CLASSIFIED_ITEM_PRIORITY[cls.kind] < CLASSIFIED_ITEM_PRIORITY[prev.cls.kind]) {
+            bestItemBySession.set(chatId, { botName: bName, item, cls });
+          }
+        }
+      }
+    }
+
+    const matchedNeedsYouItemNumbers = new Set<number>();
+    for (const e of entries) {
+      const sidLower = e.sessionId ? e.sessionId.toLowerCase() : null;
+      const hit = sidLower ? bestItemBySession.get(sidLower) : undefined;
+      if (!hit) continue;
+      const { item, cls } = hit;
+      e.itemNumber = item.number;
+      e.itemTitle = cleanSnippet(item.title, 60) || null;
+      const itemTs = Math.max(item.updatedAt || 0, item.lastActivityAt || 0);
+      if (itemTs > e.updatedAt) e.updatedAt = itemTs;
+
+      if (cls.kind === 'needs_you') {
+        matchedNeedsYouItemNumbers.add(item.number);
+        e.itemStatus = 'needs_you';
+        e.bucket = 'needs_you';
+        e.rawState = 'item_needs_you';
+        e.interruptReason = null;
+        e.waitingOnChildren = false;
+        if (cls.summary) e.lastMessage = cls.summary;
+      } else if (cls.kind === 'waiting') {
+        e.itemStatus = 'waiting';
+        if (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') {
+          e.bucket = 'working';
+          e.waitingOnChildren = true;
+          if (!e.lastMessage && cls.summary) e.lastMessage = cls.summary;
+        }
+      } else if (cls.kind === 'in_progress_active') {
+        e.itemStatus = 'in_progress';
+        if (e.bucket === 'closable' || e.bucket === 'just_done') {
+          e.bucket = 'working';
+          e.waitingOnChildren = true;
+        }
+      } else if (cls.kind === 'in_progress_passive') {
+        e.itemStatus = 'in_progress';
+      }
+    }
+
+    // Synthesize a needs_you RadarEntry for any open needs_you item whose chat tab is closed or not in `entries`
+    for (const { botName: bName, item, cls } of allNeedsYouItems) {
+      if (matchedNeedsYouItemNumbers.has(item.number)) continue;
+      const wsInfo = botWorkspaceInfo.get(bName);
+      const wsId = wsInfo?.wsId || `bot-item:${bName}`;
+      const chatId = item.chat?.id || latestBotHomeChatIds.get(bName) || null;
+      const itemTs = Math.max(item.updatedAt || 0, item.lastActivityAt || 0) || now;
+      entries.push({
+        key: `${wsId}::item:${item.number}`,
+        workspaceId: wsId,
+        terminalId: null,
+        sessionId: chatId,
+        name: bName,
+        botName: bName,
+        project: wsInfo?.project || 'Bots',
+        isBot: true,
+        isHome: false,
+        canDirectClose: false,
+        agentType: null,
+        title: cleanSnippet(item.title, 60) || `待确认任务 #${item.number}`,
+        bucket: 'needs_you',
+        rawState: 'item_needs_you',
+        outcome: null,
+        interruptReason: null,
+        justCompletedAt: null,
+        waitingOnChildren: false,
+        itemNumber: item.number,
+        itemStatus: 'needs_you',
+        itemTitle: cleanSnippet(item.title, 60) || null,
+        toolName: null,
+        lastMessage: cls.summary || cleanSnippet(item.title),
+        delegatedFrom: null,
+        delegatedFromSessionId: null,
+        delegationLabel: '',
+        updatedAt: itemTs,
+        stateStartedAt: itemTs,
+      });
+    }
+
     // Clear interrupted state for entries whose current turn's alert was explicitly ignored by the user
     let ignoredChanged = false;
     for (const e of entries) {
@@ -1478,28 +1728,35 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   let refreshQueued = false;
+  let refreshQueuedForceItems = false;
 
-  function refreshNow(): Promise<RadarSnapshot> {
+  function refreshNow(forceItems = false): Promise<RadarSnapshot> {
     if (refreshInFlight) {
       refreshQueued = true;
+      if (forceItems) refreshQueuedForceItems = true;
       return refreshInFlight;
     }
-    refreshInFlight = doRefresh().finally(() => {
+    refreshInFlight = doRefresh(forceItems).finally(() => {
       refreshInFlight = null;
       if (refreshQueued && !disposed) {
+        const nextForce = refreshQueuedForceItems;
         refreshQueued = false;
-        void refreshNow();
+        refreshQueuedForceItems = false;
+        void refreshNow(nextForce);
       }
     });
     return refreshInFlight;
   }
 
-  function scheduleRefresh(delayMs = 250): void {
+  function scheduleRefresh(delayMs = 250, forceItems = false): void {
     if (disposed) return;
+    if (forceItems) refreshQueuedForceItems = true;
     if (debounceTimer) clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
       debounceTimer = null;
-      if (!disposed) void refreshNow();
+      const nextForce = refreshQueuedForceItems;
+      refreshQueuedForceItems = false;
+      if (!disposed) void refreshNow(nextForce);
     }, delayMs);
   }
 
@@ -1698,6 +1955,17 @@ export default function activate(orca: OrcaWorkerApi) {
     if (live && (liveState === 'working' || liveState === 'running' || liveState === 'blocked' || liveState === 'waiting' || liveState === 'permission')) {
       return { ok: false, error: '该对话已恢复进行中/待确认状态，已自动跳过防误关' };
     }
+    // Gate 1b: Never close a chat linked to an active `needs_you` / `waiting` / live-worker `in_progress` Bot Item
+    const freshItems = await fetchBotItems(cliPath, [botName], true);
+    const botOpenItems = freshItems.get(botName) || [];
+    const blockingItem = botOpenItems.find((it) => {
+      if ((it.chat?.id || '').toLowerCase() !== sidLower) return false;
+      const kind = classifyBotItemForRadar(it).kind;
+      return kind === 'needs_you' || kind === 'waiting' || kind === 'in_progress_active';
+    });
+    if (blockingItem) {
+      return { ok: false, error: `该对话关联未完成任务 #${blockingItem.number}（待确认/等回流），已禁止关闭` };
+    }
 
     if (!options?.skipSidebarToggle) {
       await releasePluginFocusToMainWindow();
@@ -1787,7 +2055,7 @@ export default function activate(orca: OrcaWorkerApi) {
       stateStartedAt: ev.mainAgent?.stateStartedAt || ev.receivedAt || Date.now(),
       sessionId: ev.sessionId,
     });
-    scheduleRefresh(150);
+    scheduleRefresh(150, true);
   });
 
   const dWsChanged = orca.events.on('workspace.changed', () => scheduleRefresh(400));
@@ -1804,7 +2072,7 @@ export default function activate(orca: OrcaWorkerApi) {
   const dSettings = orca.settings.onDidChange(async () => {
     const s = await readSettings();
     resetPollTimer(s.pollIntervalSeconds);
-    scheduleRefresh(150);
+    scheduleRefresh(150, true);
   });
 
   orca.panels.handle('getState', async () => {
@@ -1813,7 +2081,7 @@ export default function activate(orca: OrcaWorkerApi) {
     return latestSnapshot;
   });
 
-  orca.panels.handle('refresh', async () => await refreshNow());
+  orca.panels.handle('refresh', async () => await refreshNow(true));
 
   orca.panels.handle('focus', async (payload: unknown) => {
     const p = (payload || {}) as {
@@ -1910,10 +2178,17 @@ export default function activate(orca: OrcaWorkerApi) {
       return { snapshot: latestSnapshot, closed: false, error: '批量关闭正在进行中' };
     }
     // Verify entry is still safely closable (or explicitly force-closing an interrupted chat)
-    const fresh = await refreshNow();
+    const fresh = await refreshNow(true);
     const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
-    if (target && (target.isHome || target.waitingOnChildren || (target.bucket !== 'closable' && target.bucket !== 'interrupted'))) {
-      return { snapshot: fresh, closed: false, error: '该对话当前不可关闭（正在运行、待确认或为主入口）' };
+    if (
+      target &&
+      (target.isHome ||
+        target.waitingOnChildren ||
+        target.itemStatus === 'needs_you' ||
+        target.itemStatus === 'waiting' ||
+        (target.bucket !== 'closable' && target.bucket !== 'interrupted'))
+    ) {
+      return { snapshot: fresh, closed: false, error: '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）' };
     }
 
     let closed = false;
@@ -1974,12 +2249,14 @@ export default function activate(orca: OrcaWorkerApi) {
     let cancelled = false;
 
     try {
-      const fresh = await refreshNow();
+      const fresh = await refreshNow(true);
       const targets = fresh.entries.filter(
         (e) =>
           e.bucket === 'closable' &&
           !e.isHome &&
           !e.waitingOnChildren &&
+          e.itemStatus !== 'needs_you' &&
+          e.itemStatus !== 'waiting' &&
           (!keyFilter || keyFilter.has(e.key))
       );
 
@@ -2079,12 +2356,12 @@ export default function activate(orca: OrcaWorkerApi) {
   });
 
   orca.commands.register('botRadar.refresh', async () => {
-    const snap = await refreshNow();
+    const snap = await refreshNow(true);
     return `已刷新：${snap.counts.needsYou} 待确认 · ${snap.counts.working} 进行中 · ${snap.counts.closable} 可安全关闭`;
   });
 
   orca.commands.register('botRadar.focusNextNeedsYou', async () => {
-    const snap = await refreshNow();
+    const snap = await refreshNow(true);
     const target = snap.entries.find((e) => e.bucket === 'needs_you')
       || snap.entries.find((e) => e.bucket === 'closable');
     if (!target) return '当前没有待确认或可关闭的对话。';
