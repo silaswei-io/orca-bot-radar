@@ -651,7 +651,15 @@ export default function activate(orca: OrcaWorkerApi) {
   const latestBotHomeChatIds = new Map<string, string>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
-  const PLUGIN_VERSION = '2.3.2';
+  let lastOpenAgentsMap: Map<string, OpenAgentItem> | null = null;
+  let lastWorktreePsItems: PsWorktree[] | null = null;
+  const lastBotChatsByBot = new Map<string, BotChatMeta[]>();
+  let lastLiveWorkers: OrchestrationWorker[] | null = null;
+  let lastPostedSnapshotSig = '';
+  let lastStatusBarKey = '';
+  let resolvedPluginKey: string | null = null;
+  let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
+  const PLUGIN_VERSION = '2.3.3';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -831,15 +839,16 @@ export default function activate(orca: OrcaWorkerApi) {
       for (const a of agents) {
         if (a.orcaSessionId) map.set(a.orcaSessionId.toLowerCase(), a);
       }
+      lastOpenAgentsMap = map;
       return map;
     } catch {
-      return null;
+      return lastOpenAgentsMap;
     }
   }
 
   async function fetchWorktreePs(cliPath: string): Promise<{ items: PsWorktree[]; ok: boolean }> {
     const bin = resolveOrcaCli(cliPath);
-    if (!bin) return { items: [], ok: false };
+    if (!bin) return { items: lastWorktreePsItems || [], ok: false };
     try {
       const { stdout } = await execFileAsync(bin, ['worktree', 'ps', '--since', '7d', '--limit', '80', '--json'], {
         timeout: 6000,
@@ -847,16 +856,25 @@ export default function activate(orca: OrcaWorkerApi) {
       });
       const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { worktrees?: PsWorktree[] } };
       const worktrees = parsed?.result?.worktrees;
-      return { items: Array.isArray(worktrees) ? worktrees : [], ok: true };
+      const items = Array.isArray(worktrees) ? worktrees : [];
+      lastWorktreePsItems = items;
+      return { items, ok: true };
     } catch {
-      return { items: [], ok: false };
+      return { items: lastWorktreePsItems || [], ok: false };
     }
   }
 
   async function fetchBotChatsMeta(cliPath: string, botNames: string[]): Promise<Map<string, BotChatMeta>> {
     const map = new Map<string, BotChatMeta>();
     const bin = resolveOrcaCli(cliPath);
-    if (!bin || botNames.length === 0) return map;
+    if (!bin || botNames.length === 0) {
+      for (const chats of lastBotChatsByBot.values()) {
+        for (const c of chats) {
+          if (c.id) map.set(c.id.toLowerCase(), c);
+        }
+      }
+      return map;
+    }
 
     await Promise.all(
       botNames.map(async (botName) => {
@@ -866,7 +884,25 @@ export default function activate(orca: OrcaWorkerApi) {
             maxBuffer: 2 * 1024 * 1024,
           });
           const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { chats?: BotChatMeta[] } };
-          for (const c of parsed?.result?.chats || []) {
+          if (parsed?.ok && Array.isArray(parsed.result?.chats)) {
+            const chats = parsed.result.chats;
+            lastBotChatsByBot.set(botName, chats);
+            for (const c of chats) {
+              if (c.id) {
+                map.set(c.id.toLowerCase(), c);
+                if (c.home && !c.closed) {
+                  latestBotHomeChatIds.set(botName, c.id);
+                }
+              }
+            }
+            return;
+          }
+        } catch {
+          // Preserve previous cached chats for this Bot on transient CLI failure
+        }
+        const cached = lastBotChatsByBot.get(botName);
+        if (cached) {
+          for (const c of cached) {
             if (c.id) {
               map.set(c.id.toLowerCase(), c);
               if (c.home && !c.closed) {
@@ -874,8 +910,6 @@ export default function activate(orca: OrcaWorkerApi) {
               }
             }
           }
-        } catch {
-          // ignore per-bot failures
         }
       })
     );
@@ -932,10 +966,12 @@ export default function activate(orca: OrcaWorkerApi) {
       });
       const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { workers?: OrchestrationWorker[] } };
       const list = parsed?.result?.workers;
-      if (!Array.isArray(list)) return [];
-      return list.filter((w) => w.liveness === 'live' || w.outcome === 'in_progress' || w.terminalState === 'active').slice(0, 20);
+      if (!Array.isArray(list)) return lastLiveWorkers || [];
+      const filtered = list.filter((w) => w.liveness === 'live' || w.outcome === 'in_progress' || w.terminalState === 'active').slice(0, 20);
+      lastLiveWorkers = filtered;
+      return filtered;
     } catch {
-      return [];
+      return lastLiveWorkers || [];
     }
   }
 
@@ -1100,6 +1136,9 @@ export default function activate(orca: OrcaWorkerApi) {
         ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
         : '';
     const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 刚完成: ${justCompleted} | 进行中: ${working} | 可关闭: ${closable}${ctxTip}（点击刷新）`;
+    const sbKey = `${text}|${tooltip}`;
+    if (sbKey === lastStatusBarKey) return;
+    lastStatusBarKey = sbKey;
     await orca.host.call('statusBar.update', {
       id: 'bot-radar-status',
       icon: 'bot',
@@ -2102,7 +2141,18 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     await updateStatusBar(snapshot);
-    orca.panels.post('state', snapshot);
+    const nextSig = JSON.stringify({
+      version: snapshot.version,
+      counts: snapshot.counts,
+      entries: snapshot.entries,
+      graph: snapshot.graph,
+      settings: snapshot.settings,
+      cliAvailable: snapshot.cliAvailable,
+    });
+    if (nextSig !== lastPostedSnapshotSig) {
+      lastPostedSnapshotSig = nextSig;
+      orca.panels.post('state', snapshot);
+    }
     return snapshot;
   }
 
@@ -2143,16 +2193,28 @@ export default function activate(orca: OrcaWorkerApi) {
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
     if (!bin) return;
-    setTimeout(() => {
+    if (keepPanelTimer) clearTimeout(keepPanelTimer);
+    keepPanelTimer = setTimeout(() => {
+      keepPanelTimer = null;
       if (disposed) return;
-      void execFileAsync(bin, ['plugin', 'open', 'silaswei-io.bot-radar', '--panel', 'radar', '--json'], {
-        timeout: 2500,
-      }).catch(() =>
-        execFileAsync(bin, ['plugin', 'open', 'local.bot-radar', '--panel', 'radar', '--json'], {
-          timeout: 2500,
-        }).catch(() => {})
-      );
-    }, 180);
+      const candidates = resolvedPluginKey
+        ? [resolvedPluginKey]
+        : ['local.bot-radar', 'silaswei-io.bot-radar'];
+      void (async () => {
+        for (const key of candidates) {
+          try {
+            await execFileAsync(bin, ['plugin', 'open', key, '--panel', 'radar', '--json'], {
+              timeout: 2500,
+            });
+            resolvedPluginKey = key;
+            return;
+          } catch {
+            // Try next candidate
+          }
+        }
+        resolvedPluginKey = null;
+      })();
+    }, 60);
   }
 
   async function focusEntry(
@@ -2783,6 +2845,7 @@ export default function activate(orca: OrcaWorkerApi) {
       disposed = true;
       if (pollTimer) clearInterval(pollTimer);
       if (debounceTimer) clearTimeout(debounceTimer);
+      if (keepPanelTimer) clearTimeout(keepPanelTimer);
       dAgent.dispose();
       dWsChanged.dispose();
       dWsCreated.dispose();
