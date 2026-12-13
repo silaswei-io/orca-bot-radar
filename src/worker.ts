@@ -649,6 +649,8 @@ export default function activate(orca: OrcaWorkerApi) {
   let dismissedMap: Record<string, number> = {};
   let ignoredAlertsMap: Record<string, number> = {};
   const latestBotHomeChatIds = new Map<string, string>();
+  const originDelegatorCache = new Map<string, string | null>();
+  const proseFallbackCache = new Map<string, { fetchedAt: number; text: string }>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
   let lastOpenAgentsMap: Map<string, OpenAgentItem> | null = null;
@@ -659,7 +661,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.3.3';
+  const PLUGIN_VERSION = '2.4.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -822,6 +824,105 @@ export default function activate(orca: OrcaWorkerApi) {
 
     contextMetricsCache = { fetchedAt: Date.now(), key: cacheKey, bySession };
     return bySession;
+  }
+
+  async function fetchSessionOriginDelegators(sessionIds: string[]): Promise<Map<string, string | null>> {
+    const cleanIds = Array.from(
+      new Set(
+        sessionIds
+          .map((s) => s.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase())
+          .filter((s) => SESSION_UUID_RE.test(s))
+      )
+    );
+    const uncached = cleanIds.filter((id) => !originDelegatorCache.has(id));
+    if (uncached.length > 0) {
+      const inList = uncached.map((id) => `'${id}'`).join(',');
+      const sql = `
+        SELECT cs.session_id AS session_id,
+               j.ordinal AS ordinal,
+               substr(json_extract(j.payload_json, '$.body.blocks[0].text'), 1, 320) AS txt
+        FROM journal_chat_state cs
+        JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
+        WHERE cs.session_id IN (${inList})
+          AND j.hidden = 0
+          AND j.kind = 'message'
+          AND j.message_role = 'user'
+          AND json_extract(j.payload_json, '$.body.blocks[0].text') LIKE '%ORCA_SESSION_ID:%'
+        ORDER BY cs.session_id, j.ordinal ASC
+      `;
+      const rows = await queryOrcaSessionDbRows(sql);
+      if (rows !== null) {
+        const found = new Map<string, string>();
+        for (const row of rows) {
+          const sid = String(row.session_id || '').toLowerCase();
+          if (!sid || found.has(sid)) continue;
+          const txt = typeof row.txt === 'string' ? row.txt : '';
+          if (!txt || isReplyOrStatusPrompt(txt)) continue;
+          const parentUid = extractSessionUuid(txt);
+          if (parentUid && parentUid !== sid) {
+            found.set(sid, parentUid);
+          }
+        }
+        for (const id of uncached) {
+          originDelegatorCache.set(id, found.get(id) ?? null);
+        }
+      }
+    }
+    const out = new Map<string, string | null>();
+    for (const id of cleanIds) {
+      if (originDelegatorCache.has(id)) out.set(id, originDelegatorCache.get(id) ?? null);
+    }
+    return out;
+  }
+
+  async function fetchLastMeaningfulProse(sessionIds: string[], force = false): Promise<Map<string, string>> {
+    const cleanIds = Array.from(
+      new Set(
+        sessionIds
+          .map((s) => s.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase())
+          .filter((s) => SESSION_UUID_RE.test(s))
+      )
+    );
+    const now = Date.now();
+    const toQuery = cleanIds.filter((id) => {
+      if (force) return true;
+      const c = proseFallbackCache.get(id);
+      return !c || now - c.fetchedAt >= 10_000;
+    });
+    if (toQuery.length > 0) {
+      const inList = toQuery.map((id) => `'${id}'`).join(',');
+      const sql = `
+        SELECT cs.session_id AS session_id,
+               j.ordinal AS ordinal,
+               substr(json_extract(j.payload_json, '$.body.blocks[0].text'), 1, 240) AS txt
+        FROM journal_chat_state cs
+        JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
+        WHERE cs.session_id IN (${inList})
+          AND j.hidden = 0
+          AND j.assistant_prose = 1
+        ORDER BY cs.session_id, j.ordinal DESC
+      `;
+      const rows = await queryOrcaSessionDbRows(sql);
+      if (rows !== null) {
+        const best = new Map<string, string>();
+        for (const row of rows) {
+          const sid = String(row.session_id || '').toLowerCase();
+          if (!sid || best.has(sid)) continue;
+          const txt = typeof row.txt === 'string' ? row.txt : '';
+          const cleaned = cleanSnippet(txt);
+          if (cleaned) best.set(sid, cleaned);
+        }
+        for (const id of toQuery) {
+          proseFallbackCache.set(id, { fetchedAt: now, text: best.get(id) || '' });
+        }
+      }
+    }
+    const out = new Map<string, string>();
+    for (const id of cleanIds) {
+      const c = proseFallbackCache.get(id);
+      if (c && c.text) out.set(id, c.text);
+    }
+    return out;
   }
 
   async function fetchOpenAgents(cliPath: string): Promise<Map<string, OpenAgentItem> | null> {
@@ -1660,7 +1761,13 @@ export default function activate(orca: OrcaWorkerApi) {
             (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
             (oa.title && oa.title !== displayName ? oa.title : '') ||
             (isHome ? 'Home 主入口' : displayName);
-          let fallbackDelegator: string | null = !isBot && botName && botName !== displayName ? botName : null;
+          const fallbackFromUuid = isHome ? null : extractDelegatorSessionUuid(chatMeta?.lastAsked);
+          let fallbackDelegator: string | null = isHome
+            ? null
+            : fallbackFromUuid
+              ? (sessionToBotName.get(fallbackFromUuid) || null)
+              : (!isBot && botName && botName !== displayName ? botName : null);
+          if (fallbackDelegator === displayName) fallbackDelegator = null;
           if (!isHome && !fallbackDelegator && rawTitle.includes(':')) {
             const prefix = rawTitle.split(':')[0].trim();
             if (botNamesSet.has(prefix) && prefix !== displayName) fallbackDelegator = prefix;
@@ -1703,8 +1810,8 @@ export default function activate(orca: OrcaWorkerApi) {
             toolName: null,
             lastMessage: lastMsg,
             delegatedFrom: fallbackDelegator,
-            delegatedFromSessionId: null,
-            delegationLabel: '',
+            delegatedFromSessionId: fallbackFromUuid,
+            delegationLabel: extractPromptSubject(chatMeta?.lastAsked),
             updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || w.status?.lastActivityAt || now,
             stateStartedAt: oa.updatedAt || now,
           });
@@ -1780,8 +1887,14 @@ export default function activate(orca: OrcaWorkerApi) {
           (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
           (oa.title && oa.title !== name ? oa.title : '') ||
           (isHome ? 'Home 主入口' : name);
-        let fallbackDelegator: string | null = null;
-        if (!isHome && rawTitle.includes(':')) {
+        const fallbackFromUuid = isHome ? null : extractDelegatorSessionUuid(chatMeta?.lastAsked);
+        let fallbackDelegator: string | null = isHome
+          ? null
+          : fallbackFromUuid
+            ? (sessionToBotName.get(fallbackFromUuid) || null)
+            : null;
+        if (fallbackDelegator === name) fallbackDelegator = null;
+        if (!isHome && !fallbackDelegator && rawTitle.includes(':')) {
           const prefix = rawTitle.split(':')[0].trim();
           if (botNamesSet.has(prefix) && prefix !== name) fallbackDelegator = prefix;
         }
@@ -1811,8 +1924,8 @@ export default function activate(orca: OrcaWorkerApi) {
           toolName: null,
           lastMessage: lastMsg,
           delegatedFrom: fallbackDelegator,
-          delegatedFromSessionId: null,
-          delegationLabel: '',
+          delegatedFromSessionId: fallbackFromUuid,
+          delegationLabel: extractPromptSubject(chatMeta?.lastAsked),
           updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || now,
           stateStartedAt: oa.updatedAt || now,
         });
@@ -2002,6 +2115,41 @@ export default function activate(orca: OrcaWorkerApi) {
           updatedAt: w.status?.lastActivityAt || 0,
           stateStartedAt: 0,
         });
+      }
+    }
+
+    // Recover exact original parent session UUIDs & non-NO_REPLY assistant summaries from local read-only Orca session DB
+    const needOriginSids = entries
+      .filter((e) => !e.isHome && !e.delegatedFromSessionId && e.sessionId)
+      .map((e) => e.sessionId as string);
+    const needProseSids = entries
+      .filter((e) => !e.lastMessage && e.sessionId)
+      .map((e) => e.sessionId as string);
+    const [originDelegatorMap, proseFallbackMap] = await Promise.all([
+      needOriginSids.length > 0 ? fetchSessionOriginDelegators(needOriginSids) : Promise.resolve(new Map<string, string | null>()),
+      needProseSids.length > 0 ? fetchLastMeaningfulProse(needProseSids, forceItems) : Promise.resolve(new Map<string, string>()),
+    ]);
+    for (const e of entries) {
+      const cleanSid = e.sessionId
+        ? e.sessionId.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase()
+        : '';
+      if (!cleanSid) continue;
+      if (!e.isHome && !e.delegatedFromSessionId) {
+        const originParent = originDelegatorMap.get(cleanSid);
+        if (originParent && originParent !== cleanSid) {
+          e.delegatedFromSessionId = originParent;
+          const parentBot = sessionToBotName.get(originParent);
+          if (!e.delegatedFrom && parentBot && parentBot !== e.name) {
+            e.delegatedFrom = parentBot;
+            if (e.title.startsWith(`${parentBot}:`)) {
+              e.title = e.title.slice(parentBot.length + 1).trim() || e.title;
+            }
+          }
+        }
+      }
+      if (!e.lastMessage) {
+        const prose = proseFallbackMap.get(cleanSid);
+        if (prose) e.lastMessage = prose;
       }
     }
 

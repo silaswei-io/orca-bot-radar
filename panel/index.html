@@ -303,6 +303,28 @@
 
     /* Nested subtree branch container with crisp vertical tree guide */
     .subtree-wrap { display: flex; flex-direction: column; gap: 5px; }
+    .sub-summary-bar {
+      margin-left: 10px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: rgba(148, 163, 184, 0.06);
+      color: var(--muted);
+      font-size: 10.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      cursor: pointer;
+      user-select: none;
+      transition: background 0.14s, color 0.14s, border-color 0.14s;
+    }
+    .sub-summary-bar:hover { background: var(--card-hover); color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
+    .sub-summary-bar.has-active { border-color: rgba(34, 197, 94, 0.32); }
+    .sub-summary-bar.has-urgent { border-color: rgba(245, 158, 11, 0.4); }
+    .sub-summary-left { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
+    .sub-summary-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub-summary-toggle { flex-shrink: 0; font-size: 10px; opacity: 0.85; }
     .subtree-branch {
       margin-left: 10px;
       padding-left: 10px;
@@ -561,7 +583,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.3.3</span>
+      <span id="footerTime">v2.4.0</span>
     </div>
   </div>
 
@@ -573,6 +595,9 @@
       filterBucket: 'all',
       query: '',
       expandedBots: new Set(),
+      autoExpandedInitialized: false,
+      expandedSubtrees: new Set(),
+      collapsedSubtrees: new Set(),
       collapsedInFilter: new Set(),
       expandedMoreBots: new Set(),
       homeIdleExpanded: false,
@@ -1004,15 +1029,46 @@
 
         if (rawChildren.length === 0) return selfHtml;
 
-        const childrenHtml = rawChildren
-          .map((ch) => renderSubtree(ch, depth + 1, new Set(seen)))
-          .filter(Boolean)
-          .join('');
+        const allDescNow = collectDescendants(entry.key);
+        const hasUrgentChild = allDescNow.some((d) => d.bucket === 'interrupted' || d.bucket === 'needs_you');
+        const hasActiveChild = allDescNow.some((d) => d.bucket === 'working' || d.bucket === 'just_done');
+        const defaultExpanded = isFiltered || hasUrgentChild || hasActiveChild;
+        const isSubExpanded = defaultExpanded
+          ? !state.collapsedSubtrees.has(entry.key)
+          : state.expandedSubtrees.has(entry.key);
+
+        const childBotNames = Array.from(new Set(allDescNow.map((d) => shortNameOf(d.name)).filter(Boolean)));
+        const namesPreview = childBotNames.slice(0, 2).join('、') + (childBotNames.length > 2 ? ` 等${childBotNames.length}个` : '');
+        const activeCount = allDescNow.filter((d) => d.bucket === 'working').length;
+        const urgentCount = allDescNow.filter((d) => d.bucket === 'needs_you' || d.bucket === 'interrupted').length;
+        const statusHint = urgentCount > 0
+          ? `${urgentCount} 待处理`
+          : activeCount > 0
+            ? `${activeCount} 进行中`
+            : '已全部完成';
+        const barCls = hasUrgentChild ? ' has-urgent' : (hasActiveChild ? ' has-active' : '');
+        const summaryBar = `
+          <div class="sub-summary-bar${barCls}" data-action="toggleSubtree" data-key="${esc(entry.key)}" data-default-open="${defaultExpanded ? '1' : '0'}" title="点击展开或收起该对话底下调用的子 Bot / Worker 链路">
+            <div class="sub-summary-left">
+              ${svgChevron(isSubExpanded)}
+              <span class="sub-summary-text">↳ 底下 ${allDescNow.length} 个子会话${namesPreview ? `（${esc(namesPreview)}）` : ''} · ${statusHint}</span>
+            </div>
+            <span class="sub-summary-toggle">${isSubExpanded ? '收起' : '展开'}</span>
+          </div>
+        `;
+
+        const childrenHtml = isSubExpanded
+          ? rawChildren
+              .map((ch) => renderSubtree(ch, depth + 1, new Set(seen)))
+              .filter(Boolean)
+              .join('')
+          : '';
 
         return `
           <div class="subtree-wrap">
             ${selfHtml}
-            ${childrenHtml ? `<div class="subtree-branch">${childrenHtml}</div>` : ''}
+            ${summaryBar}
+            ${isSubExpanded && childrenHtml ? `<div class="subtree-branch">${childrenHtml}</div>` : ''}
           </div>
         `;
       };
@@ -1091,6 +1147,16 @@
         if (prio[a.effBucket] !== prio[b.effBucket]) return prio[a.effBucket] - prio[b.effBucket];
         return a.bNode.name.localeCompare(b.bNode.name);
       });
+
+      // On first load, auto-expand Bot groups with urgent/active/just-done work so main threads & sub-bots are immediately visible
+      if (!state.autoExpandedInitialized && botItems.length > 0) {
+        state.autoExpandedInitialized = true;
+        for (const item of botItems) {
+          if (item.effBucket === 'interrupted' || item.effBucket === 'needs_you' || item.effBucket === 'working' || item.effBucket === 'just_done') {
+            state.expandedBots.add(item.bNode.id);
+          }
+        }
+      }
 
       const activeBotGroups = [];
       for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, maxGroupCtx, maxGroupCtxLevel } of botItems) {
@@ -1677,6 +1743,20 @@
         } else {
           if (state.expandedBots.has(bid)) state.expandedBots.delete(bid);
           else state.expandedBots.add(bid);
+        }
+        render();
+        return;
+      }
+      if (action === 'toggleSubtree') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        const defaultOpen = target.getAttribute('data-default-open') === '1';
+        if (defaultOpen) {
+          if (state.collapsedSubtrees.has(key)) state.collapsedSubtrees.delete(key);
+          else state.collapsedSubtrees.add(key);
+        } else {
+          if (state.expandedSubtrees.has(key)) state.expandedSubtrees.delete(key);
+          else state.expandedSubtrees.add(key);
         }
         render();
         return;
