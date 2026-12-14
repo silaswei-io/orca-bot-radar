@@ -562,9 +562,12 @@ function resolveOrcaCli(customPath: string): string | null {
   return process.platform === 'win32' ? 'orca.exe' : 'orca';
 }
 
-function cleanSnippet(text: string | null | undefined, maxLen = 110): string {
+function cleanSnippet(text: string | null | undefined, maxLen = 360): string {
   if (!text) return '';
   const compact = text
+    .replace(/\[([^\]]+)\]\((?:file|https?|conversation):\/\/[^)]+\)/gi, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
     .replace(/\r?\n+/g, ' ')
     .replace(/\s+/g, ' ')
     .replace(/^#+\s*/g, '')
@@ -665,7 +668,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.5.0';
+  const PLUGIN_VERSION = '2.5.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1978,7 +1981,7 @@ export default function activate(orca: OrcaWorkerApi) {
       if (!hit) continue;
       const { item, cls } = hit;
       e.itemNumber = item.number;
-      e.itemTitle = cleanSnippet(item.title, 60) || null;
+      e.itemTitle = cleanSnippet(item.title, 140) || null;
       const itemTs = Math.max(item.updatedAt || 0, item.lastActivityAt || 0);
       if (itemTs > e.updatedAt) e.updatedAt = itemTs;
 
@@ -2027,7 +2030,7 @@ export default function activate(orca: OrcaWorkerApi) {
         isHome: false,
         canDirectClose: false,
         agentType: null,
-        title: cleanSnippet(item.title, 60) || `待确认任务 #${item.number}`,
+        title: cleanSnippet(item.title, 140) || `待确认任务 #${item.number}`,
         bucket: 'needs_you',
         rawState: 'item_needs_you',
         outcome: null,
@@ -2036,7 +2039,7 @@ export default function activate(orca: OrcaWorkerApi) {
         waitingOnChildren: false,
         itemNumber: item.number,
         itemStatus: 'needs_you',
-        itemTitle: cleanSnippet(item.title, 60) || null,
+        itemTitle: cleanSnippet(item.title, 140) || null,
         toolName: null,
         lastMessage: cls.summary || cleanSnippet(item.title),
         delegatedFrom: null,

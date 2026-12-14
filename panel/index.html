@@ -262,11 +262,11 @@
     .tree-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .sub-count { font-size: 10.5px; color: var(--muted); }
 
-    /* 1. 主会话 — Attached flat strip directly under header (no card box, never closable) */
+    /* 1. 主会话 — Compact flat strip directly under header (no card box, never closable) */
     .home-strip {
       border-top: 1px solid var(--border);
-      padding: 7px 10px 7px 12px;
-      background: rgba(148, 163, 184, 0.05);
+      padding: 6px 10px 6px 12px;
+      background: rgba(148, 163, 184, 0.04);
       cursor: pointer;
       display: flex;
       flex-direction: column;
@@ -280,35 +280,35 @@
     }
     .kind-badge {
       display: inline-flex; align-items: center; gap: 3px;
-      font-size: 10px; font-weight: 500; padding: 0 5px; height: 17px; border-radius: 4px;
+      font-size: 9.5px; font-weight: 500; padding: 0 4px; height: 16px; border-radius: 4px;
       flex-shrink: 0; white-space: nowrap;
       border: 1px solid var(--border); background: var(--card); color: var(--muted);
     }
-    .kind-badge svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .kind-badge svg { width: 9.5px; height: 9.5px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .kind-badge.home { background: rgba(148, 163, 184, 0.14); border-color: transparent; color: var(--fg); font-weight: 600; }
-    .home-strip-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
+    .home-strip-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); min-height: 18px; }
 
     .tree-children {
       border-top: 1px solid var(--border);
-      padding: 7px 8px 8px 10px;
-      display: flex; flex-direction: column; gap: 6px;
+      padding: 6px 7px 7px 9px;
+      display: flex; flex-direction: column; gap: 4px;
       background: var(--bg);
     }
     .tree-item {
-      position: relative; padding: 7px 9px; border-radius: 7px;
+      position: relative; padding: 6px 8px; border-radius: 7px;
       border: 1px solid var(--border); background: var(--card); cursor: pointer;
       transition: border-color 0.14s, background 0.14s;
     }
-    .tree-item:hover { border-color: rgba(148, 163, 184, 0.7); background: var(--card-hover); }
+    .tree-item:hover { border-color: rgba(148, 163, 184, 0.55); background: var(--card-hover); }
 
     /* Nested subtree branch container with crisp vertical tree guide */
-    .subtree-wrap { display: flex; flex-direction: column; gap: 5px; }
+    .subtree-wrap { display: flex; flex-direction: column; gap: 4px; }
     .sub-summary-bar {
-      margin-left: 10px;
+      margin-left: 8px;
       padding: 4px 8px;
       border-radius: 6px;
       border: 1px solid var(--border);
-      background: rgba(148, 163, 184, 0.06);
+      background: rgba(148, 163, 184, 0.05);
       color: var(--muted);
       font-size: 10.5px;
       display: flex;
@@ -326,12 +326,12 @@
     .sub-summary-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sub-summary-toggle { flex-shrink: 0; font-size: 10px; opacity: 0.85; }
     .subtree-branch {
-      margin-left: 10px;
-      padding-left: 10px;
+      margin-left: 8px;
+      padding-left: 9px;
       border-left: 1px solid var(--border);
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 4px;
     }
 
     /* 2. 临时会话 — Level-1 solid card */
@@ -344,7 +344,7 @@
       background: var(--bg);
     }
     .tree-item.kind-call-bot::before {
-      content: ""; position: absolute; left: -11px; top: 14px; width: 10px; height: 1px; background: var(--border);
+      content: ""; position: absolute; left: -10px; top: 13px; width: 9px; height: 1px; background: var(--border);
     }
     /* 4. 子会话 / Worker — Indented inside .subtree-branch, dashed card */
     .tree-item.kind-worker {
@@ -352,34 +352,74 @@
       background: var(--bg);
     }
     .tree-item.kind-worker::before {
-      content: ""; position: absolute; left: -11px; top: 14px; width: 10px; height: 1px; border-top: 1px dashed var(--border);
+      content: ""; position: absolute; left: -10px; top: 13px; width: 9px; height: 1px; border-top: 1px dashed var(--border);
     }
 
     /* Urgent states only get a crisp thin left bar */
     .tree-item.interrupted { border-left: 2.5px solid var(--danger); }
     .tree-item.needs_you { border-left: 2.5px solid var(--warn); }
 
-    .route-pill {
-      display: flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 500;
-      color: var(--muted); margin-bottom: 4px;
-      max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    .inline-bot-prefix {
+      font-size: 10.5px; font-weight: 600; color: var(--muted);
+      flex-shrink: 0; white-space: nowrap; max-width: 92px;
+      overflow: hidden; text-overflow: ellipsis;
     }
 
     .item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .item-title { font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .item-title { font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
     .item-msg {
-      margin-top: 3px; font-size: 11px; color: var(--muted);
-      display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word;
+      margin-top: 2px; font-size: 11px; color: var(--muted); opacity: 0.88;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .item-foot { margin-top: 5px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); }
-    .item-meta { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
-    .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.14); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
+    .item-foot { margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); min-height: 18px; }
+    .item-meta { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+    .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
     .tag.ctx-ok { color: var(--muted); background: rgba(148, 163, 184, 0.11); font-variant-numeric: tabular-nums; }
     .tag.ctx-warn { color: var(--accent-blue); background: var(--accent-blue-bg); font-variant-numeric: tabular-nums; }
     .tag.ctx-high { color: var(--warn); background: var(--warn-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-compacted { color: #16a34a; background: rgba(34, 197, 94, 0.14); font-weight: 600; }
     .item-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+
+    /* Rich Hover Preview Popover */
+    .hover-card {
+      position: fixed;
+      left: 10px;
+      right: 10px;
+      z-index: 999;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      background: var(--card);
+      border: 1px solid rgba(148, 163, 184, 0.38);
+      border-radius: 10px;
+      padding: 9px 11px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 56vh;
+      overflow: hidden;
+    }
+    .hover-card.show { opacity: 1; transform: translateY(0); }
+    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--muted); }
+    .hover-head-left { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
+    .hover-bot { font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hover-route { font-size: 10.5px; color: var(--info); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hover-title { font-size: 12px; font-weight: 600; color: var(--fg); line-height: 1.4; word-break: break-word; }
+    .hover-body {
+      font-size: 11.5px; color: var(--muted); line-height: 1.5; word-break: break-word;
+      display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .hover-meta {
+      display: flex; flex-wrap: wrap; gap: 4px 6px; padding-top: 4px;
+      border-top: 1px solid var(--border); font-size: 10px; color: var(--muted);
+    }
+    .hover-sublist { display: flex; flex-direction: column; gap: 4px; }
+    .hover-subrow { display: flex; align-items: flex-start; gap: 5px; font-size: 11px; line-height: 1.38; color: var(--fg); }
+    .hover-subrow-name { font-weight: 600; flex-shrink: 0; color: var(--muted); }
+    .hover-subrow-title { word-break: break-word; }
 
     .badge {
       display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600;
@@ -809,9 +849,10 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.5.0</span>
+      <span id="footerTime">v2.5.1</span>
     </div>
   </div>
+  <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
 
   <script>
     const state = {
@@ -902,14 +943,15 @@
       return String(Math.round(tokens));
     }
 
-    function renderContextTag(e) {
+    function renderContextTag(e, onlyElevated = false) {
       if (e.justCompacted) {
         const tip = e.lastCompactedAt ? `上次压缩：${fmtRelative(e.lastCompactedAt)}` : '刚刚完成上下文压缩';
         return `<span class="tag ctx-compacted" title="${esc(tip)}">已压缩</span>`;
       }
       if (typeof e.contextTokens !== 'number' || e.contextTokens <= 0) return '';
-      const short = fmtTokens(e.contextTokens);
       const lvl = e.contextLevel || 'ok';
+      if (onlyElevated && lvl === 'ok') return '';
+      const short = fmtTokens(e.contextTokens);
       const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
       const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
       const cmpStr = e.lastCompactedAt ? ` · 上次压缩 ${fmtRelative(e.lastCompactedAt)}` : '';
@@ -977,36 +1019,32 @@
       return `<span class="kind-badge temp"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>临时</span>`;
     }
 
+    let hoverEntryMap = new Map();
+    let hoverSubtreeMap = new Map();
+
     function renderChatItem(e, isDelegatedChild = false, groupCloseKeys = null) {
+      hoverEntryMap.set(e.key, e);
       const pulse = e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted' ? ' pulse' : '';
       const isWorker = !e.isBot;
       const sessionKind = isWorker ? 'worker' : (isDelegatedChild ? 'call-bot' : 'temp');
       const tags = [];
-      if (e.bucket === 'just_done' && e.justCompletedAt) {
-        tags.push(`<span class="just-done-tag">✨ 刚完成</span>`);
-      }
       if (e.bucket === 'interrupted' && e.interruptReason) {
         tags.push(`<span class="tag" style="color:var(--danger);background:var(--danger-bg)">${esc(e.interruptReason)}</span>`);
       }
       if (e.itemNumber) {
         if (e.itemStatus === 'needs_you') {
-          tags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)} 需拍板</span>`);
-        } else if (e.itemStatus === 'waiting') {
-          tags.push(`<span class="tag">#${esc(e.itemNumber)} 等回流</span>`);
-        } else if (e.itemStatus === 'in_progress') {
-          tags.push(`<span class="tag">#${esc(e.itemNumber)} 未结项</span>`);
+          tags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)}</span>`);
+        } else {
+          tags.push(`<span class="tag">#${esc(e.itemNumber)}</span>`);
         }
       }
       if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
-      if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
-      const ctxTag = renderContextTag(e);
+      const ctxTag = renderContextTag(e, true);
       if (ctxTag) tags.push(ctxTag);
 
-      let routeLine = '';
-      if (sessionKind === 'call-bot') {
-        routeLine = `<div class="route-pill" title="${esc(e.delegatedFrom || '')} 调起 ${esc(e.name)}">↳ ${esc(shortNameOf(e.name))}</div>`;
-      } else if (sessionKind === 'worker') {
-        routeLine = `<div class="route-pill" title="代码子会话 · ${esc(e.name)}">↳ ${esc(shortNameOf(e.name))}</div>`;
+      let inlinePrefix = '';
+      if (sessionKind === 'call-bot' || sessionKind === 'worker') {
+        inlinePrefix = `<span class="inline-bot-prefix">${esc(shortNameOf(e.name))}</span>`;
       }
 
       const ops = [];
@@ -1041,11 +1079,11 @@
       }
 
       return `
-        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
-          ${routeLine}
+        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
           <div class="item-top">
-            <div class="item-title" style="display:flex;align-items:center;gap:5px" title="${esc(e.title)}">
+            <div class="item-title" style="display:flex;align-items:center;gap:4px">
               ${svgKindBadge(sessionKind)}
+              ${inlinePrefix}
               <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
             </div>
             <span class="badge ${esc(e.bucket)}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus))}</span>
@@ -1063,6 +1101,7 @@
     }
 
     function renderHomeStrip(e) {
+      hoverEntryMap.set(e.key, e);
       const pulse = e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted' ? ' pulse' : '';
       const tags = [];
       if (e.bucket === 'interrupted' && e.interruptReason) {
@@ -1070,16 +1109,13 @@
       }
       if (e.itemNumber) {
         if (e.itemStatus === 'needs_you') {
-          tags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)} 需拍板</span>`);
-        } else if (e.itemStatus === 'waiting') {
-          tags.push(`<span class="tag">#${esc(e.itemNumber)} 等回流</span>`);
-        } else if (e.itemStatus === 'in_progress') {
-          tags.push(`<span class="tag">#${esc(e.itemNumber)} 未结项</span>`);
+          tags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)}</span>`);
+        } else {
+          tags.push(`<span class="tag">#${esc(e.itemNumber)}</span>`);
         }
       }
       if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
-      if (e.agentType) tags.push(`<span class="tag">${esc(e.agentType)}</span>`);
-      const homeCtxTag = renderContextTag(e);
+      const homeCtxTag = renderContextTag(e, true);
       if (homeCtxTag) tags.push(homeCtxTag);
 
       const ops = [];
@@ -1095,9 +1131,9 @@
       }
 
       return `
-        <div class="home-strip ${esc(e.bucket)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+        <div class="home-strip ${esc(e.bucket)}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
           <div class="home-strip-top">
-            <div class="home-strip-title" title="${esc(e.title)}">
+            <div class="home-strip-title">
               ${svgKindBadge('home')}
               <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
             </div>
@@ -1113,6 +1149,8 @@
     }
 
     function renderTreeList(snap) {
+      hoverEntryMap = new Map();
+      hoverSubtreeMap = new Map();
       const q = state.query.trim().toLowerCase();
       const allEntriesRaw = snap.entries || [];
 
@@ -1281,11 +1319,12 @@
             ? `${activeCount} 进行中`
             : '已全部完成';
         const barCls = hasUrgentChild ? ' has-urgent' : (hasActiveChild ? ' has-active' : '');
+        hoverSubtreeMap.set(entry.key, { parent: entry, children: allDescNow });
         const summaryBar = `
-          <div class="sub-summary-bar${barCls}" data-action="toggleSubtree" data-key="${esc(entry.key)}" data-default-open="${defaultExpanded ? '1' : '0'}" title="点击展开或收起该对话底下调用的子 Bot / Worker 链路">
+          <div class="sub-summary-bar${barCls}" data-hover-subtree="${esc(entry.key)}" data-action="toggleSubtree" data-key="${esc(entry.key)}" data-default-open="${defaultExpanded ? '1' : '0'}">
             <div class="sub-summary-left">
               ${svgChevron(isSubExpanded)}
-              <span class="sub-summary-text">↳ 底下 ${allDescNow.length} 个子会话${namesPreview ? `（${esc(namesPreview)}）` : ''} · ${statusHint}</span>
+              <span class="sub-summary-text">↳ ${allDescNow.length} 个子会话${namesPreview ? `（${esc(namesPreview)}）` : ''} · ${statusHint}</span>
             </div>
             <span class="sub-summary-toggle">${isSubExpanded ? '收起' : '展开'}</span>
           </div>
@@ -1417,7 +1456,7 @@
           .sort((a, b) => b.e.updatedAt - a.e.updatedAt);
 
         const showAllClosable = state.expandedMoreBots.has(bNode.id) || state.filterBucket === 'closable' || Boolean(q);
-        const displayedClosable = showAllClosable ? closableRoots : closableRoots.slice(0, 3);
+        const displayedClosable = showAllClosable ? closableRoots : closableRoots.slice(0, 2);
 
         const childHtmlParts = [];
         for (const r of activeRoots) childHtmlParts.push(renderSubtree(r.e, r.isLoose ? 1 : 0));
@@ -1432,13 +1471,18 @@
         }
 
         const subTag = nonHomeCount === 0 && hasActiveHome ? '主会话' : `${totalTasks} 会话`;
+        const headHoverEntry = !expanded
+          ? (activeRoots[0]?.e || (showHomeTree ? homeEntry : null) || displayedClosable[0]?.e || null)
+          : null;
+        if (headHoverEntry) hoverEntryMap.set(headHoverEntry.key, headHoverEntry);
+        const headHoverAttr = headHoverEntry ? ` data-hover-entry="${esc(headHoverEntry.key)}"` : '';
         const headCtxTag =
-          maxGroupCtxLevel === 'high' || maxGroupCtxLevel === 'critical'
+          !expanded && (maxGroupCtxLevel === 'high' || maxGroupCtxLevel === 'critical')
             ? `<span class="tag ctx-${esc(maxGroupCtxLevel)}" title="该 Bot 组内最高上下文约 ${esc(fmtTokens(maxGroupCtx))}">${esc(fmtTokens(maxGroupCtx))}</span>`
             : '';
         activeBotGroups.push(`
           <div class="tree-group ${esc(effBucket)}">
-            <div class="tree-head" data-action="toggleBot" data-bot-id="${esc(bNode.id)}" title="点击展开或缩起">
+            <div class="tree-head"${headHoverAttr} data-action="toggleBot" data-bot-id="${esc(bNode.id)}">
               <div class="tree-head-left">
                 ${svgChevron(expanded)}
                 ${svgStatusIcon(effBucket)}
@@ -1537,6 +1581,7 @@
       if (nextTreeHtml !== state.lastTreeHtml) {
         state.lastTreeHtml = nextTreeHtml;
         $('treeContent').innerHTML = nextTreeHtml;
+        if (hoverAnchorEl && !hoverAnchorEl.isConnected) hideHoverCard();
       }
     }
 
@@ -2349,6 +2394,125 @@
     $('searchInput').addEventListener('input', (ev) => { state.query = ev.target.value || ''; render(); });
     $('settingsShell').addEventListener('input', () => { state.settingsFormDirty = true; });
     $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
+
+    /* Rich Hover Popover Controller */
+    const hoverCardEl = $('hoverCard');
+    let hoverTimer = null;
+    let hoverAnchorEl = null;
+
+    function hideHoverCard() {
+      if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = null; }
+      hoverAnchorEl = null;
+      hoverCardEl.classList.remove('show');
+    }
+
+    function positionHoverCard(anchor) {
+      const rect = anchor.getBoundingClientRect();
+      const vh = window.innerHeight;
+      hoverCardEl.style.top = '0px';
+      hoverCardEl.style.bottom = 'auto';
+      const cardH = Math.min(hoverCardEl.offsetHeight || 160, Math.round(vh * 0.56));
+      const spaceBelow = vh - rect.bottom - 10;
+      const spaceAbove = rect.top - 10;
+      let top = rect.bottom + 6;
+      if (spaceBelow < cardH && spaceAbove > spaceBelow) {
+        top = Math.max(8, rect.top - cardH - 6);
+      } else if (top + cardH > vh - 8) {
+        top = Math.max(8, vh - cardH - 8);
+      }
+      hoverCardEl.style.top = `${Math.round(top)}px`;
+    }
+
+    function buildEntryHoverHtml(e) {
+      const kindText = !e.isBot ? 'Worker 子会话' : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : '临时会话'));
+      const meta = [];
+      if (e.itemNumber) {
+        meta.push(`<span>#${esc(e.itemNumber)}${e.itemTitle ? ` ${esc(e.itemTitle)}` : ''}</span>`);
+      }
+      if (e.interruptReason) {
+        meta.push(`<span style="color:var(--danger)">异常：${esc(e.interruptReason)}</span>`);
+      }
+      if (e.toolName && e.bucket === 'working') {
+        meta.push(`<span>工具：${esc(e.toolName)}</span>`);
+      }
+      if (e.agentType) {
+        meta.push(`<span>引擎：${esc(e.agentType)}</span>`);
+      }
+      if (typeof e.contextTokens === 'number' && e.contextTokens > 0) {
+        const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
+        const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
+        meta.push(`<span>上下文：${esc(fmtTokens(e.contextTokens))}${esc(winStr)}${esc(pctStr)}</span>`);
+      } else if (e.justCompacted) {
+        meta.push(`<span style="color:#16a34a">刚刚完成上下文压缩</span>`);
+      }
+      const routeHtml = e.delegatedFrom
+        ? `<div class="hover-route">派发链路：${esc(shortNameOf(e.delegatedFrom))} → ${esc(shortNameOf(e.name))}</div>`
+        : '';
+      return `
+        <div class="hover-head">
+          <div class="hover-head-left">
+            <span class="hover-bot">${esc(shortNameOf(e.name))}</span>
+            <span>· ${kindText}</span>
+            <span>· ${fmtRelative(e.updatedAt)}</span>
+          </div>
+          <span class="badge ${esc(e.bucket)}">${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus))}</span>
+        </div>
+        ${routeHtml}
+        <div class="hover-title">${esc(e.title || '（无标题）')}</div>
+        ${e.lastMessage ? `<div class="hover-body">${esc(e.lastMessage)}</div>` : ''}
+        ${meta.length ? `<div class="hover-meta">${meta.join('')}</div>` : ''}
+      `;
+    }
+
+    function buildSubtreeHoverHtml(info) {
+      const rows = (info.children || []).slice(0, 8).map((ch) => `
+        <div class="hover-subrow">
+          <span class="badge ${esc(ch.bucket)}" style="padding:0 5px;font-size:9.5px">${esc(bucketLabel(ch.bucket, ch.rawState, ch.waitingOnChildren, ch.itemStatus))}</span>
+          <span class="hover-subrow-name">${esc(shortNameOf(ch.name))}</span>
+          <span class="hover-subrow-title">${esc(ch.title || ch.lastMessage || '—')}</span>
+        </div>
+      `).join('');
+      const more = info.children.length > 8 ? `<div class="hover-meta">另有 ${info.children.length - 8} 条子会话，点击展开查看全部</div>` : '';
+      return `
+        <div class="hover-head">
+          <div class="hover-head-left">
+            <span class="hover-bot">${esc(shortNameOf(info.parent.name))}</span>
+            <span>· 底下 ${info.children.length} 个子会话</span>
+          </div>
+        </div>
+        <div class="hover-sublist">${rows}</div>
+        ${more}
+      `;
+    }
+
+    $('listShell').addEventListener('mouseover', (ev) => {
+      if (state.view !== 'list') return;
+      if (ev.target.closest('button')) { hideHoverCard(); return; }
+      const target = ev.target.closest('[data-hover-entry], [data-hover-subtree]');
+      if (!target) { hideHoverCard(); return; }
+      if (target === hoverAnchorEl) return;
+      hideHoverCard();
+      hoverAnchorEl = target;
+      hoverTimer = setTimeout(() => {
+        if (hoverAnchorEl !== target || state.view !== 'list') return;
+        const eKey = target.getAttribute('data-hover-entry');
+        const sKey = target.getAttribute('data-hover-subtree');
+        let html = '';
+        if (eKey && hoverEntryMap.has(eKey)) {
+          html = buildEntryHoverHtml(hoverEntryMap.get(eKey));
+        } else if (sKey && hoverSubtreeMap.has(sKey)) {
+          html = buildSubtreeHoverHtml(hoverSubtreeMap.get(sKey));
+        }
+        if (!html) return;
+        hoverCardEl.innerHTML = html;
+        positionHoverCard(target);
+        hoverCardEl.classList.add('show');
+      }, 220);
+    });
+
+    $('listShell').addEventListener('mouseleave', hideHoverCard);
+    $('listShell').addEventListener('scroll', hideHoverCard, { passive: true });
+    document.addEventListener('mousedown', hideHoverCard);
 
     if (window.orca?.plugin?.on) {
       window.orca.plugin.on('state', (snap) => { state.snapshot = snap; render(); });
