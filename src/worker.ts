@@ -1,11 +1,14 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { OrcaWorkerApi } from 'orca/worker';
 
 const execFileAsync = promisify(execFile);
+const DEFAULT_UPSTREAM_REPO = 'https://github.com/silaswei-io/orca-bot-radar.git';
+const RUNNING_PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 export type BucketKind = 'interrupted' | 'needs_you' | 'working' | 'just_done' | 'closable' | 'home_idle';
 export type ContextLevel = 'ok' | 'warn' | 'high' | 'critical';
@@ -85,6 +88,7 @@ export interface RadarSettings {
   notifyOnNeedsYou: boolean;
   notifyOnDone: boolean;
   onlyBotsDefault: boolean;
+  defaultView: 'list' | 'graph';
   pollIntervalSeconds: number;
   orcaCliPath: string;
   contextWarnTokens: number;
@@ -661,7 +665,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.4.0';
+  const PLUGIN_VERSION = '2.5.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -681,9 +685,10 @@ export default function activate(orca: OrcaWorkerApi) {
     entries: [],
     graph: { nodes: [], edges: [] },
     settings: {
-      notifyOnNeedsYou: true,
-      notifyOnDone: true,
+      notifyOnNeedsYou: false,
+      notifyOnDone: false,
       onlyBotsDefault: false,
+      defaultView: 'list',
       pollIntervalSeconds: 8,
       orcaCliPath: '',
       contextWarnTokens: 90_000,
@@ -700,9 +705,10 @@ export default function activate(orca: OrcaWorkerApi) {
       const warnTokens = Number.isFinite(rawWarn) ? Math.min(500_000, Math.max(20_000, Math.round(rawWarn))) : 90_000;
       const highTokens = Number.isFinite(rawHigh) ? Math.min(800_000, Math.max(warnTokens + 20_000, Math.round(rawHigh))) : Math.max(160_000, warnTokens + 20_000);
       return {
-        notifyOnNeedsYou: all.notifyOnNeedsYou !== false,
-        notifyOnDone: all.notifyOnDone !== false,
+        notifyOnNeedsYou: Boolean(all.notifyOnNeedsYou),
+        notifyOnDone: Boolean(all.notifyOnDone),
         onlyBotsDefault: Boolean(all.onlyBotsDefault),
+        defaultView: all.defaultView === 'graph' ? 'graph' : 'list',
         pollIntervalSeconds: Math.min(60, Math.max(2, Number(all.pollIntervalSeconds) || 3)),
         orcaCliPath: typeof all.orcaCliPath === 'string' ? all.orcaCliPath : '',
         contextWarnTokens: warnTokens,
@@ -2942,6 +2948,427 @@ export default function activate(orca: OrcaWorkerApi) {
       await orca.settings.set(p.key, Boolean(p.value));
     }
     return await refreshNow();
+  });
+
+  orca.panels.handle('updateSettings', async (payload: unknown) => {
+    const p = (payload || {}) as Partial<RadarSettings>;
+    if (typeof p.notifyOnNeedsYou === 'boolean') {
+      await orca.settings.set('notifyOnNeedsYou', p.notifyOnNeedsYou);
+    }
+    if (typeof p.notifyOnDone === 'boolean') {
+      await orca.settings.set('notifyOnDone', p.notifyOnDone);
+    }
+    if (typeof p.onlyBotsDefault === 'boolean') {
+      await orca.settings.set('onlyBotsDefault', p.onlyBotsDefault);
+    }
+    if (p.defaultView === 'list' || p.defaultView === 'graph') {
+      await orca.settings.set('defaultView', p.defaultView);
+    }
+    if (p.pollIntervalSeconds !== undefined) {
+      const poll = Math.min(60, Math.max(2, Math.round(Number(p.pollIntervalSeconds) || 3)));
+      await orca.settings.set('pollIntervalSeconds', poll);
+      resetPollTimer(poll);
+    }
+    if (typeof p.orcaCliPath === 'string') {
+      await orca.settings.set('orcaCliPath', p.orcaCliPath.trim());
+    }
+    let nextWarn: number | null = null;
+    if (p.contextWarnTokens !== undefined) {
+      nextWarn = Math.min(500_000, Math.max(20_000, Math.round(Number(p.contextWarnTokens) || 90_000)));
+      await orca.settings.set('contextWarnTokens', nextWarn);
+    }
+    if (p.contextHighTokens !== undefined) {
+      const minHigh = (nextWarn ?? (await readSettings()).contextWarnTokens) + 20_000;
+      const nextHigh = Math.min(800_000, Math.max(minHigh, Math.round(Number(p.contextHighTokens) || 160_000)));
+      await orca.settings.set('contextHighTokens', nextHigh);
+    }
+    return await refreshNow(true);
+  });
+
+  orca.panels.handle('resetSettings', async () => {
+    await orca.settings.set('notifyOnNeedsYou', false);
+    await orca.settings.set('notifyOnDone', false);
+    await orca.settings.set('onlyBotsDefault', false);
+    await orca.settings.set('defaultView', 'list');
+    await orca.settings.set('pollIntervalSeconds', 3);
+    await orca.settings.set('orcaCliPath', '');
+    await orca.settings.set('contextWarnTokens', 90_000);
+    await orca.settings.set('contextHighTokens', 160_000);
+    resetPollTimer(3);
+    return await refreshNow(true);
+  });
+
+  orca.panels.handle('resetCaches', async (payload: unknown) => {
+    const p = (payload || {}) as { scope?: 'dismissed' | 'ignored' | 'all' };
+    const scope = p.scope || 'all';
+    if (scope === 'dismissed' || scope === 'all') {
+      dismissedMap = {};
+      await saveDismissed();
+    }
+    if (scope === 'ignored' || scope === 'all') {
+      ignoredAlertsMap = {};
+      await saveIgnoredAlerts();
+    }
+    if (scope === 'all') {
+      justCompletedMap = {};
+      await saveJustCompleted();
+    }
+    return await refreshNow(true);
+  });
+
+  function compareSemver(a: string, b: string): number {
+    const pa = a.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = b.replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length, 3);
+    for (let i = 0; i < len; i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  }
+
+  function hasLocalSourceDiff(sourceDir: string): boolean {
+    const files = ['orca-plugin.json', join('src', 'worker.ts'), join('panel', 'index.html')];
+    for (const rel of files) {
+      const srcPath = join(sourceDir, rel);
+      const curPath = join(RUNNING_PLUGIN_ROOT, rel);
+      if (!existsSync(srcPath) || !existsSync(curPath)) continue;
+      try {
+        if (!readFileSync(srcPath).equals(readFileSync(curPath))) return true;
+      } catch {
+        // ignore read errors
+      }
+    }
+    return false;
+  }
+
+  interface InstalledSelfInfo {
+    pluginKey: string;
+    version: string;
+    status: string;
+    isDev: boolean;
+    sourceKind: string;
+    sourceRef: string;
+    resolvedCommit: string | null;
+    contentHash: string | null;
+  }
+
+  async function inspectInstalledSelf(bin: string): Promise<InstalledSelfInfo | null> {
+    try {
+      const { stdout } = await execFileAsync(bin, ['plugin', 'list', '--json'], { timeout: 6000 });
+      const parsed = JSON.parse(stdout || '{}') as {
+        ok?: boolean;
+        result?: {
+          plugins?: Array<{
+            pluginKey?: string;
+            version?: string;
+            status?: string;
+            isDev?: boolean;
+            source?: {
+              kind?: string;
+              reference?: string;
+              resolvedCommit?: string | null;
+              contentHash?: string | null;
+            };
+          }>;
+        };
+      };
+      const plugins = parsed?.result?.plugins || [];
+      const self = plugins.find((x) => x.pluginKey === resolvedPluginKey)
+        || plugins.find((x) => (x.pluginKey || '').endsWith('.bot-radar'))
+        || null;
+      if (!self?.pluginKey) return null;
+      resolvedPluginKey = self.pluginKey;
+      return {
+        pluginKey: self.pluginKey,
+        version: self.version || PLUGIN_VERSION,
+        status: self.status || 'running',
+        isDev: Boolean(self.isDev),
+        sourceKind: self.isDev ? 'dev' : (self.source?.kind || 'unknown'),
+        sourceRef: self.source?.reference || '',
+        resolvedCommit: self.source?.resolvedCommit || null,
+        contentHash: self.source?.contentHash || null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchRemoteLatestInfo(repoUrlOrDir: string, isLocalDir: boolean): Promise<{
+    remoteUrl: string | null;
+    latestTagVersion: string | null;
+    remoteHeadCommit: string | null;
+    localHeadCommit: string | null;
+    localDirty: boolean;
+    localAhead: number;
+    localBehind: number;
+  }> {
+    let remoteUrl: string | null = isLocalDir ? null : repoUrlOrDir;
+    let localHeadCommit: string | null = null;
+    let localDirty = false;
+    let localAhead = 0;
+    let localBehind = 0;
+
+    if (isLocalDir && existsSync(join(repoUrlOrDir, '.git'))) {
+      try {
+        const { stdout: urlOut } = await execFileAsync('git', ['-C', repoUrlOrDir, 'remote', 'get-url', 'origin'], { timeout: 3000 });
+        if (urlOut.trim()) remoteUrl = urlOut.trim();
+      } catch {
+        remoteUrl = DEFAULT_UPSTREAM_REPO;
+      }
+      try {
+        const { stdout: headOut } = await execFileAsync('git', ['-C', repoUrlOrDir, 'rev-parse', '--short', 'HEAD'], { timeout: 3000 });
+        localHeadCommit = headOut.trim() || null;
+      } catch {}
+      try {
+        const { stdout: stOut } = await execFileAsync('git', ['-C', repoUrlOrDir, 'status', '--porcelain'], { timeout: 3000 });
+        localDirty = stOut.trim().length > 0;
+      } catch {}
+      try {
+        await execFileAsync('git', ['-C', repoUrlOrDir, 'fetch', '--quiet', '--tags', 'origin'], { timeout: 8000 });
+        const { stdout: abOut } = await execFileAsync('git', ['-C', repoUrlOrDir, 'rev-list', '--left-right', '--count', 'HEAD...@{u}'], { timeout: 3000 });
+        const parts = abOut.trim().split(/\s+/);
+        localAhead = parseInt(parts[0] || '0', 10) || 0;
+        localBehind = parseInt(parts[1] || '0', 10) || 0;
+      } catch {}
+    }
+
+    const queryTarget = remoteUrl || DEFAULT_UPSTREAM_REPO;
+    let latestTagVersion: string | null = null;
+    let remoteHeadCommit: string | null = null;
+    try {
+      const { stdout } = await execFileAsync('git', ['ls-remote', '--heads', '--tags', '--refs', queryTarget], { timeout: 8000 });
+      const tags: string[] = [];
+      for (const line of stdout.split('\n')) {
+        const parts = line.trim().split(/\s+/);
+        if (parts.length < 2) continue;
+        const [sha, ref] = parts;
+        if (ref === 'refs/heads/main' || ref === 'refs/heads/master') {
+          if (!remoteHeadCommit || ref === 'refs/heads/main') remoteHeadCommit = sha.slice(0, 7);
+        }
+        const m = ref.match(/^refs\/tags\/v?(\d+\.\d+\.\d+)$/);
+        if (m) tags.push(m[1]);
+      }
+      if (tags.length > 0) {
+        tags.sort((x, y) => compareSemver(y, x));
+        latestTagVersion = tags[0];
+      }
+    } catch {
+      // Offline or unreachable remote is non-fatal
+    }
+
+    return {
+      remoteUrl: queryTarget,
+      latestTagVersion,
+      remoteHeadCommit,
+      localHeadCommit,
+      localDirty,
+      localAhead,
+      localBehind,
+    };
+  }
+
+  orca.panels.handle('checkUpdate', async () => {
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    const checkedAt = Date.now();
+    if (!bin) {
+      return {
+        ok: false,
+        checkedAt,
+        pluginKey: resolvedPluginKey || 'local.bot-radar',
+        currentVersion: PLUGIN_VERSION,
+        sourceKind: 'unknown',
+        sourceRef: '',
+        hasUpdate: false,
+        canRunUpdate: false,
+        summary: '未找到 Orca CLI，请在下方填写路径后重试',
+        error: 'Orca CLI not found',
+      };
+    }
+
+    const self = await inspectInstalledSelf(bin);
+    const pluginKey = self?.pluginKey || resolvedPluginKey || 'local.bot-radar';
+    const currentVersion = self?.version || PLUGIN_VERSION;
+    const sourceKind = self?.sourceKind || 'unknown';
+    const sourceRef = self?.sourceRef || '';
+
+    let localVersion: string | null = null;
+    let localChanged = false;
+    if ((sourceKind === 'local-path' || sourceKind === 'dev') && sourceRef && existsSync(join(sourceRef, 'orca-plugin.json'))) {
+      try {
+        const manifest = JSON.parse(readFileSync(join(sourceRef, 'orca-plugin.json'), 'utf8')) as { version?: string };
+        localVersion = manifest.version || null;
+      } catch {}
+      localChanged = hasLocalSourceDiff(sourceRef);
+    }
+
+    const isLocalDir = (sourceKind === 'local-path' || sourceKind === 'dev') && Boolean(sourceRef && existsSync(sourceRef));
+    const remoteRepoHint = sourceKind === 'git' && sourceRef ? sourceRef : DEFAULT_UPSTREAM_REPO;
+    const remoteInfo = await fetchRemoteLatestInfo(isLocalDir ? sourceRef : remoteRepoHint, isLocalDir);
+
+    let hasUpdate = false;
+    let updateSource: 'local' | 'remote' | 'catalog' | 'none' = 'none';
+    let targetVersion: string | null = null;
+    let summary = `已是最新版本 (v${currentVersion})`;
+
+    if (sourceKind === 'local-path' || sourceKind === 'dev') {
+      if (localVersion && compareSemver(localVersion, currentVersion) > 0) {
+        hasUpdate = true;
+        updateSource = 'local';
+        targetVersion = localVersion;
+        summary = `本地源码有新版本 v${localVersion}（当前 v${currentVersion}），可一键更新`;
+      } else if (localChanged) {
+        hasUpdate = true;
+        updateSource = 'local';
+        targetVersion = localVersion || currentVersion;
+        summary = `本地源码已修改（与运行中副本有差异），可一键同步更新`;
+      } else if (remoteInfo.localBehind > 0) {
+        hasUpdate = true;
+        updateSource = 'remote';
+        targetVersion = remoteInfo.latestTagVersion || remoteInfo.remoteHeadCommit;
+        summary = `远程仓库领先 ${remoteInfo.localBehind} 个提交，可拉取并更新`;
+      } else if (remoteInfo.latestTagVersion && compareSemver(remoteInfo.latestTagVersion, currentVersion) > 0) {
+        hasUpdate = true;
+        updateSource = 'remote';
+        targetVersion = remoteInfo.latestTagVersion;
+        summary = `远端发布新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}）`;
+      } else if (remoteInfo.localAhead > 0) {
+        summary = `已是最新版本 (v${currentVersion} · 本地领先远端 ${remoteInfo.localAhead} 提交)`;
+      }
+    } else if (sourceKind === 'git') {
+      const installedShort = self?.resolvedCommit ? self.resolvedCommit.slice(0, 7) : null;
+      if (remoteInfo.latestTagVersion && compareSemver(remoteInfo.latestTagVersion, currentVersion) > 0) {
+        hasUpdate = true;
+        updateSource = 'remote';
+        targetVersion = remoteInfo.latestTagVersion;
+        summary = `发现新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}），可立即更新`;
+      } else if (remoteInfo.remoteHeadCommit && installedShort && remoteInfo.remoteHeadCommit !== installedShort) {
+        hasUpdate = true;
+        updateSource = 'remote';
+        targetVersion = remoteInfo.remoteHeadCommit;
+        summary = `仓库有新提交 (${installedShort} → ${remoteInfo.remoteHeadCommit})，可立即更新`;
+      }
+    } else if (sourceKind === 'catalog') {
+      if (remoteInfo.latestTagVersion && compareSemver(remoteInfo.latestTagVersion, currentVersion) > 0) {
+        hasUpdate = true;
+        updateSource = 'catalog';
+        targetVersion = remoteInfo.latestTagVersion;
+        summary = `发现新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}），可尝试更新`;
+      }
+    }
+
+    return {
+      ok: true,
+      checkedAt,
+      pluginKey,
+      currentVersion,
+      sourceKind,
+      sourceRef,
+      installedCommit: self?.resolvedCommit ? self.resolvedCommit.slice(0, 7) : null,
+      localVersion,
+      localChanged,
+      localDirty: remoteInfo.localDirty,
+      localAhead: remoteInfo.localAhead,
+      localBehind: remoteInfo.localBehind,
+      remoteVersion: remoteInfo.latestTagVersion,
+      remoteCommit: remoteInfo.remoteHeadCommit,
+      localHeadCommit: remoteInfo.localHeadCommit,
+      hasUpdate,
+      updateSource,
+      targetVersion,
+      canRunUpdate: sourceKind !== 'unknown',
+      summary,
+    };
+  });
+
+  orca.panels.handle('runUpdate', async () => {
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    if (!bin) {
+      return { ok: false, error: '未找到 Orca CLI，请在设置中配置路径' };
+    }
+
+    const self = await inspectInstalledSelf(bin);
+    const pluginKey = self?.pluginKey || resolvedPluginKey || 'local.bot-radar';
+    const prevVersion = self?.version || PLUGIN_VERSION;
+    const sourceKind = self?.sourceKind || 'unknown';
+    const sourceRef = self?.sourceRef || '';
+
+    let pulledRemote = false;
+    if (sourceKind === 'local-path' && sourceRef && existsSync(join(sourceRef, '.git'))) {
+      try {
+        const { stdout: stOut } = await execFileAsync('git', ['-C', sourceRef, 'status', '--porcelain'], { timeout: 3000 });
+        if (!stOut.trim()) {
+          await execFileAsync('git', ['-C', sourceRef, 'fetch', '--quiet', '--tags', 'origin'], { timeout: 8000 });
+          const { stdout: abOut } = await execFileAsync('git', ['-C', sourceRef, 'rev-list', '--left-right', '--count', 'HEAD...@{u}'], { timeout: 3000 });
+          const parts = abOut.trim().split(/\s+/);
+          const ahead = parseInt(parts[0] || '0', 10) || 0;
+          const behind = parseInt(parts[1] || '0', 10) || 0;
+          if (ahead === 0 && behind > 0) {
+            await execFileAsync('git', ['-C', sourceRef, 'pull', '--ff-only', 'origin'], { timeout: 15000 });
+            pulledRemote = true;
+          }
+        }
+      } catch {
+        // Non-fatal: continue reinstalling from local folder
+      }
+    }
+
+    const args = self?.isDev && sourceRef
+      ? ['plugin', 'dev', 'reload', sourceRef, '--json']
+      : ['plugin', 'update', pluginKey, '--json'];
+
+    try {
+      const { stdout } = await execFileAsync(bin, args, { timeout: 30000 });
+      let parsed: Record<string, unknown> = {};
+      try { parsed = JSON.parse(stdout || '{}'); } catch {}
+      const resultObj = (parsed.result || parsed) as Record<string, unknown>;
+      const newVersion = String(resultObj.version || resultObj.newVersion || prevVersion);
+      return {
+        ok: true,
+        updated: true,
+        pulledRemote,
+        pluginKey,
+        previousVersion: prevVersion,
+        newVersion,
+        message: pulledRemote
+          ? `已拉取最新代码并更新插件 (${pluginKey} v${newVersion})`
+          : `插件已更新至最新 (${pluginKey} v${newVersion})`,
+      };
+    } catch (err) {
+      const e = err as { code?: number | string; stdout?: string; stderr?: string; message?: string };
+      const raw = `${e.stdout || ''}\n${e.stderr || ''}\n${e.message || ''}`;
+      let parsedErr: Record<string, unknown> | null = null;
+      try {
+        if (e.stdout && e.stdout.trim().startsWith('{')) parsedErr = JSON.parse(e.stdout.trim());
+      } catch {}
+
+      const errCode = String((parsedErr?.error as Record<string, unknown> | undefined)?.code || '');
+      const fpMatch = raw.match(/ap1-[a-f0-9]+/i);
+      if (e.code === 3 || errCode === 'approval_required' || errCode === 'approval_stale' || fpMatch) {
+        const approveCommand = fpMatch
+          ? `orca plugin update ${pluginKey} --approve ${fpMatch[0]}`
+          : `orca plugin update ${pluginKey}`;
+        return {
+          ok: false,
+          approvalRequired: true,
+          approveCommand,
+          error: '新版本包含权限或能力变更，需在终端执行一次授权命令确认后才能更新。',
+        };
+      }
+
+      const errMsg = String(
+        (parsedErr?.error as Record<string, unknown> | undefined)?.message
+        || e.stderr?.trim()
+        || e.message
+        || '更新失败'
+      ).slice(0, 260);
+      return {
+        ok: false,
+        error: errMsg,
+      };
+    }
   });
 
   orca.commands.register('botRadar.refresh', async () => {

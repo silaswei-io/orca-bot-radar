@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "bot-radar",
   "name": "Bot 工作台",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "description": "跨平台（macOS/Windows/Linux）Orca 多 Bot 任务层级管理、上下文占用监测、新完成提醒、异常重试与实时关系图谱工作台。",
   "author": {
     "name": "silaswei"
@@ -78,14 +78,14 @@
         "title": "待确认时推送桌面通知",
         "description": "当有 Bot 或 Agent 停下来等待你确认/审批时，立即推送桌面通知。",
         "type": "boolean",
-        "default": true
+        "default": false
       },
       {
         "key": "notifyOnDone",
         "title": "任务完成时推送桌面通知",
         "description": "当正在干活的 Bot 或 Agent 完成任务时，推送带回复摘要的桌面通知。",
         "type": "boolean",
-        "default": true
+        "default": false
       },
       {
         "key": "onlyBotsDefault",
@@ -93,6 +93,14 @@
         "description": "开启后面板默认只展示 Orca Bot，也可随时在面板顶部切换。",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "defaultView",
+        "title": "默认打开视图",
+        "description": "打开 Bot 工作台时默认展示列表视图或关系图谱视图。",
+        "type": "string",
+        "enum": ["list", "graph"],
+        "default": "list"
       },
       {
         "key": "pollIntervalSeconds",

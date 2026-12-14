@@ -467,6 +467,131 @@
     .inspector-msg { font-size: 11px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
     .empty { border: 1px dashed var(--border); border-radius: var(--radius); padding: 20px 10px; text-align: center; color: var(--muted); font-size: 12px; }
+    /* Settings View */
+    .settings-shell {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      flex-direction: column;
+      gap: 8px;
+      padding-right: 2px;
+    }
+    .settings-shell.open { display: flex; }
+    .settings-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 2px 2px 4px;
+    }
+    .settings-head-title { font-size: 13px; font-weight: 600; color: var(--fg); }
+    .settings-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .settings-card-title {
+      font-size: 11px; font-weight: 600; color: var(--muted);
+      letter-spacing: 0.2px;
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    }
+    .update-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ver-pill {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11.5px; font-weight: 600; color: var(--fg);
+      font-variant-numeric: tabular-nums;
+    }
+    .src-tag {
+      font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px;
+      background: var(--card-hover); border: 1px solid var(--border); color: var(--muted);
+    }
+    .update-badge {
+      font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+    }
+    .update-badge.latest { background: var(--ok-bg); color: var(--ok); }
+    .update-badge.available { background: var(--accent-blue-bg); color: var(--accent-blue); }
+    .update-badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .update-badge.err { background: var(--danger-bg); color: var(--danger); }
+    .update-summary { font-size: 11.5px; color: var(--fg); line-height: 1.45; }
+    .update-meta {
+      font-size: 10.5px; color: var(--muted); line-height: 1.45;
+      word-break: break-all;
+    }
+    .update-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .set-btn {
+      appearance: none; border: 1px solid var(--border); background: var(--bg); color: var(--fg);
+      border-radius: 7px; height: 28px; padding: 0 11px;
+      font-size: 11.5px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .set-btn:hover:not(:disabled) { background: var(--card-hover); }
+    .set-btn.primary {
+      background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; font-weight: 600;
+    }
+    .set-btn.primary:hover:not(:disabled) { opacity: 0.9; }
+    .set-btn:disabled { opacity: 0.55; cursor: default; }
+    .approve-box {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border-radius: 7px;
+      background: var(--warn-bg);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      font-size: 11px;
+      color: var(--fg);
+    }
+    .approve-box.show { display: flex; }
+    .approve-cmd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px;
+      padding: 5px 7px;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.25);
+      word-break: break-all;
+      user-select: all;
+    }
+    .setting-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 2px 0;
+    }
+    .setting-label-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .setting-label { font-size: 12px; color: var(--fg); font-weight: 500; }
+    .setting-desc { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
+    .toggle {
+      position: relative; width: 34px; height: 19px; flex-shrink: 0;
+    }
+    .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .toggle-track {
+      position: absolute; inset: 0; border-radius: 999px;
+      background: var(--border); cursor: pointer; transition: background 0.16s;
+    }
+    .toggle-track::after {
+      content: ""; position: absolute; top: 2px; left: 2px;
+      width: 15px; height: 15px; border-radius: 50%;
+      background: #fff; transition: transform 0.16s;
+    }
+    .toggle input:checked + .toggle-track { background: var(--accent-blue); }
+    .toggle input:checked + .toggle-track::after { transform: translateX(15px); }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); }
+    .field input, .field select {
+      width: 100%; height: 28px; padding: 0 8px;
+      border-radius: 6px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--fg); font-size: 11.5px;
+      outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent-blue); }
+    .icon-btn { position: relative; }
+    .icon-btn.has-update::after {
+      content: ""; position: absolute; top: 4px; right: 4px;
+      width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
+    }
+
     .footer { flex-shrink: 0; font-size: 10.5px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
   </style>
 </head>
@@ -493,6 +618,7 @@
         </div>
         <button id="btnNotify" class="icon-btn" title="开关桌面通知" aria-label="开关桌面通知"></button>
         <button id="btnRefresh" class="icon-btn" title="立即刷新" aria-label="立即刷新"></button>
+        <button id="btnSettings" class="icon-btn" title="设置与更新" aria-label="设置与更新"></button>
       </div>
     </div>
 
@@ -581,9 +707,109 @@
       <div id="inspMsg" class="inspector-msg">-</div>
     </div>
 
+    <!-- Settings View -->
+    <div id="settingsShell" class="settings-shell">
+      <div class="settings-head">
+        <span class="settings-head-title">设置与更新</span>
+        <button id="btnSettingsBack" class="mini-btn">← 返回</button>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-card-title">
+          <span>插件版本与更新</span>
+          <span id="updateBadge" class="update-badge latest">未检查</span>
+        </div>
+        <div class="update-row">
+          <span class="ver-pill">
+            <span id="setCurrentVer">v2.5.0</span>
+            <span id="setSourceTag" class="src-tag">检测中</span>
+          </span>
+        </div>
+        <div id="updateSummary" class="update-summary">点击「检查更新」查看本地或远程仓库是否有新版本。</div>
+        <div id="updateMeta" class="update-meta"></div>
+        <div id="approveBox" class="approve-box">
+          <span id="approveReason">新版本包含权限变更，请在终端执行以下命令授权：</span>
+          <code id="approveCmd" class="approve-cmd"></code>
+          <div><button id="btnCopyApprove" class="set-btn" type="button">复制命令</button></div>
+        </div>
+        <div class="update-actions">
+          <button id="btnCheckUpdate" class="set-btn" type="button">检查更新</button>
+          <button id="btnRunUpdate" class="set-btn primary" type="button">立即更新</button>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-card-title"><span>通知与显示</span></div>
+        <div class="setting-row">
+          <div class="setting-label-wrap">
+            <span class="setting-label">待确认 / 异常中断推送</span>
+            <span class="setting-desc">Bot 暂停等待确认或异常中断时弹出系统通知</span>
+          </div>
+          <label class="toggle"><input id="setNotifyNeeds" type="checkbox" /><span class="toggle-track"></span></label>
+        </div>
+        <div class="setting-row">
+          <div class="setting-label-wrap">
+            <span class="setting-label">任务完成推送</span>
+            <span class="setting-desc">主对话从进行中转为完成时弹出系统通知</span>
+          </div>
+          <label class="toggle"><input id="setNotifyDone" type="checkbox" /><span class="toggle-track"></span></label>
+        </div>
+        <div class="setting-desc">提示：Orca 插件通知不支持手机点击直达聊天，建议默认保持关闭。</div>
+        <div class="setting-row" style="margin-top:2px">
+          <div class="setting-label-wrap">
+            <span class="setting-label">默认仅显示 Bot</span>
+            <span class="setting-desc">隐藏普通非 Bot 工作区</span>
+          </div>
+          <label class="toggle"><input id="setOnlyBots" type="checkbox" /><span class="toggle-track"></span></label>
+        </div>
+        <div class="field" style="margin-top:2px">
+          <label for="setDefaultView">默认打开视图</label>
+          <select id="setDefaultView">
+            <option value="list">列表视图（树形层级）</option>
+            <option value="graph">图谱视图（协作关系网）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-card-title"><span>同步与上下文阈值</span></div>
+        <div class="field">
+          <label for="setPollInterval">后台同步间隔（秒，2–60）</label>
+          <input id="setPollInterval" type="number" min="2" max="60" step="1" />
+        </div>
+        <div class="field-grid">
+          <div class="field">
+            <label for="setWarnK">关注阈值（K tokens）</label>
+            <input id="setWarnK" type="number" min="20" max="500" step="10" />
+          </div>
+          <div class="field">
+            <label for="setHighK">偏高阈值（K tokens）</label>
+            <input id="setHighK" type="number" min="40" max="800" step="10" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="setCliPath">Orca CLI 路径（可选，留空自动探测）</label>
+          <input id="setCliPath" type="text" placeholder="自动探测 /Applications/Orca.app/..." />
+        </div>
+        <div class="update-actions" style="justify-content:flex-end;margin-top:2px">
+          <button id="btnResetSettings" class="set-btn" type="button">恢复默认</button>
+          <button id="btnSaveSettings" class="set-btn primary" type="button">保存设置</button>
+        </div>
+      </div>
+
+      <div class="settings-card">
+        <div class="settings-card-title"><span>记录维护</span></div>
+        <div class="setting-desc">如果误关了对话条目或误忽略了异常提醒，可在此一键清空本地记录并重新扫描。</div>
+        <div class="update-actions">
+          <button id="btnClearDismissed" class="set-btn" type="button">恢复已关闭记录</button>
+          <button id="btnClearIgnored" class="set-btn" type="button">恢复已忽略异常</button>
+        </div>
+      </div>
+    </div>
+
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.4.0</span>
+      <span id="footerTime">v2.5.0</span>
     </div>
   </div>
 
@@ -591,6 +817,7 @@
     const state = {
       snapshot: null,
       view: 'list',
+      prevView: 'list',
       orientation: 'vertical',
       filterBucket: 'all',
       query: '',
@@ -606,6 +833,12 @@
       retryingKeys: new Set(),
       batchRetrying: false,
       refreshing: false,
+      checkingUpdate: false,
+      runningUpdate: false,
+      savingSettings: false,
+      settingsFormDirty: false,
+      updateInfo: null,
+      approveCmd: '',
       batchProgress: { running: false, current: 0, total: 0, title: '' },
       panX: 16,
       panY: 42,
@@ -615,6 +848,7 @@
       lastGraphHtml: '',
       lastRefreshHtml: '',
       lastNotifyHtml: '',
+      lastSettingsHtml: '',
       lastVisSyncAt: 0,
     };
 
@@ -1536,11 +1770,18 @@
       const ICON_BELL_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
       const ICON_BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg>';
       const ICON_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
+      const ICON_SETTINGS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
       const nextRefreshHtml = state.refreshing ? '…' : ICON_REFRESH;
       if (nextRefreshHtml !== state.lastRefreshHtml) {
         state.lastRefreshHtml = nextRefreshHtml;
         $('btnRefresh').innerHTML = nextRefreshHtml;
       }
+      if (ICON_SETTINGS !== state.lastSettingsHtml) {
+        state.lastSettingsHtml = ICON_SETTINGS;
+        $('btnSettings').innerHTML = ICON_SETTINGS;
+      }
+      $('btnSettings').classList.toggle('active', state.view === 'settings');
+      $('btnSettings').classList.toggle('has-update', Boolean(state.updateInfo?.hasUpdate));
 
       document.querySelectorAll('.kpi').forEach((el) => {
         const f = el.getAttribute('data-filter');
@@ -1564,18 +1805,165 @@
       $('btnNotify').title = notifyOn ? '桌面通知：已开启（点击静音）' : '桌面通知：已静音（点击开启）';
       $('btnOrient').textContent = state.orientation === 'vertical' ? '纵向' : '横向';
 
+      const isSettings = state.view === 'settings';
+      const kpiGrid = document.querySelector('.kpi-grid');
+      if (kpiGrid) kpiGrid.style.display = isSettings ? 'none' : '';
+
       $('tabList').classList.toggle('active', state.view === 'list');
       $('tabGraph').classList.toggle('active', state.view === 'graph');
       $('listShell').classList.toggle('open', state.view === 'list');
       $('graphShell').classList.toggle('open', state.view === 'graph');
+      $('settingsShell').classList.toggle('open', isSettings);
       if (state.view !== 'graph') $('inspector').classList.remove('open');
 
       const heavyFooter = heavyTotal > 0 ? ` · ${heavyTotal} 重上下文` : '';
       $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条可安全关闭${heavyFooter}`;
       $('footerTime').textContent = snap.version ? `v${snap.version}` : '';
 
-      if (state.view === 'list') renderTreeList(snap);
+      if (isSettings) renderSettingsPanel(snap);
+      else if (state.view === 'list') renderTreeList(snap);
       else renderGraph(snap);
+    }
+
+    function syncSettingsFormFromSnapshot(snap) {
+      const s = snap?.settings || {};
+      $('setNotifyNeeds').checked = Boolean(s.notifyOnNeedsYou);
+      $('setNotifyDone').checked = Boolean(s.notifyOnDone);
+      $('setOnlyBots').checked = Boolean(s.onlyBotsDefault);
+      $('setDefaultView').value = s.defaultView === 'graph' ? 'graph' : 'list';
+      $('setPollInterval').value = String(s.pollIntervalSeconds || 3);
+      $('setWarnK').value = String(Math.round((s.contextWarnTokens || 90000) / 1000));
+      $('setHighK').value = String(Math.round((s.contextHighTokens || 160000) / 1000));
+      $('setCliPath').value = s.orcaCliPath || '';
+      state.settingsFormDirty = false;
+    }
+
+    function renderSettingsPanel(snap) {
+      if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
+
+      const u = state.updateInfo;
+      const curVer = u?.currentVersion || snap?.version || '2.5.0';
+      $('setCurrentVer').textContent = `v${curVer}`;
+
+      const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
+      $('setSourceTag').textContent = u ? (srcMap[u.sourceKind] || u.sourceKind) : '待检测';
+
+      const badge = $('updateBadge');
+      badge.className = 'update-badge';
+      if (state.checkingUpdate) {
+        badge.classList.add('latest');
+        badge.textContent = '检查中...';
+      } else if (state.runningUpdate) {
+        badge.classList.add('available');
+        badge.textContent = '更新中...';
+      } else if (state.approveCmd) {
+        badge.classList.add('warn');
+        badge.textContent = '需终端授权';
+      } else if (!u) {
+        badge.classList.add('latest');
+        badge.textContent = '未检查';
+      } else if (!u.ok) {
+        badge.classList.add('err');
+        badge.textContent = '检查失败';
+      } else if (u.hasUpdate) {
+        badge.classList.add('available');
+        badge.textContent = u.targetVersion ? `可更新 ${String(u.targetVersion).startsWith('v') ? u.targetVersion : 'v' + u.targetVersion}` : '有可用更新';
+      } else {
+        badge.classList.add('latest');
+        badge.textContent = '已是最新';
+      }
+
+      if (state.checkingUpdate) {
+        $('updateSummary').textContent = '正在检查本地源码与远端仓库版本...';
+      } else if (state.runningUpdate) {
+        $('updateSummary').textContent = '正在执行插件更新并热重载，请稍候...';
+      } else if (u) {
+        $('updateSummary').textContent = u.summary || (u.ok ? `当前版本 v${curVer}` : (u.error || '检查更新失败'));
+      } else {
+        $('updateSummary').textContent = '点击「检查更新」查看本地或远程仓库是否有新版本。';
+      }
+
+      const metaParts = [];
+      if (u?.pluginKey) metaParts.push(`标识：${u.pluginKey}`);
+      if (u?.sourceRef) metaParts.push(`来源：${u.sourceRef}`);
+      if (u?.remoteVersion) metaParts.push(`远端最新标签：v${u.remoteVersion}`);
+      if (u?.checkedAt) metaParts.push(`上次检查：${fmtRelative(u.checkedAt)}`);
+      $('updateMeta').textContent = metaParts.join(' · ');
+
+      const approveBox = $('approveBox');
+      if (state.approveCmd) {
+        approveBox.classList.add('show');
+        $('approveCmd').textContent = state.approveCmd;
+      } else {
+        approveBox.classList.remove('show');
+      }
+
+      $('btnCheckUpdate').disabled = state.checkingUpdate || state.runningUpdate;
+      $('btnCheckUpdate').textContent = state.checkingUpdate ? '检查中...' : '检查更新';
+      $('btnRunUpdate').disabled = state.checkingUpdate || state.runningUpdate || (u && u.canRunUpdate === false);
+      $('btnRunUpdate').textContent = state.runningUpdate ? '更新中...' : (u?.hasUpdate ? '立即更新' : '重新同步更新');
+      $('btnSaveSettings').disabled = state.savingSettings;
+      $('btnSaveSettings').textContent = state.savingSettings ? '保存中...' : '保存设置';
+    }
+
+    async function runCheckUpdate(silent = false) {
+      if (state.checkingUpdate) return;
+      state.checkingUpdate = true;
+      state.approveCmd = '';
+      render();
+      try {
+        const res = await rpc('checkUpdate');
+        if (res) state.updateInfo = res;
+        if (!silent && res) {
+          showToast(res.summary || (res.ok ? '检查完成' : (res.error || '检查更新失败')));
+        }
+      } catch (err) {
+        state.updateInfo = { ok: false, error: err?.message || String(err), summary: `检查更新失败：${err?.message || err}` };
+        if (!silent) showToast(state.updateInfo.summary);
+      } finally {
+        state.checkingUpdate = false;
+        render();
+      }
+    }
+
+    async function runPluginUpdate() {
+      if (state.runningUpdate) return;
+      state.runningUpdate = true;
+      state.approveCmd = '';
+      render();
+      try {
+        const res = await rpc('runUpdate');
+        if (res?.ok) {
+          showToast(res.message || '插件已更新，正在刷新状态...');
+          await new Promise((r) => setTimeout(r, 1200));
+          const snap = await rpc('getState').catch(() => null);
+          if (snap) state.snapshot = snap;
+          state.runningUpdate = false;
+          await runCheckUpdate(true);
+          return;
+        }
+        if (res?.approvalRequired && res?.approveCommand) {
+          state.approveCmd = res.approveCommand;
+          showToast('新版本需要权限授权，请复制下方命令在终端执行');
+        } else {
+          showToast(res?.error || '插件更新失败');
+        }
+      } catch (err) {
+        // When Orca replaces a running plugin, the old worker may exit before replying.
+        await new Promise((r) => setTimeout(r, 1800));
+        const snap = await rpc('getState').catch(() => null);
+        if (snap) {
+          state.snapshot = snap;
+          showToast(`插件已更新并重载（当前 v${snap.version || ''}）`);
+          state.runningUpdate = false;
+          await runCheckUpdate(true);
+          return;
+        }
+        showToast(`更新过程发生异常：${err?.message || err}`);
+      } finally {
+        state.runningUpdate = false;
+        render();
+      }
     }
 
     async function rpc(method, data) {
@@ -1585,7 +1973,13 @@
 
     async function loadInitial() {
       const snap = await rpc('getState');
-      if (snap) state.snapshot = snap;
+      if (snap) {
+        state.snapshot = snap;
+        if (snap.settings?.defaultView === 'graph') {
+          state.view = 'graph';
+          state.prevView = 'graph';
+        }
+      }
       render();
     }
 
@@ -1637,11 +2031,95 @@
         return;
       }
 
-      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
+      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnSettings, #btnSettingsBack, #btnCheckUpdate, #btnRunUpdate, #btnSaveSettings, #btnResetSettings, #btnClearDismissed, #btnClearIgnored, #btnCopyApprove, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
       if (!target) return;
 
       const view = target.getAttribute('data-view');
-      if (view) { state.view = view; if (view === 'graph') state.hasFitted = false; render(); return; }
+      if (view) { state.view = view; state.prevView = view; if (view === 'graph') state.hasFitted = false; render(); return; }
+      if (target.id === 'btnSettings') {
+        if (state.view === 'settings') {
+          state.view = state.prevView || 'list';
+          render();
+        } else {
+          state.prevView = state.view === 'graph' ? 'graph' : 'list';
+          state.view = 'settings';
+          state.settingsFormDirty = false;
+          render();
+          if (!state.updateInfo && !state.checkingUpdate) void runCheckUpdate(true);
+        }
+        return;
+      }
+      if (target.id === 'btnSettingsBack') {
+        state.view = state.prevView || 'list';
+        render();
+        return;
+      }
+      if (target.id === 'btnCheckUpdate') {
+        void runCheckUpdate(false);
+        return;
+      }
+      if (target.id === 'btnRunUpdate') {
+        void runPluginUpdate();
+        return;
+      }
+      if (target.id === 'btnCopyApprove') {
+        if (state.approveCmd && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(state.approveCmd).catch(() => {});
+          showToast('已复制授权更新命令');
+        }
+        return;
+      }
+      if (target.id === 'btnSaveSettings') {
+        if (state.savingSettings) return;
+        state.savingSettings = true;
+        render();
+        try {
+          const warnK = Math.min(500, Math.max(20, parseInt($('setWarnK').value, 10) || 90));
+          const highK = Math.min(800, Math.max(warnK + 20, parseInt($('setHighK').value, 10) || 160));
+          const patch = {
+            notifyOnNeedsYou: $('setNotifyNeeds').checked,
+            notifyOnDone: $('setNotifyDone').checked,
+            onlyBotsDefault: $('setOnlyBots').checked,
+            defaultView: $('setDefaultView').value === 'graph' ? 'graph' : 'list',
+            pollIntervalSeconds: Math.min(60, Math.max(2, parseInt($('setPollInterval').value, 10) || 3)),
+            contextWarnTokens: warnK * 1000,
+            contextHighTokens: highK * 1000,
+            orcaCliPath: ($('setCliPath').value || '').trim(),
+          };
+          const snap = await rpc('updateSettings', patch);
+          if (snap) state.snapshot = snap;
+          state.settingsFormDirty = false;
+          showToast('设置已保存并立即生效');
+        } catch (err) {
+          showToast(`保存失败：${err?.message || err}`);
+        } finally {
+          state.savingSettings = false;
+          render();
+        }
+        return;
+      }
+      if (target.id === 'btnResetSettings') {
+        const snap = await rpc('resetSettings');
+        if (snap) state.snapshot = snap;
+        state.settingsFormDirty = false;
+        showToast('已恢复默认设置（通知保持默认关闭）');
+        render();
+        return;
+      }
+      if (target.id === 'btnClearDismissed') {
+        const snap = await rpc('resetCaches', { scope: 'dismissed' });
+        if (snap) state.snapshot = snap;
+        showToast('已清空隐藏/关闭记录并重新扫描');
+        render();
+        return;
+      }
+      if (target.id === 'btnClearIgnored') {
+        const snap = await rpc('resetCaches', { scope: 'ignored' });
+        if (snap) state.snapshot = snap;
+        showToast('已恢复所有已忽略的异常提醒');
+        render();
+        return;
+      }
       if (target.id === 'btnOrient') { state.orientation = state.orientation === 'vertical' ? 'horizontal' : 'vertical'; state.hasFitted = false; render(); return; }
       if (target.id === 'btnFit') { if (lastBounds) fitGraph(lastBounds); return; }
       if (target.id === 'inspClose') { state.selectedNodeId = null; render(); return; }
@@ -1869,6 +2347,8 @@
     });
 
     $('searchInput').addEventListener('input', (ev) => { state.query = ev.target.value || ''; render(); });
+    $('settingsShell').addEventListener('input', () => { state.settingsFormDirty = true; });
+    $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
 
     if (window.orca?.plugin?.on) {
       window.orca.plugin.on('state', (snap) => { state.snapshot = snap; render(); });
