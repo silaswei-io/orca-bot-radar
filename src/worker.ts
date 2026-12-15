@@ -109,6 +109,7 @@ export interface RadarSnapshot {
     interrupted: number;
     needsYou: number;
     working: number;
+    waiting: number;
     closable: number;
     closableDirect: number;
     justCompleted: number;
@@ -683,7 +684,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.6.0';
+  const PLUGIN_VERSION = '2.6.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -691,6 +692,7 @@ export default function activate(orca: OrcaWorkerApi) {
       interrupted: 0,
       needsYou: 0,
       working: 0,
+      waiting: 0,
       closable: 0,
       closableDirect: 0,
       justCompleted: 0,
@@ -990,6 +992,47 @@ export default function activate(orca: OrcaWorkerApi) {
     return out;
   }
 
+  async function fetchActiveHomeDelegators(sessionIds: string[]): Promise<Map<string, string | null>> {
+    const cleanIds = Array.from(
+      new Set(
+        sessionIds
+          .map((s) => s.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase())
+          .filter((s) => SESSION_UUID_RE.test(s))
+      )
+    );
+    const out = new Map<string, string | null>();
+    if (cleanIds.length === 0) return out;
+    const inList = cleanIds.map((id) => `'${id}'`).join(',');
+    const sql = `
+      SELECT cs.session_id AS session_id,
+             j.ordinal AS ordinal,
+             substr(json_extract(j.payload_json, '$.body.blocks[0].text'), 1, 320) AS txt
+      FROM journal_chat_state cs
+      JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
+      WHERE cs.session_id IN (${inList})
+        AND j.hidden = 0
+        AND j.kind = 'message'
+        AND j.message_role = 'user'
+      ORDER BY cs.session_id, j.ordinal DESC
+    `;
+    const rows = await queryOrcaSessionDbRows(sql);
+    if (rows !== null) {
+      for (const row of rows) {
+        const sid = String(row.session_id || '').toLowerCase();
+        if (!sid || out.has(sid)) continue;
+        // Only inspect the very latest user message for a Home Chat: if the owner wrote directly, it's NOT delegated
+        const txt = typeof row.txt === 'string' ? row.txt : '';
+        if (!txt || isReplyOrStatusPrompt(txt)) {
+          out.set(sid, null);
+          continue;
+        }
+        const parentUid = extractSessionUuid(txt);
+        out.set(sid, parentUid && parentUid !== sid ? parentUid : null);
+      }
+    }
+    return out;
+  }
+
   async function fetchLastMeaningfulProse(sessionIds: string[], force = false): Promise<Map<string, string>> {
     const cleanIds = Array.from(
       new Set(
@@ -1266,9 +1309,15 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
+  function isActivelyWorkingEntry(e: RadarEntry): boolean {
+    return e.bucket === 'working' && !e.waitingOnChildren && e.itemStatus !== 'waiting';
+  }
+
   async function maybeNotify(entries: RadarEntry[], settings: RadarSettings): Promise<boolean> {
     if (!initialized) {
-      for (const e of entries) lastKnownBucket.set(e.key, e.bucket);
+      for (const e of entries) {
+        lastKnownBucket.set(e.key, e.bucket === 'working' && !isActivelyWorkingEntry(e) ? 'closable' : e.bucket);
+      }
       initialized = true;
       return false;
     }
@@ -1278,7 +1327,9 @@ export default function activate(orca: OrcaWorkerApi) {
 
     for (const e of entries) {
       const prev = lastKnownBucket.get(e.key);
-      lastKnownBucket.set(e.key, e.bucket);
+      const effectiveStateForTrack: BucketKind =
+        e.bucket === 'working' && !isActivelyWorkingEntry(e) ? 'closable' : e.bucket;
+      lastKnownBucket.set(e.key, effectiveStateForTrack);
 
       // If a task becomes active or needs attention again, clear any stale just-completed badge
       if (
@@ -1290,9 +1341,9 @@ export default function activate(orca: OrcaWorkerApi) {
         changedJustCompleted = true;
       }
 
-      if (prev === e.bucket) continue;
+      if (prev === effectiveStateForTrack) continue;
 
-      // Track working -> completed ONLY for top-level Bot conversations (exclude delegated sub-bot chats & code workers)
+      // Track actively working -> completed ONLY for top-level Bot conversations (exclude delegated sub-bot chats & code workers)
       const isTopLevelBotChat = e.isBot && !e.delegatedFrom;
       if (isTopLevelBotChat && prev === 'working' && (e.bucket === 'closable' || e.bucket === 'home_idle' || e.bucket === 'just_done')) {
         justCompletedMap[e.key] = now;
@@ -1332,7 +1383,7 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   async function updateStatusBar(snapshot: RadarSnapshot): Promise<void> {
-    const { interrupted, needsYou, working, closable, justCompleted, heavyContext, maxContextTokens } = snapshot.counts;
+    const { interrupted, needsYou, working, waiting, closable, justCompleted, heavyContext, maxContextTokens } = snapshot.counts;
     const now = Date.now();
     const freshJustDone = snapshot.entries.filter((e) => {
       if (e.bucket !== 'just_done') return false;
@@ -1345,11 +1396,13 @@ export default function activate(orca: OrcaWorkerApi) {
     if (interrupted > 0) {
       text = justCompleted > 0 ? `${interrupted} 异常 · ${justCompleted} ${doneLabel}` : `${interrupted} 异常中断`;
     } else if (needsYou > 0) {
-      text = working > 0 ? `${needsYou} 待确认 · ${working} 进行中` : `${needsYou} 待确认`;
+      text = working > 0 ? `${needsYou} 待确认 · ${working} 工作中` : `${needsYou} 待确认`;
     } else if (justCompleted > 0) {
-      text = working > 0 ? `${justCompleted} ${doneLabel} · ${working} 进行中` : `${justCompleted} ${doneLabel}`;
+      text = working > 0 ? `${justCompleted} ${doneLabel} · ${working} 工作中` : `${justCompleted} ${doneLabel}`;
     } else if (working > 0) {
-      text = closable > 0 ? `${working} 进行中 · ${closable} 可关闭` : `${working} 进行中`;
+      text = closable > 0 ? `${working} 工作中 · ${closable} 可关闭` : `${working} 工作中`;
+    } else if (waiting > 0) {
+      text = `${waiting} 等待回流`;
     } else if (closable > 0) {
       text = `${closable} 可关闭`;
     }
@@ -1358,7 +1411,8 @@ export default function activate(orca: OrcaWorkerApi) {
       heavyContext > 0
         ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
         : '';
-    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 未读完成: ${justCompleted} | 进行中: ${working} | 可关闭: ${closable}${ctxTip}（点击刷新）`;
+    const waitTip = waiting > 0 ? ` | 等待回流: ${waiting}` : '';
+    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip} | 未读完成: ${justCompleted} | 可关闭: ${closable}${ctxTip}（点击刷新）`;
     const sbKey = `${text}|${tooltip}`;
     if (sbKey === lastStatusBarKey) return;
     lastStatusBarKey = sbKey;
@@ -1715,12 +1769,17 @@ export default function activate(orca: OrcaWorkerApi) {
 
         const updatedAt = Math.max(psUpdated, freshEv?.receivedAt || 0, matchHost?.stateStartedAt || 0);
         const isHome = Boolean(chatMeta?.home);
-        const fromUuid = isHome ? null : extractDelegatorSessionUuid(pa.prompt, pa.parentPaneKey);
-        const delegatedFromRaw = isHome
-          ? null
-          : fromUuid
-            ? (sessionToBotName.get(fromUuid) || null)
-            : (!isBot ? (ps?.bot || null) : null);
+        const isActiveState =
+          rawState === 'working' ||
+          rawState === 'running' ||
+          rawState === 'blocked' ||
+          rawState === 'waiting' ||
+          rawState === 'permission';
+        // Side chats always preserve delegation origin; Home Chats also detect active delegation when currently running/blocked for another Bot
+        const fromUuid = !isHome || isActiveState ? extractDelegatorSessionUuid(pa.prompt, pa.parentPaneKey) : null;
+        const delegatedFromRaw = fromUuid
+          ? (sessionToBotName.get(fromUuid) || null)
+          : (!isHome && !isBot ? (ps?.bot || null) : null);
         const delegatedFrom = delegatedFromRaw && delegatedFromRaw !== displayName ? delegatedFromRaw : null;
         const delegationLabel = extractPromptSubject(pa.prompt);
 
@@ -1740,7 +1799,7 @@ export default function activate(orca: OrcaWorkerApi) {
             titleDelegator = prefix;
           }
         }
-        const finalDelegatedFrom = isHome ? null : (delegatedFrom || titleDelegator);
+        const finalDelegatedFrom = delegatedFrom || (!isHome ? titleDelegator : null);
         const cleanTitle =
           finalDelegatedFrom && rawTitle.startsWith(`${finalDelegatedFrom}:`)
             ? rawTitle.slice(finalDelegatedFrom.length + 1).trim() || rawTitle
@@ -1883,12 +1942,16 @@ export default function activate(orca: OrcaWorkerApi) {
             (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
             (oa.title && oa.title !== displayName ? oa.title : '') ||
             (isHome ? 'Home 主入口' : displayName);
-          const fallbackFromUuid = isHome ? null : extractDelegatorSessionUuid(chatMeta?.lastAsked);
-          let fallbackDelegator: string | null = isHome
-            ? null
-            : fallbackFromUuid
-              ? (sessionToBotName.get(fallbackFromUuid) || null)
-              : (!isBot && botName && botName !== displayName ? botName : null);
+          const isActiveFallback =
+            rawState === 'working' ||
+            rawState === 'running' ||
+            rawState === 'blocked' ||
+            rawState === 'waiting' ||
+            rawState === 'permission';
+          const fallbackFromUuid = !isHome || isActiveFallback ? extractDelegatorSessionUuid(chatMeta?.lastAsked) : null;
+          let fallbackDelegator: string | null = fallbackFromUuid
+            ? (sessionToBotName.get(fallbackFromUuid) || null)
+            : (!isHome && !isBot && botName && botName !== displayName ? botName : null);
           if (fallbackDelegator === displayName) fallbackDelegator = null;
           if (!isHome && !fallbackDelegator && rawTitle.includes(':')) {
             const prefix = rawTitle.split(':')[0].trim();
@@ -2009,12 +2072,16 @@ export default function activate(orca: OrcaWorkerApi) {
           (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
           (oa.title && oa.title !== name ? oa.title : '') ||
           (isHome ? 'Home 主入口' : name);
-        const fallbackFromUuid = isHome ? null : extractDelegatorSessionUuid(chatMeta?.lastAsked);
-        let fallbackDelegator: string | null = isHome
-          ? null
-          : fallbackFromUuid
-            ? (sessionToBotName.get(fallbackFromUuid) || null)
-            : null;
+        const isActiveOpen =
+          rawState === 'working' ||
+          rawState === 'running' ||
+          rawState === 'blocked' ||
+          rawState === 'waiting' ||
+          rawState === 'permission';
+        const fallbackFromUuid = !isHome || isActiveOpen ? extractDelegatorSessionUuid(chatMeta?.lastAsked) : null;
+        let fallbackDelegator: string | null = fallbackFromUuid
+          ? (sessionToBotName.get(fallbackFromUuid) || null)
+          : null;
         if (fallbackDelegator === name) fallbackDelegator = null;
         if (!isHome && !fallbackDelegator && rawTitle.includes(':')) {
           const prefix = rawTitle.split(':')[0].trim();
@@ -2115,7 +2182,7 @@ export default function activate(orca: OrcaWorkerApi) {
         }
       } else if (cls.kind === 'in_progress_active') {
         e.itemStatus = 'in_progress';
-        if (e.bucket === 'closable' || e.bucket === 'just_done') {
+        if (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') {
           e.bucket = 'working';
           e.waitingOnChildren = true;
         }
@@ -2240,15 +2307,32 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
-    // Recover exact original parent session UUIDs & non-NO_REPLY assistant summaries from local read-only Orca session DB
+    // Ensure sessionToBotName covers every entry (including sessions recovered only from `orca agent list`)
+    for (const e of entries) {
+      if (e.sessionId && e.isBot && e.name) {
+        sessionToBotName.set(e.sessionId.toLowerCase(), e.name);
+      }
+    }
+
+    // Recover exact original parent session UUIDs (for side chats), active Home-chat delegators & non-NO_REPLY assistant summaries from local read-only Orca session DB
     const needOriginSids = entries
       .filter((e) => !e.isHome && !e.delegatedFromSessionId && e.sessionId)
+      .map((e) => e.sessionId as string);
+    const needActiveHomeDelegatorSids = entries
+      .filter(
+        (e) =>
+          e.isHome &&
+          !e.delegatedFromSessionId &&
+          e.sessionId &&
+          (e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted')
+      )
       .map((e) => e.sessionId as string);
     const needProseSids = entries
       .filter((e) => !e.lastMessage && e.sessionId)
       .map((e) => e.sessionId as string);
-    const [originDelegatorMap, proseFallbackMap] = await Promise.all([
+    const [originDelegatorMap, activeHomeDelegatorMap, proseFallbackMap] = await Promise.all([
       needOriginSids.length > 0 ? fetchSessionOriginDelegators(needOriginSids) : Promise.resolve(new Map<string, string | null>()),
+      needActiveHomeDelegatorSids.length > 0 ? fetchActiveHomeDelegators(needActiveHomeDelegatorSids) : Promise.resolve(new Map<string, string | null>()),
       needProseSids.length > 0 ? fetchLastMeaningfulProse(needProseSids, forceItems) : Promise.resolve(new Map<string, string>()),
     ]);
     for (const e of entries) {
@@ -2256,14 +2340,14 @@ export default function activate(orca: OrcaWorkerApi) {
         ? e.sessionId.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase()
         : '';
       if (!cleanSid) continue;
-      if (!e.isHome && !e.delegatedFromSessionId) {
-        const originParent = originDelegatorMap.get(cleanSid);
+      if (!e.delegatedFromSessionId) {
+        const originParent = e.isHome ? activeHomeDelegatorMap.get(cleanSid) : originDelegatorMap.get(cleanSid);
         if (originParent && originParent !== cleanSid) {
           e.delegatedFromSessionId = originParent;
           const parentBot = sessionToBotName.get(originParent);
           if (!e.delegatedFrom && parentBot && parentBot !== e.name) {
             e.delegatedFrom = parentBot;
-            if (e.title.startsWith(`${parentBot}:`)) {
+            if (!e.isHome && e.title.startsWith(`${parentBot}:`)) {
               e.title = e.title.slice(parentBot.length + 1).trim() || e.title;
             }
           }
@@ -2275,7 +2359,7 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
-    // Safety protection: promote exact ancestor sessions (multi-level) that spawned an active child
+    // Safety protection & unified hierarchy status: promote exact ancestor sessions (including Home Chats!) that spawned an active child to `等待回流`
     for (let pass = 0; pass < 5; pass++) {
       const activeParentSessionIds = new Set<string>();
       for (const e of entries) {
@@ -2286,7 +2370,7 @@ export default function activate(orca: OrcaWorkerApi) {
       let promoted = false;
       for (const e of entries) {
         if (
-          (e.bucket === 'closable' || e.bucket === 'just_done') &&
+          (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') &&
           e.sessionId &&
           activeParentSessionIds.has(e.sessionId.toLowerCase())
         ) {
@@ -2398,6 +2482,8 @@ export default function activate(orca: OrcaWorkerApi) {
     const graph = buildGraph(entries, psResult.items, liveWorkers);
     const botWorkspaceIds = new Set(entries.filter((e) => e.isBot).map((e) => e.workspaceId));
     const closableEntries = entries.filter((e) => e.bucket === 'closable');
+    const activeWorkingCount = entries.filter(isActivelyWorkingEntry).length;
+    const waitingParentCount = entries.filter((e) => e.bucket === 'working' && !isActivelyWorkingEntry(e)).length;
 
     const snapshot: RadarSnapshot = {
       version: PLUGIN_VERSION,
@@ -2405,7 +2491,8 @@ export default function activate(orca: OrcaWorkerApi) {
       counts: {
         interrupted: entries.filter((e) => e.bucket === 'interrupted').length,
         needsYou: entries.filter((e) => e.bucket === 'needs_you').length,
-        working: entries.filter((e) => e.bucket === 'working').length,
+        working: activeWorkingCount,
+        waiting: waitingParentCount,
         closable: closableEntries.length,
         closableDirect: closableEntries.filter((e) => e.canDirectClose).length,
         justCompleted: entries.filter((e) => e.bucket === 'just_done').length,

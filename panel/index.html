@@ -231,6 +231,8 @@
     .tree-group { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow: hidden; }
     .tree-group.interrupted { border-color: rgba(239, 68, 68, 0.42); }
     .tree-group.needs_you { border-color: rgba(245, 158, 11, 0.42); }
+    .tree-group.active-working { border-color: rgba(34, 197, 94, 0.48); }
+    .tree-group.waiting-parent { border-color: rgba(99, 102, 241, 0.36); }
 
     .tree-head {
       display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -255,9 +257,17 @@
     .head-status-ico.interrupted { color: var(--danger); }
     .head-status-ico.needs_you { color: var(--warn); }
     .head-status-ico.working { color: var(--ok); }
+    .head-status-ico.waiting_parent { color: #818cf8; }
     .head-status-ico.just_done { color: #16a34a; }
     .head-status-ico.closable { color: var(--info); }
     .head-status-ico.home_idle { color: var(--muted); }
+    .head-working-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 9.5px; font-weight: 700; color: #22c55e;
+      background: rgba(34, 197, 94, 0.16); border: 1px solid rgba(34, 197, 94, 0.35);
+      padding: 0 5px; height: 17px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
     .tree-bot-name {
       font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       cursor: pointer; flex: 1; min-width: 0;
@@ -268,6 +278,7 @@
 
     /* 1. 主会话 — Compact flat strip directly under header (no card box, never closable) */
     .home-strip {
+      position: relative;
       border-top: 1px solid var(--border);
       padding: 6px 10px 6px 12px;
       background: rgba(148, 163, 184, 0.04);
@@ -277,6 +288,14 @@
       gap: 3px;
     }
     .home-strip:hover { background: var(--card-hover); }
+    .home-strip.active-working {
+      border-left: 3px solid #22c55e;
+      background: linear-gradient(90deg, rgba(34, 197, 94, 0.14) 0%, rgba(34, 197, 94, 0.04) 55%, rgba(148, 163, 184, 0.04) 100%);
+    }
+    .home-strip.waiting-parent {
+      border-left: 2.5px solid rgba(129, 140, 248, 0.65);
+      background: rgba(99, 102, 241, 0.045);
+    }
     .home-strip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .home-strip-title {
       font-size: 11.5px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -359,9 +378,45 @@
       content: ""; position: absolute; left: -10px; top: 13px; width: 9px; height: 1px; border-top: 1px dashed var(--border);
     }
 
-    /* Urgent states only get a crisp thin left bar */
+    /* Urgent & Active Working states get unmistakable visual distinction */
     .tree-item.interrupted { border-left: 2.5px solid var(--danger); }
     .tree-item.needs_you { border-left: 2.5px solid var(--warn); }
+    .tree-item.waiting-parent {
+      border-left: 2.5px solid rgba(129, 140, 248, 0.65);
+      border-color: rgba(99, 102, 241, 0.34);
+      background: rgba(99, 102, 241, 0.04);
+    }
+    .tree-item.active-working {
+      border-color: rgba(34, 197, 94, 0.58);
+      border-left: 3px solid #22c55e;
+      background: linear-gradient(90deg, rgba(34, 197, 94, 0.15) 0%, rgba(34, 197, 94, 0.045) 55%, var(--card) 100%);
+      box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.14), 0 2px 10px rgba(34, 197, 94, 0.12);
+    }
+    .tree-item.active-working:hover {
+      border-color: rgba(34, 197, 94, 0.78);
+    }
+    .working-scan-bar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 2px;
+      border-radius: 6px 6px 0 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+    .working-scan-bar::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      background: linear-gradient(90deg, transparent, rgba(34, 197, 94, 0.92), transparent);
+      animation: workingScan 1.9s ease-in-out infinite;
+    }
+    @keyframes workingScan {
+      0% { transform: translateX(-110%); }
+      100% { transform: translateX(260%); }
+    }
 
     .inline-bot-prefix {
       font-size: 10.5px; font-weight: 600; color: var(--muted);
@@ -384,6 +439,8 @@
       font-variant-numeric: tabular-nums;
       min-width: 0;
     }
+    .time-meta.live { color: #22c55e; font-weight: 600; }
+    .time-meta.waiting { color: #818cf8; }
     .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
     .tag.ctx-ok { color: var(--muted); background: rgba(148, 163, 184, 0.11); font-variant-numeric: tabular-nums; }
     .tag.ctx-warn { color: var(--accent-blue); background: var(--accent-blue-bg); font-variant-numeric: tabular-nums; }
@@ -469,6 +526,13 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    .hover-timing-wait {
+      font-size: 10.5px;
+      font-weight: 500;
+      color: #818cf8;
+      padding-top: 4px;
+      border-top: 1px dashed rgba(99, 102, 241, 0.32);
+    }
     .hover-meta {
       display: flex; flex-wrap: wrap; gap: 4px 6px; padding-top: 4px;
       border-top: 1px solid var(--border); font-size: 10px; color: var(--muted);
@@ -490,13 +554,34 @@
     .badge.interrupted { background: var(--danger-bg); color: var(--danger); }
     .badge.needs_you { background: var(--warn-bg); color: var(--warn); }
     .badge.working { background: var(--ok-bg); color: var(--ok); }
+    .badge.active-working {
+      background: rgba(34, 197, 94, 0.22);
+      color: #22c55e;
+      border: 1px solid rgba(34, 197, 94, 0.42);
+      font-weight: 700;
+    }
+    .badge.waiting-parent {
+      background: rgba(99, 102, 241, 0.14);
+      color: #818cf8;
+      border: 1px solid rgba(99, 102, 241, 0.28);
+    }
     .badge.just_done { background: rgba(34, 197, 94, 0.16); color: #16a34a; }
     .badge.just_done.aged { background: rgba(20, 184, 166, 0.14); color: #14b8a6; }
     .badge.closable { background: var(--info-bg); color: var(--info); }
     .badge.home_idle { background: rgba(156, 163, 175, 0.14); color: var(--muted); }
     .dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: currentColor; display: inline-block; }
     .dot.pulse { animation: pulse 1.5s ease-in-out infinite; }
+    .dot.radar {
+      width: 6px; height: 6px;
+      box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.72);
+      animation: radarPing 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
     @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.7); } }
+    @keyframes radarPing {
+      0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.72); }
+      70% { box-shadow: 0 0 0 5px rgba(34, 197, 94, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
+    }
 
     .mini-btn {
       appearance: none; height: 22px; padding: 0 8px; border-radius: 6px;
@@ -739,7 +824,7 @@
         <span id="kpiNeeds" class="kpi-num">0</span>
         <span class="kpi-label">待确认</span>
       </button>
-      <button class="kpi working" data-filter="working">
+      <button class="kpi working" data-filter="working" title="当前真正在干活的 Bot / Worker（不含等待回流的父级）">
         <span id="kpiWorking" class="kpi-num">0</span>
         <span class="kpi-label">进行中</span>
       </button>
@@ -914,7 +999,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.6.0</span>
+      <span id="footerTime">v2.6.1</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -928,6 +1013,7 @@
       filterBucket: 'all',
       query: '',
       expandedBots: new Set(),
+      manuallyCollapsedBots: new Set(),
       autoExpandedInitialized: false,
       expandedSubtrees: new Set(),
       collapsedSubtrees: new Set(),
@@ -1052,20 +1138,55 @@
       return remHr > 0 ? `${day}天${remHr}小时` : `${day}天`;
     }
 
+    function isWaitingParent(e) {
+      return Boolean(e && e.bucket === 'working' && (e.waitingOnChildren || e.itemStatus === 'waiting'));
+    }
+
+    function isActivelyWorking(e) {
+      return Boolean(e && e.bucket === 'working' && !e.waitingOnChildren && e.itemStatus !== 'waiting');
+    }
+
+    function entrySortScore(e) {
+      if (!e) return 9;
+      if (e.bucket === 'interrupted') return 0;
+      if (e.bucket === 'needs_you') return 1;
+      if (isActivelyWorking(e)) return 2;
+      if (isWaitingParent(e)) return 2.5;
+      if (e.bucket === 'just_done') return 3;
+      if (e.bucket === 'closable') return 4;
+      return 5;
+    }
+
+    function badgeClassFor(e, fallbackBucket = '') {
+      const b = e ? e.bucket : fallbackBucket;
+      if (e && isActivelyWorking(e)) return 'working active-working';
+      if (e && isWaitingParent(e)) return 'working waiting-parent';
+      if (e && isJustDoneAged(e)) return 'just_done aged';
+      return b;
+    }
+
+    function dotClassFor(e, fallbackBucket = '') {
+      if (e && isActivelyWorking(e)) return 'dot radar';
+      if (e && isWaitingParent(e)) return 'dot';
+      const b = e ? e.bucket : fallbackBucket;
+      if (b === 'needs_you' || b === 'interrupted') return 'dot pulse';
+      return 'dot';
+    }
+
     function resolveStartAt(e) {
       if (!e) return null;
       return e.lastTurnStartedAt || e.firstTurnStartedAt || e.sessionCreatedAt || (e.stateStartedAt > 0 ? e.stateStartedAt : null);
     }
 
     function resolveCompletedAt(e) {
-      if (!e || e.bucket === 'working') return null;
+      if (!e || isActivelyWorking(e)) return null;
       if (e.bucket === 'just_done') return e.lastTurnCompletedAt || e.justCompletedAt || e.updatedAt || null;
       return e.lastTurnCompletedAt || e.updatedAt || null;
     }
 
     function resolveDurationMs(e) {
       if (!e) return null;
-      if (e.bucket === 'working') {
+      if (isActivelyWorking(e)) {
         const st = resolveStartAt(e);
         return st ? Math.max(0, Date.now() - st) : null;
       }
@@ -1088,12 +1209,16 @@
       if (!e) return '';
       const dur = resolveDurationMs(e);
       const durStr = dur !== null ? fmtDuration(dur) : '';
-      if (e.bucket === 'working') {
+      if (isActivelyWorking(e)) {
         const st = resolveStartAt(e);
         const parts = [];
         if (st) parts.push(`${fmtClockShort(st)} 开始`);
         if (durStr) parts.push(`已跑 ${durStr}`);
-        return parts.join(' · ') || fmtRelative(e.updatedAt);
+        return parts.length > 0 ? `⚡ ${parts.join(' · ')}` : '⚡ 工作中';
+      }
+      if (isWaitingParent(e)) {
+        const ts = e.lastTurnCompletedAt || e.updatedAt;
+        return ts ? `⏳ ${fmtClockShort(ts)} 派发 · 等待回流` : '⏳ 等待子任务回流';
       }
       const doneAt = resolveCompletedAt(e);
       if (e.bucket === 'just_done') {
@@ -1131,17 +1256,18 @@
       const startAt = resolveStartAt(e);
       const doneAt = resolveCompletedAt(e);
       const durMs = resolveDurationMs(e);
-      if (!startAt && !doneAt && durMs === null) return '';
+      const waiting = isWaitingParent(e);
+      if (!startAt && !doneAt && durMs === null && !waiting) return '';
 
       const isMulti = (e.turnCount || 0) > 1 || e.isHome;
-      const isWorking = e.bucket === 'working';
+      const isWorking = isActivelyWorking(e);
       const startLabel = isMulti ? '本轮开始' : '开始时间';
       const endLabel = isMulti ? '本轮结束' : '结束时间';
       const durLabel = isWorking ? '已耗时' : (isMulti ? '本轮耗时' : '执行耗时');
 
       const startVal = startAt ? fmtDateTimeFull(startAt) : '—';
       const endVal = isWorking
-        ? '<span class="hover-timing-val live">进行中…</span>'
+        ? '<span class="hover-timing-val live">工作中…</span>'
         : `<span class="hover-timing-val">${esc(doneAt ? fmtDateTimeFull(doneAt) : '—')}</span>`;
       const durText = durMs !== null ? fmtDuration(durMs) : '—';
       const durVal = isWorking
@@ -1158,6 +1284,9 @@
         if (totalMs > 0) subParts.push(`累计耗时 ${fmtDuration(totalMs)}`);
         subLine = `<div class="hover-timing-sub">${esc(subParts.join(' · '))}</div>`;
       }
+      const waitLine = waiting
+        ? '<div class="hover-timing-wait">⏳ 当前处于等待回流状态，待调起的子任务完成后自动继续</div>'
+        : '';
 
       return `
         <div class="hover-timing">
@@ -1176,6 +1305,7 @@
             </div>
           </div>
           ${subLine}
+          ${waitLine}
         </div>
       `;
     }
@@ -1212,8 +1342,8 @@
         return '待确认';
       }
       if (bucket === 'working') {
-        if (itemStatus === 'waiting') return '等回流';
-        return waitingOnChildren ? '等子任务' : '进行中';
+        if (waitingOnChildren || itemStatus === 'waiting' || isWaitingParent(entry)) return '等待回流';
+        return '工作中';
       }
       if (bucket === 'just_done') {
         const doneAt = entry ? resolveCompletedAt(entry) : null;
@@ -1239,12 +1369,17 @@
       return `<span class="tree-chevron${expanded ? ' expanded' : ''}"><svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></span>`;
     }
 
-    function svgStatusIcon(bucket) {
+    function svgStatusIcon(bucket, waiting = false) {
       let path = '';
+      let cls = bucket;
+      let tip = bucketLabel(bucket, undefined, waiting);
       if (bucket === 'interrupted') {
         path = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
       } else if (bucket === 'needs_you') {
         path = '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>';
+      } else if (bucket === 'working' && waiting) {
+        cls = 'waiting_parent';
+        path = '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/>';
       } else if (bucket === 'working') {
         path = '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>';
       } else if (bucket === 'just_done') {
@@ -1254,7 +1389,7 @@
       } else {
         path = '<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>';
       }
-      return `<span class="head-status-ico ${esc(bucket)}" title="${esc(bucketLabel(bucket, undefined, false))}"><svg viewBox="0 0 24 24">${path}</svg></span>`;
+      return `<span class="head-status-ico ${esc(cls)}" title="${esc(tip)}"><svg viewBox="0 0 24 24">${path}</svg></span>`;
     }
 
     function svgKindBadge(kind) {
@@ -1289,7 +1424,7 @@
           tags.push(`<span class="tag">#${esc(e.itemNumber)}</span>`);
         }
       }
-      if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
+      if (e.toolName && isActivelyWorking(e)) tags.push(`<span class="tag" style="color:#22c55e;background:rgba(34,197,94,0.14)">⚙ ${esc(e.toolName)}</span>`);
       const ctxTag = renderContextTag(e, true);
       if (ctxTag) tags.push(ctxTag);
 
@@ -1330,20 +1465,25 @@
       }
 
       const agedDone = isJustDoneAged(e);
+      const activeWork = isActivelyWorking(e);
+      const waitingParent = isWaitingParent(e);
+      const stateCls = activeWork ? ' active-working' : (waitingParent ? ' waiting-parent' : '');
+      const timeCls = activeWork ? ' live' : (waitingParent ? ' waiting' : '');
       return `
-        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}${stateCls}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+          ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
           <div class="item-top">
             <div class="item-title" style="display:flex;align-items:center;gap:4px">
               ${svgKindBadge(sessionKind)}
               ${inlinePrefix}
               <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
             </div>
-            <span class="badge ${esc(e.bucket)}${agedDone ? ' aged' : ''}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+            <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
           </div>
           ${e.lastMessage ? `<div class="item-msg">${esc(e.lastMessage)}</div>` : ''}
           <div class="item-foot">
             <div class="item-meta">
-              <span class="time-meta">${esc(renderCardTimeMeta(e))}</span>
+              <span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>
               ${tags.join('')}
             </div>
             <div class="item-ops">${ops.join('')}</div>
@@ -1366,7 +1506,7 @@
           tags.push(`<span class="tag">#${esc(e.itemNumber)}</span>`);
         }
       }
-      if (e.toolName && e.bucket === 'working') tags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
+      if (e.toolName && isActivelyWorking(e)) tags.push(`<span class="tag" style="color:#22c55e;background:rgba(34,197,94,0.14)">⚙ ${esc(e.toolName)}</span>`);
       const homeCtxTag = renderContextTag(e, true);
       if (homeCtxTag) tags.push(homeCtxTag);
 
@@ -1382,19 +1522,23 @@
         ops.push(`<button class="mini-btn" title="标为已读" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
       }
 
-      const agedDone = isJustDoneAged(e);
+      const activeWork = isActivelyWorking(e);
+      const waitingParent = isWaitingParent(e);
+      const stateCls = activeWork ? ' active-working' : (waitingParent ? ' waiting-parent' : '');
+      const timeCls = activeWork ? ' live' : (waitingParent ? ' waiting' : '');
       return `
-        <div class="home-strip ${esc(e.bucket)}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+        <div class="home-strip ${esc(e.bucket)}${stateCls}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+          ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
           <div class="home-strip-top">
             <div class="home-strip-title">
               ${svgKindBadge('home')}
               <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
             </div>
-            <span class="badge ${esc(e.bucket)}${agedDone ? ' aged' : ''}"><span class="dot${pulse}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+            <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
           </div>
           ${e.lastMessage ? `<div class="item-msg">${esc(e.lastMessage)}</div>` : ''}
           <div class="home-strip-foot">
-            <div class="item-meta"><span class="time-meta">${esc(renderCardTimeMeta(e))}</span>${tags.join('')}</div>
+            <div class="item-meta"><span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>${tags.join('')}</div>
             <div class="item-ops">${ops.join('')}</div>
           </div>
         </div>
@@ -1408,7 +1552,11 @@
       const allEntriesRaw = snap.entries || [];
 
       const matchesFilter = (e) => {
-        if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) return false;
+        if (state.filterBucket === 'working') {
+          if (!isActivelyWorking(e)) return false;
+        } else if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) {
+          return false;
+        }
         if (!q) return true;
         return (
           (e.name || '').toLowerCase().includes(q) ||
@@ -1440,9 +1588,30 @@
       const assistingMap = new Map(); // calleeBotName -> Set<callerShortName>
 
       for (const e of uniqueEntries) {
-        if (e.isBot && e.isHome && botNameSet.has(e.name)) {
+        const fromSidLower = e.delegatedFromSessionId ? e.delegatedFromSessionId.toLowerCase() : null;
+        const hasOpenExactParent = Boolean(fromSidLower && bySessionId.has(fromSidLower) && bySessionId.get(fromSidLower).key !== e.key);
+        const isActiveHomeDelegation = Boolean(
+          e.isBot &&
+          e.isHome &&
+          hasOpenExactParent &&
+          (e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted')
+        );
+
+        if (isActiveHomeDelegation) {
+          delegatedPool.push(e);
+          if (e.delegatedFrom && botNameSet.has(e.name)) {
+            const s = assistingMap.get(e.name) || new Set();
+            s.add(shortNameOf(e.delegatedFrom));
+            assistingMap.set(e.name, s);
+          }
+        } else if (e.isBot && e.isHome && botNameSet.has(e.name)) {
           homeByBot.set(e.name, e);
         } else if (e.isBot && !e.delegatedFrom && botNameSet.has(e.name)) {
+          const arr = sideByBot.get(e.name) || [];
+          arr.push(e);
+          sideByBot.set(e.name, arr);
+        } else if (e.isBot && !hasOpenExactParent && e.delegatedFromSessionId && botNameSet.has(e.name)) {
+          // Original delegator chat is already closed: keep this Bot chat as an independent root under its own Bot group
           const arr = sideByBot.get(e.name) || [];
           arr.push(e);
           sideByBot.set(e.name, arr);
@@ -1532,7 +1701,7 @@
         const rawChildren = (childrenByParentKey.get(entry.key) || []).filter((ch) =>
           state.filterBucket === 'all' && !q ? true : subtreeHasMatch(ch, new Set(seen))
         );
-        rawChildren.sort((a, b) => (prio[a.bucket] - prio[b.bucket]) || (b.updatedAt - a.updatedAt));
+        rawChildren.sort((a, b) => (entrySortScore(a) - entrySortScore(b)) || (b.updatedAt - a.updatedAt));
 
         let groupCloseKeys = null;
         if (depth === 0 && !entry.isHome && rawChildren.length > 0) {
@@ -1548,7 +1717,7 @@
         }
 
         const selfHtml =
-          entry.isBot && entry.isHome
+          entry.isBot && entry.isHome && depth === 0
             ? renderHomeStrip(entry)
             : renderChatItem(entry, depth > 0 || Boolean(entry.delegatedFrom), groupCloseKeys);
 
@@ -1564,13 +1733,16 @@
 
         const childBotNames = Array.from(new Set(allDescNow.map((d) => shortNameOf(d.name)).filter(Boolean)));
         const namesPreview = childBotNames.slice(0, 2).join('、') + (childBotNames.length > 2 ? ` 等${childBotNames.length}个` : '');
-        const activeCount = allDescNow.filter((d) => d.bucket === 'working').length;
+        const activeCount = allDescNow.filter(isActivelyWorking).length;
+        const waitingCount = allDescNow.filter(isWaitingParent).length;
         const urgentCount = allDescNow.filter((d) => d.bucket === 'needs_you' || d.bucket === 'interrupted').length;
         const statusHint = urgentCount > 0
           ? `${urgentCount} 待处理`
           : activeCount > 0
-            ? `${activeCount} 进行中`
-            : '已全部完成';
+            ? `${activeCount} 工作中`
+            : waitingCount > 0
+              ? `${waitingCount} 等待回流`
+              : '已全部完成';
         const barCls = hasUrgentChild ? ' has-urgent' : (hasActiveChild ? ' has-active' : '');
         hoverSubtreeMap.set(entry.key, { parent: entry, children: allDescNow });
         const summaryBar = `
@@ -1643,14 +1815,37 @@
         let effBucket = 'home_idle';
         let effRawState = undefined;
         let effEntry = null;
+        let effScore = 9;
+        const ownEntries = [
+          ...(showHomeTree && homeEntry ? [homeEntry] : []),
+          ...visibleSides,
+        ];
+        const allGroupEntries = [
+          ...(showHomeTree && homeEntry ? [homeEntry, ...collectDescendants(homeEntry.key)] : []),
+          ...visibleSides.flatMap((s) => [s, ...collectDescendants(s.key)]),
+          ...visibleLoose.flatMap((l) => [l, ...collectDescendants(l.key)]),
+        ];
+        const activeWorkingInGroup = allGroupEntries.filter(isActivelyWorking).length;
+        const ownHasActiveWorking = ownEntries.some(isActivelyWorking);
+        const ownHasWaitingParent = ownEntries.some(isWaitingParent);
+
         for (const item of scoredEntries) {
-          if (prio[item.bucket] < prio[effBucket]) {
+          const sc = entrySortScore(item);
+          if (sc < effScore || (sc === effScore && (!effEntry || (item.updatedAt || 0) > (effEntry.updatedAt || 0)))) {
+            effScore = sc;
             effBucket = item.bucket;
             effRawState = item.rawState;
             effEntry = item;
-          } else if (prio[item.bucket] === prio[effBucket] && (!effEntry || (item.updatedAt || 0) > (effEntry.updatedAt || 0))) {
-            effEntry = item;
           }
+        }
+        // If this Bot's own session is `等待回流` and the actively working node is a delegated child underneath it,
+        // keep the Bot group header badge honest as `等待回流` (and surface a live green child pill right beside it!)
+        let headBadgeEntry = effEntry;
+        let headWaitingMode = isWaitingParent(effEntry);
+        if (!ownHasActiveWorking && ownHasWaitingParent && effBucket === 'working' && activeWorkingInGroup > 0) {
+          const waitOwn = ownEntries.find(isWaitingParent) || effEntry;
+          headBadgeEntry = waitOwn;
+          headWaitingMode = true;
         }
 
         let maxGroupCtx = 0;
@@ -1670,15 +1865,15 @@
         const hasActiveHome = scoredEntries.some((x) => x.isBot && x.isHome && x.bucket !== 'home_idle');
         const totalTasks = nonHomeCount + (hasActiveHome ? 1 : 0);
 
-        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, effEntry, maxGroupCtx, maxGroupCtxLevel };
+        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, effEntry, effScore, headBadgeEntry, headWaitingMode, activeWorkingInGroup, ownHasActiveWorking, maxGroupCtx, maxGroupCtxLevel };
       });
 
       botItems.sort((a, b) => {
-        if (prio[a.effBucket] !== prio[b.effBucket]) return prio[a.effBucket] - prio[b.effBucket];
+        if (a.effScore !== b.effScore) return a.effScore - b.effScore;
         return a.bNode.name.localeCompare(b.bNode.name);
       });
 
-      // On first load, auto-expand Bot groups with urgent/active/just-done work so main threads & sub-bots are immediately visible
+      // Auto-expand Bot groups with urgent/active/just-done work on first load, and keep groups with newly active working tasks visible unless manually collapsed
       if (!state.autoExpandedInitialized && botItems.length > 0) {
         state.autoExpandedInitialized = true;
         for (const item of botItems) {
@@ -1686,10 +1881,16 @@
             state.expandedBots.add(item.bNode.id);
           }
         }
+      } else {
+        for (const item of botItems) {
+          if (item.activeWorkingInGroup > 0 && !state.manuallyCollapsedBots.has(item.bNode.id)) {
+            state.expandedBots.add(item.bNode.id);
+          }
+        }
       }
 
       const activeBotGroups = [];
-      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, effEntry, maxGroupCtx, maxGroupCtxLevel } of botItems) {
+      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, effEntry, headBadgeEntry, headWaitingMode, activeWorkingInGroup, ownHasActiveWorking, maxGroupCtx, maxGroupCtxLevel } of botItems) {
         if (!showHomeTree && visibleSides.length === 0 && visibleLoose.length === 0) {
           if (state.filterBucket === 'all' && !q) {
             idleHomeBots.push({ bNode, homeEntry });
@@ -1737,19 +1938,24 @@
           !expanded && (maxGroupCtxLevel === 'high' || maxGroupCtxLevel === 'critical')
             ? `<span class="tag ctx-${esc(maxGroupCtxLevel)}" title="该 Bot 组内最高上下文约 ${esc(fmtTokens(maxGroupCtx))}">${esc(fmtTokens(maxGroupCtx))}</span>`
             : '';
-        const headAgedDone = isJustDoneAged(effEntry);
+        const groupStateCls = ownHasActiveWorking ? ' active-working' : (headWaitingMode ? ' waiting-parent' : '');
+        const headWorkingPill =
+          headWaitingMode && activeWorkingInGroup > 0
+            ? `<span class="head-working-pill" title="该链路下有 ${activeWorkingInGroup} 个子会话正在干活"><span class="dot radar"></span>${activeWorkingInGroup} 工作中</span>`
+            : '';
         activeBotGroups.push(`
-          <div class="tree-group ${esc(effBucket)}">
+          <div class="tree-group ${esc(effBucket)}${groupStateCls}">
             <div class="tree-head"${headHoverAttr} data-action="toggleBot" data-bot-id="${esc(bNode.id)}">
               <div class="tree-head-left">
                 ${svgChevron(expanded)}
-                ${svgStatusIcon(effBucket)}
+                ${svgStatusIcon(effBucket, headWaitingMode)}
                 <span class="tree-bot-name">${esc(bNode.shortName)}</span>
               </div>
               <div class="tree-head-right">
+                ${headWorkingPill}
                 ${headCtxTag}
                 <span class="sub-count">${subTag}</span>
-                <span class="badge ${esc(effBucket)}${headAgedDone ? ' aged' : ''}"><span class="dot${pulse}"></span>${esc(bucketLabel(effBucket, effRawState, false, effEntry?.itemStatus, effEntry))}</span>
+                <span class="badge ${esc(badgeClassFor(headBadgeEntry, effBucket))}"><span class="${dotClassFor(headBadgeEntry, effBucket)}"></span>${esc(bucketLabel(effBucket, effRawState, headWaitingMode, headBadgeEntry?.itemStatus, headBadgeEntry))}</span>
               </div>
             </div>
             ${expanded && showHomeTree && homeEntry ? renderSubtree(homeEntry, 0) : ''}
@@ -1992,7 +2198,7 @@
             (e.workspaceId === selNode.workspaceId && e.bucket === selNode.bucket)
         );
         insp.classList.add('open');
-        $('inspName').textContent = `${selNode.kind === 'bot' ? '🤖' : '⚙'} ${selNode.name} · ${bucketLabel(selNode.bucket, selNode.rawState, false, matchEntry?.itemStatus, matchEntry)}`;
+        $('inspName').textContent = `${selNode.kind === 'bot' ? '🤖' : '⚙'} ${selNode.name} · ${bucketLabel(selNode.bucket, selNode.rawState, Boolean(matchEntry?.waitingOnChildren), matchEntry?.itemStatus, matchEntry)}`;
         $('inspMsg').textContent = selNode.lastMessage || selNode.subtitle || '点击「跳转」打开该窗口';
         const inspMetaEl = $('inspMeta');
         if (matchEntry) {
@@ -2001,9 +2207,10 @@
           const dur = resolveDurationMs(matchEntry);
           const mParts = [];
           if (st) mParts.push(`开始 ${fmtClockShort(st)}`);
-          if (matchEntry.bucket === 'working') mParts.push('进行中');
+          if (isActivelyWorking(matchEntry)) mParts.push('工作中');
+          else if (isWaitingParent(matchEntry)) mParts.push('等待回流');
           else if (ed) mParts.push(`结束 ${fmtClockShort(ed)}`);
-          if (dur !== null) mParts.push(`耗时 ${fmtDuration(dur)}`);
+          if (dur !== null && !isWaitingParent(matchEntry)) mParts.push(`耗时 ${fmtDuration(dur)}`);
           if (mParts.length > 0) {
             inspMetaEl.textContent = mParts.join(' · ');
             inspMetaEl.style.display = '';
@@ -2027,7 +2234,7 @@
       if (!snap) return;
 
       const c = snap.counts || {};
-      const totalActive = (c.interrupted || 0) + (c.needsYou || 0) + (c.working || 0) + (c.justCompleted || 0) + (c.closable || 0);
+      const totalActive = (c.interrupted || 0) + (c.needsYou || 0) + (c.working || 0) + (c.waiting || 0) + (c.justCompleted || 0) + (c.closable || 0);
       $('kpiAll').textContent = String(totalActive);
       $('kpiInterrupted').textContent = String(c.interrupted || 0);
       $('kpiNeeds').textContent = String(c.needsYou || 0);
@@ -2171,7 +2378,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.6.0';
+      const curVer = u?.currentVersion || snap?.version || '2.6.1';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2548,8 +2755,13 @@
           if (state.collapsedInFilter.has(bid)) state.collapsedInFilter.delete(bid);
           else state.collapsedInFilter.add(bid);
         } else {
-          if (state.expandedBots.has(bid)) state.expandedBots.delete(bid);
-          else state.expandedBots.add(bid);
+          if (state.expandedBots.has(bid)) {
+            state.expandedBots.delete(bid);
+            state.manuallyCollapsedBots.add(bid);
+          } else {
+            state.expandedBots.add(bid);
+            state.manuallyCollapsedBots.delete(bid);
+          }
         }
         render();
         return;
@@ -2710,9 +2922,11 @@
     function buildEntryHoverHtml(e) {
       const kindText = !e.isBot ? 'Worker 子会话' : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : '临时会话'));
       const agedDone = isJustDoneAged(e);
-      const headTimeText = e.bucket === 'working'
-        ? '运行中'
-        : fmtRelative(resolveCompletedAt(e) || e.updatedAt);
+      const headTimeText = isActivelyWorking(e)
+        ? '工作中'
+        : isWaitingParent(e)
+          ? '等待回流'
+          : fmtRelative(resolveCompletedAt(e) || e.updatedAt);
       const meta = [];
       if (e.itemNumber) {
         meta.push(`<span>#${esc(e.itemNumber)}${e.itemTitle ? ` ${esc(e.itemTitle)}` : ''}</span>`);
@@ -2720,8 +2934,8 @@
       if (e.interruptReason) {
         meta.push(`<span style="color:var(--danger)">异常：${esc(e.interruptReason)}</span>`);
       }
-      if (e.toolName && e.bucket === 'working') {
-        meta.push(`<span>工具：${esc(e.toolName)}</span>`);
+      if (e.toolName && isActivelyWorking(e)) {
+        meta.push(`<span style="color:#22c55e">工具：${esc(e.toolName)}</span>`);
       }
       if (e.agentType) {
         meta.push(`<span>引擎：${esc(e.agentType)}</span>`);
@@ -2744,7 +2958,7 @@
             <span>· ${kindText}</span>
             <span>· ${esc(headTimeText)}</span>
           </div>
-          <span class="badge ${esc(e.bucket)}${agedDone ? ' aged' : ''}">${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+          <span class="badge ${esc(badgeClassFor(e))}">${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
         </div>
         ${routeHtml}
         <div class="hover-title">${esc(e.title || '（无标题）')}</div>
@@ -2759,8 +2973,11 @@
         const chDur = resolveDurationMs(ch);
         const chDone = resolveCompletedAt(ch);
         const chTimeParts = [];
-        if (ch.bucket === 'working') {
+        if (isActivelyWorking(ch)) {
           if (chDur !== null) chTimeParts.push(`已跑 ${fmtDuration(chDur)}`);
+          else chTimeParts.push('工作中');
+        } else if (isWaitingParent(ch)) {
+          chTimeParts.push('等待回流');
         } else {
           if (chDone) chTimeParts.push(fmtClockShort(chDone));
           if (chDur !== null) chTimeParts.push(fmtDuration(chDur));
@@ -2768,7 +2985,7 @@
         const chTimeHtml = chTimeParts.length > 0 ? `<span class="hover-subrow-time">${esc(chTimeParts.join(' · '))}</span>` : '';
         return `
           <div class="hover-subrow">
-            <span class="badge ${esc(ch.bucket)}${isJustDoneAged(ch) ? ' aged' : ''}" style="padding:0 5px;font-size:9.5px">${esc(bucketLabel(ch.bucket, ch.rawState, ch.waitingOnChildren, ch.itemStatus, ch))}</span>
+            <span class="badge ${esc(badgeClassFor(ch))}" style="padding:0 5px;font-size:9.5px">${esc(bucketLabel(ch.bucket, ch.rawState, ch.waitingOnChildren, ch.itemStatus, ch))}</span>
             <span class="hover-subrow-name">${esc(shortNameOf(ch.name))}</span>
             <span class="hover-subrow-title">${esc(ch.title || ch.lastMessage || '—')}</span>
             ${chTimeHtml}
