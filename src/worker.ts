@@ -42,6 +42,13 @@ export interface RadarEntry {
   delegationLabel: string;
   updatedAt: number;
   stateStartedAt: number;
+  sessionCreatedAt?: number | null;
+  firstTurnStartedAt?: number | null;
+  lastTurnStartedAt?: number | null;
+  lastTurnCompletedAt?: number | null;
+  lastTurnDurationMs?: number | null;
+  totalActiveDurationMs?: number | null;
+  turnCount?: number | null;
   contextTokens?: number | null;
   contextWindow?: number | null;
   contextPercent?: number | null;
@@ -219,6 +226,7 @@ interface OpenAgentItem {
 
 const JUST_COMPLETED_STORAGE_KEY = 'justCompletedMap';
 const JUST_COMPLETED_TTL_MS = 24 * 60 * 60 * 1000;
+const JUST_DONE_FRESH_MS = 15 * 60 * 1000;
 const NOTIFY_COOLDOWN_MS = 30 * 1000;
 const BOT_ITEMS_CACHE_TTL_MS = 10 * 1000;
 const CONTEXT_METRICS_CACHE_TTL_MS = 4 * 1000;
@@ -230,6 +238,13 @@ export interface SessionContextMetric {
   windowTokens: number | null;
   lastCompactedAt: number | null;
   justCompacted: boolean;
+  sessionCreatedAt: number | null;
+  firstTurnStartedAt: number | null;
+  lastTurnStartedAt: number | null;
+  lastTurnCompletedAt: number | null;
+  lastTurnDurationMs: number | null;
+  totalActiveDurationMs: number | null;
+  turnCount: number;
 }
 
 export function parseContextUsageJson(raw: string | null | undefined): {
@@ -668,7 +683,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.5.2';
+  const PLUGIN_VERSION = '2.6.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -750,14 +765,22 @@ export default function activate(orca: OrcaWorkerApi) {
     const turnSql = `
       SELECT cs.session_id AS session_id,
              j.ordinal AS ordinal,
-             json_extract(j.payload_json, '$.body.contextUsage') AS cu
+             json_extract(j.payload_json, '$.body.contextUsage') AS cu,
+             json_extract(j.payload_json, '$.body.state') AS turn_state,
+             CAST(json_extract(j.payload_json, '$.body.startedAt') AS INTEGER) AS started_at,
+             CAST(json_extract(j.payload_json, '$.body.completedAt') AS INTEGER) AS completed_at
       FROM journal_chat_state cs
       JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
       WHERE cs.session_id IN (${inList})
         AND j.hidden = 0
         AND j.kind = 'turn'
-        AND json_extract(j.payload_json, '$.body.contextUsage.used.kind') IN ('estimate', 'report')
       ORDER BY cs.session_id, j.ordinal DESC
+    `;
+    const createdSql = `
+      SELECT session_id,
+             CAST(json_extract(record_json, '$.createdAt') AS INTEGER) AS created_at
+      FROM agent_session_records
+      WHERE session_id IN (${inList})
     `;
     const compactSql = `
       SELECT cs.session_id AS session_id,
@@ -772,26 +795,86 @@ export default function activate(orca: OrcaWorkerApi) {
       GROUP BY cs.session_id
     `;
 
-    const [turnRows, compactRows] = await Promise.all([
+    const [turnRows, createdRows, compactRows] = await Promise.all([
       queryOrcaSessionDbRows(turnSql),
+      queryOrcaSessionDbRows(createdSql),
       queryOrcaSessionDbRows(compactSql),
     ]);
 
-    if (!turnRows && !compactRows) {
+    if (!turnRows && !createdRows && !compactRows) {
       return contextMetricsCache?.bySession || new Map();
     }
 
+    const sessionCreatedBySid = new Map<string, number>();
+    for (const row of createdRows || []) {
+      const sid = String(row.session_id || '').toLowerCase();
+      const ts = Number(row.created_at);
+      if (sid && Number.isFinite(ts) && ts > 0) {
+        sessionCreatedBySid.set(sid, ts);
+      }
+    }
+
     const latestTurnBySid = new Map<string, { ordinal: number; tokens: number; windowTokens: number | null }>();
+    const timingBySid = new Map<
+      string,
+      {
+        turnCount: number;
+        firstTurnStartedAt: number | null;
+        lastTurnStartedAt: number | null;
+        lastTurnCompletedAt: number | null;
+        lastTurnDurationMs: number | null;
+        totalActiveDurationMs: number;
+      }
+    >();
+
     for (const row of turnRows || []) {
       const sid = String(row.session_id || '').toLowerCase();
-      if (!sid || latestTurnBySid.has(sid)) continue;
-      const parsed = parseContextUsageJson(typeof row.cu === 'string' ? row.cu : null);
-      if (!parsed) continue;
-      latestTurnBySid.set(sid, {
-        ordinal: Number(row.ordinal) || 0,
-        tokens: parsed.tokens,
-        windowTokens: parsed.windowTokens,
-      });
+      if (!sid) continue;
+
+      const startedRaw = Number(row.started_at);
+      const completedRaw = Number(row.completed_at);
+      const startedAt = Number.isFinite(startedRaw) && startedRaw > 0 ? startedRaw : null;
+      const completedAt = Number.isFinite(completedRaw) && completedRaw > 0 ? completedRaw : null;
+      const turnState = typeof row.turn_state === 'string' ? row.turn_state.toLowerCase() : '';
+
+      let tAcc = timingBySid.get(sid);
+      if (!tAcc) {
+        // First row per session has highest ordinal (latest turn)
+        const isRunningTurn = turnState === 'running' || turnState === 'pending';
+        const latestCompleted = !isRunningTurn && completedAt ? completedAt : null;
+        const latestDuration =
+          startedAt && latestCompleted && latestCompleted >= startedAt
+            ? latestCompleted - startedAt
+            : null;
+        tAcc = {
+          turnCount: 0,
+          firstTurnStartedAt: startedAt,
+          lastTurnStartedAt: startedAt,
+          lastTurnCompletedAt: latestCompleted,
+          lastTurnDurationMs: latestDuration,
+          totalActiveDurationMs: 0,
+        };
+        timingBySid.set(sid, tAcc);
+      }
+
+      tAcc.turnCount += 1;
+      if (startedAt && (tAcc.firstTurnStartedAt === null || startedAt < tAcc.firstTurnStartedAt)) {
+        tAcc.firstTurnStartedAt = startedAt;
+      }
+      if (startedAt && completedAt && completedAt >= startedAt) {
+        tAcc.totalActiveDurationMs += completedAt - startedAt;
+      }
+
+      if (!latestTurnBySid.has(sid)) {
+        const parsed = parseContextUsageJson(typeof row.cu === 'string' ? row.cu : null);
+        if (parsed) {
+          latestTurnBySid.set(sid, {
+            ordinal: Number(row.ordinal) || 0,
+            tokens: parsed.tokens,
+            windowTokens: parsed.windowTokens,
+          });
+        }
+      }
     }
 
     const latestCompactBySid = new Map<string, { ordinal: number; compactedAt: number | null }>();
@@ -810,7 +893,19 @@ export default function activate(orca: OrcaWorkerApi) {
     for (const sid of validIds) {
       const turn = latestTurnBySid.get(sid);
       const cmp = latestCompactBySid.get(sid);
-      if (!turn && !cmp) continue;
+      const timing = timingBySid.get(sid);
+      const createdAt = sessionCreatedBySid.get(sid) ?? null;
+      if (!turn && !cmp && !timing && createdAt === null) continue;
+
+      const baseTiming = {
+        sessionCreatedAt: createdAt,
+        firstTurnStartedAt: timing?.firstTurnStartedAt ?? null,
+        lastTurnStartedAt: timing?.lastTurnStartedAt ?? null,
+        lastTurnCompletedAt: timing?.lastTurnCompletedAt ?? null,
+        lastTurnDurationMs: timing?.lastTurnDurationMs ?? null,
+        totalActiveDurationMs: timing && timing.totalActiveDurationMs > 0 ? timing.totalActiveDurationMs : null,
+        turnCount: timing?.turnCount ?? 0,
+      };
 
       if (cmp && (!turn || cmp.ordinal > turn.ordinal)) {
         bySession.set(sid, {
@@ -819,6 +914,7 @@ export default function activate(orca: OrcaWorkerApi) {
           windowTokens: turn?.windowTokens ?? null,
           lastCompactedAt: cmp.compactedAt,
           justCompacted: true,
+          ...baseTiming,
         });
       } else if (turn) {
         bySession.set(sid, {
@@ -827,6 +923,16 @@ export default function activate(orca: OrcaWorkerApi) {
           windowTokens: turn.windowTokens,
           lastCompactedAt: cmp?.compactedAt ?? null,
           justCompacted: false,
+          ...baseTiming,
+        });
+      } else {
+        bySession.set(sid, {
+          sessionId: sid,
+          tokens: null,
+          windowTokens: null,
+          lastCompactedAt: null,
+          justCompacted: false,
+          ...baseTiming,
         });
       }
     }
@@ -1227,14 +1333,21 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function updateStatusBar(snapshot: RadarSnapshot): Promise<void> {
     const { interrupted, needsYou, working, closable, justCompleted, heavyContext, maxContextTokens } = snapshot.counts;
+    const now = Date.now();
+    const freshJustDone = snapshot.entries.filter((e) => {
+      if (e.bucket !== 'just_done') return false;
+      const doneAt = e.lastTurnCompletedAt || e.justCompletedAt || e.updatedAt || 0;
+      return doneAt > 0 && now - doneAt < JUST_DONE_FRESH_MS;
+    }).length;
+    const doneLabel = freshJustDone > 0 ? '刚完成' : '待看完成';
     let text = '全员空闲';
 
     if (interrupted > 0) {
-      text = justCompleted > 0 ? `${interrupted} 异常 · ${justCompleted} 刚完成` : `${interrupted} 异常中断`;
+      text = justCompleted > 0 ? `${interrupted} 异常 · ${justCompleted} ${doneLabel}` : `${interrupted} 异常中断`;
     } else if (needsYou > 0) {
       text = working > 0 ? `${needsYou} 待确认 · ${working} 进行中` : `${needsYou} 待确认`;
     } else if (justCompleted > 0) {
-      text = working > 0 ? `${justCompleted} 刚完成 · ${working} 进行中` : `${justCompleted} 刚完成`;
+      text = working > 0 ? `${justCompleted} ${doneLabel} · ${working} 进行中` : `${justCompleted} ${doneLabel}`;
     } else if (working > 0) {
       text = closable > 0 ? `${working} 进行中 · ${closable} 可关闭` : `${working} 进行中`;
     } else if (closable > 0) {
@@ -1245,7 +1358,7 @@ export default function activate(orca: OrcaWorkerApi) {
       heavyContext > 0
         ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
         : '';
-    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 刚完成: ${justCompleted} | 进行中: ${working} | 可关闭: ${closable}${ctxTip}（点击刷新）`;
+    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 未读完成: ${justCompleted} | 进行中: ${working} | 可关闭: ${closable}${ctxTip}（点击刷新）`;
     const sbKey = `${text}|${tooltip}`;
     if (sbKey === lastStatusBarKey) return;
     lastStatusBarKey = sbKey;
@@ -2231,6 +2344,13 @@ export default function activate(orca: OrcaWorkerApi) {
         : '';
       const metric = cleanSid ? ctxMetricsMap.get(cleanSid) : undefined;
       if (metric) {
+        e.sessionCreatedAt = metric.sessionCreatedAt;
+        e.firstTurnStartedAt = metric.firstTurnStartedAt;
+        e.lastTurnStartedAt = metric.lastTurnStartedAt;
+        e.lastTurnCompletedAt = metric.lastTurnCompletedAt;
+        e.lastTurnDurationMs = metric.lastTurnDurationMs;
+        e.totalActiveDurationMs = metric.totalActiveDurationMs;
+        e.turnCount = metric.turnCount > 0 ? metric.turnCount : null;
         e.contextTokens = metric.tokens;
         e.contextWindow = metric.windowTokens;
         e.lastCompactedAt = metric.lastCompactedAt;
@@ -2238,7 +2358,7 @@ export default function activate(orca: OrcaWorkerApi) {
         if (metric.justCompacted) {
           e.contextLevel = 'ok';
           e.contextPercent = null;
-        } else {
+        } else if (typeof metric.tokens === 'number' && metric.tokens > 0) {
           const cls = classifyContextLevel(
             metric.tokens,
             metric.windowTokens,
@@ -2247,11 +2367,21 @@ export default function activate(orca: OrcaWorkerApi) {
           );
           e.contextLevel = cls.level;
           e.contextPercent = cls.percent;
-          if (typeof metric.tokens === 'number' && metric.tokens > maxContextTokens) {
+          if (metric.tokens > maxContextTokens) {
             maxContextTokens = metric.tokens;
           }
+        } else {
+          e.contextLevel = null;
+          e.contextPercent = null;
         }
       } else {
+        e.sessionCreatedAt = null;
+        e.firstTurnStartedAt = null;
+        e.lastTurnStartedAt = null;
+        e.lastTurnCompletedAt = null;
+        e.lastTurnDurationMs = null;
+        e.totalActiveDurationMs = null;
+        e.turnCount = null;
         e.contextTokens = null;
         e.contextWindow = null;
         e.contextPercent = null;
