@@ -684,7 +684,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.6.1';
+  const PLUGIN_VERSION = '2.6.2';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -2596,7 +2596,8 @@ export default function activate(orca: OrcaWorkerApi) {
     terminalId?: string | null,
     sessionId?: string | null,
     botName?: string | null,
-    isBot = true
+    isBot = true,
+    restorePanel = false
   ): Promise<{ ok: boolean; error?: string }> {
     let focused = false;
     let lastError = '';
@@ -2662,7 +2663,11 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     if (focused) {
-      await keepPanelOpen();
+      // Only force-reopen the right sidebar when explicitly requested (e.g. global command or after our own close flow).
+      // Calling `orca plugin open` on every panel click causes Orca to flash & reopen the sidebar when switching to an empty Home Chat.
+      if (restorePanel) {
+        await keepPanelOpen();
+      }
       return { ok: true };
     }
     return {

@@ -419,9 +419,21 @@
     }
 
     .inline-bot-prefix {
-      font-size: 10.5px; font-weight: 600; color: var(--muted);
-      flex-shrink: 0; white-space: nowrap; max-width: 92px;
+      font-size: 10px; font-weight: 600; color: var(--muted);
+      background: rgba(148, 163, 184, 0.12);
+      padding: 0 5px; height: 16px; line-height: 16px; border-radius: 4px;
+      flex-shrink: 0; white-space: nowrap; max-width: 98px;
       overflow: hidden; text-overflow: ellipsis;
+    }
+    .inline-bot-prefix.root {
+      color: var(--fg);
+      background: rgba(148, 163, 184, 0.16);
+      max-width: 106px;
+    }
+    .work-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
     }
 
     .item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -999,7 +1011,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.6.1</span>
+      <span id="footerTime">v2.6.2</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1019,6 +1031,7 @@
       collapsedSubtrees: new Set(),
       collapsedInFilter: new Set(),
       expandedMoreBots: new Set(),
+      showAllClosableItems: false,
       homeIdleExpanded: false,
       selectedNodeId: null,
       closingKeys: new Set(),
@@ -1408,11 +1421,52 @@
     let hoverEntryMap = new Map();
     let hoverSubtreeMap = new Map();
 
+    const PANEL_CACHE_KEY = 'botRadar.panelCache.v1';
+
+    function savePanelCache() {
+      if (!state.snapshot) return;
+      try {
+        localStorage.setItem(PANEL_CACHE_KEY, JSON.stringify({
+          savedAt: Date.now(),
+          snapshot: state.snapshot,
+          filterBucket: state.filterBucket,
+          view: state.view === 'settings' ? state.prevView : state.view,
+          homeIdleExpanded: state.homeIdleExpanded,
+          showAllClosableItems: state.showAllClosableItems,
+          expandedSubtrees: Array.from(state.expandedSubtrees),
+          collapsedSubtrees: Array.from(state.collapsedSubtrees),
+        }));
+      } catch {
+        // Ignore storage quota or sandbox restrictions
+      }
+    }
+
+    function hydratePanelCache() {
+      try {
+        const raw = localStorage.getItem(PANEL_CACHE_KEY);
+        if (!raw) return false;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.snapshot || Date.now() - (parsed.savedAt || 0) > 10 * 60 * 1000) return false;
+        state.snapshot = parsed.snapshot;
+        if (typeof parsed.filterBucket === 'string') state.filterBucket = parsed.filterBucket;
+        if (parsed.view === 'list' || parsed.view === 'graph') {
+          state.view = parsed.view;
+          state.prevView = parsed.view;
+        }
+        state.homeIdleExpanded = Boolean(parsed.homeIdleExpanded);
+        state.showAllClosableItems = Boolean(parsed.showAllClosableItems);
+        if (Array.isArray(parsed.expandedSubtrees)) state.expandedSubtrees = new Set(parsed.expandedSubtrees);
+        if (Array.isArray(parsed.collapsedSubtrees)) state.collapsedSubtrees = new Set(parsed.collapsedSubtrees);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
     function renderChatItem(e, isDelegatedChild = false, groupCloseKeys = null) {
       hoverEntryMap.set(e.key, e);
-      const pulse = e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted' ? ' pulse' : '';
       const isWorker = !e.isBot;
-      const sessionKind = isWorker ? 'worker' : (isDelegatedChild ? 'call-bot' : 'temp');
+      const sessionKind = isWorker ? 'worker' : (isDelegatedChild ? 'call-bot' : (e.isHome ? 'home' : 'temp'));
       const tags = [];
       if (e.bucket === 'interrupted' && e.interruptReason) {
         tags.push(`<span class="tag" style="color:var(--danger);background:var(--danger-bg)">${esc(e.interruptReason)}</span>`);
@@ -1428,10 +1482,16 @@
       const ctxTag = renderContextTag(e, true);
       if (ctxTag) tags.push(ctxTag);
 
-      let inlinePrefix = '';
-      if (sessionKind === 'call-bot' || sessionKind === 'worker') {
-        inlinePrefix = `<span class="inline-bot-prefix">${esc(shortNameOf(e.name))}</span>`;
-      }
+      const botShort = shortNameOf(e.name);
+      const isRootCard = !isDelegatedChild;
+      const inlinePrefix = botShort
+        ? `<span class="inline-bot-prefix${isRootCard ? ' root' : ''}">${esc(botShort)}</span>`
+        : '';
+      const rawDisplayTitle = (e.title || '').trim();
+      const displayTitle =
+        !rawDisplayTitle || rawDisplayTitle === e.name || rawDisplayTitle === botShort
+          ? (e.isHome ? '主对话' : rawDisplayTitle || '未命名会话')
+          : rawDisplayTitle;
 
       const ops = [];
       const closeShortcut = state.snapshot?.platform === 'darwin' ? '⌘W' : 'Ctrl+W';
@@ -1449,7 +1509,7 @@
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
         ops.push(`<button class="mini-btn" title="标为已读后将进入可关闭列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
-      } else if (e.bucket === 'closable') {
+      } else if (e.bucket === 'closable' && !e.isHome) {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
           ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键精准关闭整组已完成对话与左侧标签（共 ${groupCloseKeys.length} 条，4 道门禁防误关）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
@@ -1476,7 +1536,7 @@
             <div class="item-title" style="display:flex;align-items:center;gap:4px">
               ${svgKindBadge(sessionKind)}
               ${inlinePrefix}
-              <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
+              <span style="overflow:hidden;text-overflow:ellipsis">${esc(displayTitle)}</span>
             </div>
             <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
           </div>
@@ -1492,64 +1552,12 @@
       `;
     }
 
-    function renderHomeStrip(e) {
-      hoverEntryMap.set(e.key, e);
-      const pulse = e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted' ? ' pulse' : '';
-      const tags = [];
-      if (e.bucket === 'interrupted' && e.interruptReason) {
-        tags.push(`<span class="tag" style="color:var(--danger);background:var(--danger-bg)">${esc(e.interruptReason)}</span>`);
-      }
-      if (e.itemNumber) {
-        if (e.itemStatus === 'needs_you') {
-          tags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)}</span>`);
-        } else {
-          tags.push(`<span class="tag">#${esc(e.itemNumber)}</span>`);
-        }
-      }
-      if (e.toolName && isActivelyWorking(e)) tags.push(`<span class="tag" style="color:#22c55e;background:rgba(34,197,94,0.14)">⚙ ${esc(e.toolName)}</span>`);
-      const homeCtxTag = renderContextTag(e, true);
-      if (homeCtxTag) tags.push(homeCtxTag);
-
-      const ops = [];
-      if (e.bucket === 'interrupted') {
-        const isRetrying = state.retryingKeys.has(e.key);
-        ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
-        ops.push(`<button class="mini-btn" title="忽略本次异常提示，主会话恢复空闲状态" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
-      } else if (e.bucket === 'needs_you') {
-        ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
-      } else if (e.bucket === 'just_done') {
-        ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
-        ops.push(`<button class="mini-btn" title="标为已读" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
-      }
-
-      const activeWork = isActivelyWorking(e);
-      const waitingParent = isWaitingParent(e);
-      const stateCls = activeWork ? ' active-working' : (waitingParent ? ' waiting-parent' : '');
-      const timeCls = activeWork ? ' live' : (waitingParent ? ' waiting' : '');
-      return `
-        <div class="home-strip ${esc(e.bucket)}${stateCls}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
-          ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
-          <div class="home-strip-top">
-            <div class="home-strip-title">
-              ${svgKindBadge('home')}
-              <span style="overflow:hidden;text-overflow:ellipsis">${esc(e.title)}</span>
-            </div>
-            <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
-          </div>
-          ${e.lastMessage ? `<div class="item-msg">${esc(e.lastMessage)}</div>` : ''}
-          <div class="home-strip-foot">
-            <div class="item-meta"><span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>${tags.join('')}</div>
-            <div class="item-ops">${ops.join('')}</div>
-          </div>
-        </div>
-      `;
-    }
-
     function renderTreeList(snap) {
       hoverEntryMap = new Map();
       hoverSubtreeMap = new Map();
       const q = state.query.trim().toLowerCase();
       const allEntriesRaw = snap.entries || [];
+      const isFiltered = state.filterBucket !== 'all' || Boolean(q);
 
       const matchesFilter = (e) => {
         if (state.filterBucket === 'working') {
@@ -1581,55 +1589,17 @@
         if (e.sessionId) bySessionId.set(e.sessionId.toLowerCase(), e);
       }
 
-      // 2. Identify permanent Home Chats and direct user Side Chats (root entries)
-      const homeByBot = new Map();
-      const sideByBot = new Map();
-      const delegatedPool = [];
+      // 2. Build exact multi-level parent -> children delegation tree (work-item centric, NOT grouped by Bot!)
+      const childrenByParentKey = new Map();
+      const parentOfKey = new Map();
       const assistingMap = new Map(); // calleeBotName -> Set<callerShortName>
+      const homeEntryByBot = new Map();
 
       for (const e of uniqueEntries) {
-        const fromSidLower = e.delegatedFromSessionId ? e.delegatedFromSessionId.toLowerCase() : null;
-        const hasOpenExactParent = Boolean(fromSidLower && bySessionId.has(fromSidLower) && bySessionId.get(fromSidLower).key !== e.key);
-        const isActiveHomeDelegation = Boolean(
-          e.isBot &&
-          e.isHome &&
-          hasOpenExactParent &&
-          (e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted')
-        );
-
-        if (isActiveHomeDelegation) {
-          delegatedPool.push(e);
-          if (e.delegatedFrom && botNameSet.has(e.name)) {
-            const s = assistingMap.get(e.name) || new Set();
-            s.add(shortNameOf(e.delegatedFrom));
-            assistingMap.set(e.name, s);
-          }
-        } else if (e.isBot && e.isHome && botNameSet.has(e.name)) {
-          homeByBot.set(e.name, e);
-        } else if (e.isBot && !e.delegatedFrom && botNameSet.has(e.name)) {
-          const arr = sideByBot.get(e.name) || [];
-          arr.push(e);
-          sideByBot.set(e.name, arr);
-        } else if (e.isBot && !hasOpenExactParent && e.delegatedFromSessionId && botNameSet.has(e.name)) {
-          // Original delegator chat is already closed: keep this Bot chat as an independent root under its own Bot group
-          const arr = sideByBot.get(e.name) || [];
-          arr.push(e);
-          sideByBot.set(e.name, arr);
-        } else {
-          delegatedPool.push(e);
-          if (e.isBot && e.delegatedFrom && botNameSet.has(e.name)) {
-            const s = assistingMap.get(e.name) || new Set();
-            s.add(shortNameOf(e.delegatedFrom));
-            assistingMap.set(e.name, s);
-          }
+        if (e.isBot && e.isHome && botNameSet.has(e.name)) {
+          homeEntryByBot.set(e.name, e);
         }
       }
-
-      // 3. Build exact multi-level parent -> children tree (zero duplication)
-      const childrenByParentKey = new Map();
-      const looseDelegatedByBot = new Map();
-      const orphanEntries = [];
-      const parentOfKey = new Map();
 
       const wouldCycle = (childKey, candidateParentKey) => {
         let cur = candidateParentKey;
@@ -1649,29 +1619,23 @@
         childrenByParentKey.set(parentKey, arr);
       };
 
-      for (const e of delegatedPool) {
-        // Priority 1: Exact parent session ID match (supports 3+ levels: Temp -> CallBot -> Worker)
+      for (const e of uniqueEntries) {
         const fromSid = e.delegatedFromSessionId ? e.delegatedFromSessionId.toLowerCase() : null;
         const exactParent = fromSid ? bySessionId.get(fromSid) : null;
-        if (exactParent && exactParent.key !== e.key && !wouldCycle(e.key, exactParent.key)) {
+        if (!exactParent || exactParent.key === e.key) continue;
+
+        // Home Chats only nest under their caller while actively handling a delegated turn;
+        // Side chats / code workers always nest under their open parent session.
+        const shouldNest = !e.isHome || (e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted');
+        if (shouldNest && !wouldCycle(e.key, exactParent.key)) {
           attachChild(exactParent.key, e);
-          continue;
+          if (e.isBot && e.delegatedFrom && botNameSet.has(e.name)) {
+            const s = assistingMap.get(e.name) || new Set();
+            s.add(shortNameOf(e.delegatedFrom));
+            assistingMap.set(e.name, s);
+          }
         }
-
-        // Priority 2: Known delegator Bot name without exact parent session ID — keep as direct loose child under the delegator Bot
-        // (NEVER blindly graft unrelated loose chats onto an active Home Chat or another side chat!)
-        if (e.delegatedFrom && botNameSet.has(e.delegatedFrom)) {
-          const arr = looseDelegatedByBot.get(e.delegatedFrom) || [];
-          arr.push(e);
-          looseDelegatedByBot.set(e.delegatedFrom, arr);
-          continue;
-        }
-
-        // Priority 3: Standalone workspace/worker not linked to any Bot
-        orphanEntries.push(e);
       }
-
-      const prio = { interrupted: 0, needs_you: 1, working: 2, just_done: 3, closable: 4, home_idle: 5 };
 
       const collectDescendants = (entryKey, seen = new Set()) => {
         const res = [];
@@ -1711,16 +1675,11 @@
             (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting'
           );
           if (allSafelyClosable) {
-            // Close descendants first, then root temp chat
             groupCloseKeys = [...allDesc.map((d) => d.key), entry.key];
           }
         }
 
-        const selfHtml =
-          entry.isBot && entry.isHome && depth === 0
-            ? renderHomeStrip(entry)
-            : renderChatItem(entry, depth > 0 || Boolean(entry.delegatedFrom), groupCloseKeys);
-
+        const selfHtml = renderChatItem(entry, depth > 0, groupCloseKeys);
         if (rawChildren.length === 0) return selfHtml;
 
         const allDescNow = collectDescendants(entry.key);
@@ -1763,7 +1722,7 @@
           : '';
 
         return `
-          <div class="subtree-wrap">
+          <div class="${depth === 0 ? 'work-thread' : 'subtree-wrap'}">
             ${selfHtml}
             ${summaryBar}
             ${isSubExpanded && childrenHtml ? `<div class="subtree-branch">${childrenHtml}</div>` : ''}
@@ -1771,246 +1730,78 @@
         `;
       };
 
-      const isFiltered = state.filterBucket !== 'all' || Boolean(q);
-      const isGroupExpanded = (id) => (isFiltered ? !state.collapsedInFilter.has(id) : state.expandedBots.has(id));
+      // 3. Collect independent top-level work items (each Bot can have multiple independent rows; ONLY real delegations nest!)
+      const activeWorkItems = [];
+      const closableWorkItems = [];
+      const shownHomeBots = new Set();
 
-      const collectScoredEntries = (entry, seen = new Set()) => {
-        if (!entry || seen.has(entry.key)) return [];
-        seen.add(entry.key);
-        const res = [];
-        if (!isFiltered || matchesFilter(entry)) {
-          res.push(entry);
-        }
-        for (const ch of childrenByParentKey.get(entry.key) || []) {
-          res.push(...collectScoredEntries(ch, seen));
-        }
-        return res;
-      };
+      for (const e of uniqueEntries) {
+        if (parentOfKey.has(e.key)) continue; // Nested under its parent work item
+        const desc = collectDescendants(e.key);
+        const isPlainIdleHome = e.isBot && e.isHome && e.bucket === 'home_idle' && desc.length === 0;
+        if (isPlainIdleHome) continue;
+        if (!subtreeHasMatch(e)) continue;
 
+        if (e.isBot && e.isHome) shownHomeBots.add(e.name);
+
+        const allNodes = [e, ...desc];
+        let bestScore = 9;
+        let maxUpdated = 0;
+        for (const n of allNodes) {
+          const sc = entrySortScore(n);
+          if (sc < bestScore) bestScore = sc;
+          if ((n.updatedAt || 0) > maxUpdated) maxUpdated = n.updatedAt || 0;
+        }
+        const allClosable = allNodes.every((n) => n.bucket === 'closable');
+        const itemObj = { e, bestScore, maxUpdated };
+        if (allClosable) closableWorkItems.push(itemObj);
+        else activeWorkItems.push(itemObj);
+      }
+
+      activeWorkItems.sort((a, b) => (a.bestScore - b.bestScore) || (b.maxUpdated - a.maxUpdated));
+      closableWorkItems.sort((a, b) => b.maxUpdated - a.maxUpdated);
+
+      const showAllClosable = state.showAllClosableItems || state.filterBucket === 'closable' || Boolean(q);
+      const displayedClosable = showAllClosable ? closableWorkItems : closableWorkItems.slice(0, 6);
+
+      const workItemHtmlParts = [];
+      for (const item of activeWorkItems) workItemHtmlParts.push(renderSubtree(item.e, 0));
+      for (const item of displayedClosable) workItemHtmlParts.push(renderSubtree(item.e, 0));
+
+      if (!showAllClosable && closableWorkItems.length > displayedClosable.length) {
+        workItemHtmlParts.push(`
+          <button class="mini-btn" style="align-self:flex-start;margin-top:2px" data-action="toggleMoreClosable">
+            展开其余 ${closableWorkItems.length - displayedClosable.length} 条可关闭工作项 ▾
+          </button>
+        `);
+      }
+
+      // Collect idle Home entries (Bots whose Home Chat isn't currently an active top-level work item)
       const idleHomeBots = [];
-
-      const botItems = botNodes.map((bNode) => {
-        const homeEntry = homeByBot.get(bNode.name) || null;
-        const homeDesc = homeEntry ? collectDescendants(homeEntry.key) : [];
-        const showHomeTree = Boolean(
-          homeEntry &&
-            (homeEntry.bucket !== 'home_idle' || homeDesc.length > 0) &&
-            subtreeHasMatch(homeEntry)
-        );
-
-        const visibleSides = (sideByBot.get(bNode.name) || []).filter((s) => subtreeHasMatch(s));
-        const visibleLoose = (looseDelegatedByBot.get(bNode.name) || []).filter((d) => subtreeHasMatch(d));
-
-        const scoredEntries = [];
-        if (showHomeTree && homeEntry) {
-          scoredEntries.push(...collectScoredEntries(homeEntry));
+      if (state.filterBucket === 'all' && !q) {
+        for (const bNode of botNodes) {
+          if (shownHomeBots.has(bNode.name)) continue;
+          const homeEntry = homeEntryByBot.get(bNode.name) || null;
+          idleHomeBots.push({ bNode, homeEntry });
         }
-        for (const s of visibleSides) {
-          scoredEntries.push(...collectScoredEntries(s));
-        }
-        for (const l of visibleLoose) {
-          scoredEntries.push(...collectScoredEntries(l));
-        }
-
-        let effBucket = 'home_idle';
-        let effRawState = undefined;
-        let effEntry = null;
-        let effScore = 9;
-        const ownEntries = [
-          ...(showHomeTree && homeEntry ? [homeEntry] : []),
-          ...visibleSides,
-        ];
-        const allGroupEntries = [
-          ...(showHomeTree && homeEntry ? [homeEntry, ...collectDescendants(homeEntry.key)] : []),
-          ...visibleSides.flatMap((s) => [s, ...collectDescendants(s.key)]),
-          ...visibleLoose.flatMap((l) => [l, ...collectDescendants(l.key)]),
-        ];
-        const activeWorkingInGroup = allGroupEntries.filter(isActivelyWorking).length;
-        const ownHasActiveWorking = ownEntries.some(isActivelyWorking);
-        const ownHasWaitingParent = ownEntries.some(isWaitingParent);
-
-        for (const item of scoredEntries) {
-          const sc = entrySortScore(item);
-          if (sc < effScore || (sc === effScore && (!effEntry || (item.updatedAt || 0) > (effEntry.updatedAt || 0)))) {
-            effScore = sc;
-            effBucket = item.bucket;
-            effRawState = item.rawState;
-            effEntry = item;
-          }
-        }
-        // If this Bot's own session is `等待回流` and the actively working node is a delegated child underneath it,
-        // keep the Bot group header badge honest as `等待回流` (and surface a live green child pill right beside it!)
-        let headBadgeEntry = effEntry;
-        let headWaitingMode = isWaitingParent(effEntry);
-        if (!ownHasActiveWorking && ownHasWaitingParent && effBucket === 'working' && activeWorkingInGroup > 0) {
-          const waitOwn = ownEntries.find(isWaitingParent) || effEntry;
-          headBadgeEntry = waitOwn;
-          headWaitingMode = true;
-        }
-
-        let maxGroupCtx = 0;
-        let maxGroupCtxLevel = null;
-        for (const item of scoredEntries) {
-          if (typeof item.contextTokens === 'number' && item.contextTokens > maxGroupCtx) {
-            maxGroupCtx = item.contextTokens;
-            maxGroupCtxLevel = item.contextLevel || null;
-          }
-        }
-        if (homeEntry && typeof homeEntry.contextTokens === 'number' && homeEntry.contextTokens > maxGroupCtx) {
-          maxGroupCtx = homeEntry.contextTokens;
-          maxGroupCtxLevel = homeEntry.contextLevel || null;
-        }
-
-        const nonHomeCount = scoredEntries.filter((x) => !(x.isBot && x.isHome)).length;
-        const hasActiveHome = scoredEntries.some((x) => x.isBot && x.isHome && x.bucket !== 'home_idle');
-        const totalTasks = nonHomeCount + (hasActiveHome ? 1 : 0);
-
-        return { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, effEntry, effScore, headBadgeEntry, headWaitingMode, activeWorkingInGroup, ownHasActiveWorking, maxGroupCtx, maxGroupCtxLevel };
-      });
-
-      botItems.sort((a, b) => {
-        if (a.effScore !== b.effScore) return a.effScore - b.effScore;
-        return a.bNode.name.localeCompare(b.bNode.name);
-      });
-
-      // Auto-expand Bot groups with urgent/active/just-done work on first load, and keep groups with newly active working tasks visible unless manually collapsed
-      if (!state.autoExpandedInitialized && botItems.length > 0) {
-        state.autoExpandedInitialized = true;
-        for (const item of botItems) {
-          if (item.effBucket === 'interrupted' || item.effBucket === 'needs_you' || item.effBucket === 'working' || item.effBucket === 'just_done') {
-            state.expandedBots.add(item.bNode.id);
-          }
-        }
-      } else {
-        for (const item of botItems) {
-          if (item.activeWorkingInGroup > 0 && !state.manuallyCollapsedBots.has(item.bNode.id)) {
-            state.expandedBots.add(item.bNode.id);
-          }
-        }
-      }
-
-      const activeBotGroups = [];
-      for (const { bNode, homeEntry, showHomeTree, visibleSides, visibleLoose, totalTasks, nonHomeCount, hasActiveHome, effBucket, effRawState, effEntry, headBadgeEntry, headWaitingMode, activeWorkingInGroup, ownHasActiveWorking, maxGroupCtx, maxGroupCtxLevel } of botItems) {
-        if (!showHomeTree && visibleSides.length === 0 && visibleLoose.length === 0) {
-          if (state.filterBucket === 'all' && !q) {
-            idleHomeBots.push({ bNode, homeEntry });
-          }
-          continue;
-        }
-
-        const expanded = isGroupExpanded(bNode.id);
-        const pulse = effBucket === 'working' || effBucket === 'needs_you' || effBucket === 'interrupted' ? ' pulse' : '';
-
-        const roots = [
-          ...visibleSides.map((e) => ({ e, isLoose: false })),
-          ...visibleLoose.map((e) => ({ e, isLoose: true })),
-        ];
-        const activeRoots = roots.filter((r) => {
-          const desc = collectDescendants(r.e.key);
-          return r.e.bucket !== 'closable' || desc.some((d) => d.bucket !== 'closable');
-        });
-        const closableRoots = roots
-          .filter((r) => !activeRoots.includes(r))
-          .sort((a, b) => b.e.updatedAt - a.e.updatedAt);
-
-        const showAllClosable = state.expandedMoreBots.has(bNode.id) || state.filterBucket === 'closable' || Boolean(q);
-        const displayedClosable = showAllClosable ? closableRoots : closableRoots.slice(0, 2);
-
-        const childHtmlParts = [];
-        for (const r of activeRoots) childHtmlParts.push(renderSubtree(r.e, r.isLoose ? 1 : 0));
-        for (const r of displayedClosable) childHtmlParts.push(renderSubtree(r.e, r.isLoose ? 1 : 0));
-
-        if (!showAllClosable && closableRoots.length > displayedClosable.length) {
-          childHtmlParts.push(`
-            <button class="mini-btn" style="align-self:flex-start;margin-top:2px" data-action="toggleMore" data-bot-id="${esc(bNode.id)}">
-              展开其余 ${closableRoots.length - displayedClosable.length} 组可关闭对话 ▾
-            </button>
-          `);
-        }
-
-        const subTag = nonHomeCount === 0 && hasActiveHome ? '主会话' : `${totalTasks} 会话`;
-        const headHoverEntry = !expanded
-          ? (activeRoots[0]?.e || (showHomeTree ? homeEntry : null) || displayedClosable[0]?.e || null)
-          : null;
-        if (headHoverEntry) hoverEntryMap.set(headHoverEntry.key, headHoverEntry);
-        const headHoverAttr = headHoverEntry ? ` data-hover-entry="${esc(headHoverEntry.key)}"` : '';
-        const headCtxTag =
-          !expanded && (maxGroupCtxLevel === 'high' || maxGroupCtxLevel === 'critical')
-            ? `<span class="tag ctx-${esc(maxGroupCtxLevel)}" title="该 Bot 组内最高上下文约 ${esc(fmtTokens(maxGroupCtx))}">${esc(fmtTokens(maxGroupCtx))}</span>`
-            : '';
-        const groupStateCls = ownHasActiveWorking ? ' active-working' : (headWaitingMode ? ' waiting-parent' : '');
-        const headWorkingPill =
-          headWaitingMode && activeWorkingInGroup > 0
-            ? `<span class="head-working-pill" title="该链路下有 ${activeWorkingInGroup} 个子会话正在干活"><span class="dot radar"></span>${activeWorkingInGroup} 工作中</span>`
-            : '';
-        activeBotGroups.push(`
-          <div class="tree-group ${esc(effBucket)}${groupStateCls}">
-            <div class="tree-head"${headHoverAttr} data-action="toggleBot" data-bot-id="${esc(bNode.id)}">
-              <div class="tree-head-left">
-                ${svgChevron(expanded)}
-                ${svgStatusIcon(effBucket, headWaitingMode)}
-                <span class="tree-bot-name">${esc(bNode.shortName)}</span>
-              </div>
-              <div class="tree-head-right">
-                ${headWorkingPill}
-                ${headCtxTag}
-                <span class="sub-count">${subTag}</span>
-                <span class="badge ${esc(badgeClassFor(headBadgeEntry, effBucket))}"><span class="${dotClassFor(headBadgeEntry, effBucket)}"></span>${esc(bucketLabel(effBucket, effRawState, headWaitingMode, headBadgeEntry?.itemStatus, headBadgeEntry))}</span>
-              </div>
-            </div>
-            ${expanded && showHomeTree && homeEntry ? renderSubtree(homeEntry, 0) : ''}
-            ${expanded && childHtmlParts.length > 0 ? `<div class="tree-children">${childHtmlParts.join('')}</div>` : ''}
-          </div>
-        `);
-      }
-
-      const visibleOrphans = orphanEntries.filter((o) => subtreeHasMatch(o));
-      if (visibleOrphans.length > 0) {
-        const orphanExpanded = isGroupExpanded('__orphans__');
-        const scoredOrphans = visibleOrphans.flatMap((x) => collectScoredEntries(x));
-        let orphanBucket = 'closable';
-        let orphanRawState = undefined;
-        for (const x of scoredOrphans) {
-          if (prio[x.bucket] < prio[orphanBucket]) {
-            orphanBucket = x.bucket;
-            orphanRawState = x.rawState;
-          }
-        }
-        const orphanPulse = orphanBucket === 'working' || orphanBucket === 'needs_you' || orphanBucket === 'interrupted' ? ' pulse' : '';
-        activeBotGroups.push(`
-          <div class="tree-group ${esc(orphanBucket)}">
-            <div class="tree-head" data-action="toggleBot" data-bot-id="__orphans__" title="点击展开或缩起">
-              <div class="tree-head-left">
-                ${svgChevron(orphanExpanded)}
-                ${svgStatusIcon(orphanBucket)}
-                <span class="tree-bot-name">独立工作区</span>
-              </div>
-              <div class="tree-head-right">
-                <span class="sub-count">${scoredOrphans.length || visibleOrphans.length}</span>
-                <span class="badge ${esc(orphanBucket)}"><span class="dot${orphanPulse}"></span>${esc(bucketLabel(orphanBucket, orphanRawState, false))}</span>
-              </div>
-            </div>
-            ${orphanExpanded ? `<div class="tree-children">${visibleOrphans.map((e) => renderSubtree(e, 0)).join('')}</div>` : ''}
-          </div>
-        `);
       }
 
       const blocks = [];
-      if (activeBotGroups.length > 0) {
-        blocks.push(activeBotGroups.join(''));
+      if (workItemHtmlParts.length > 0) {
+        blocks.push(workItemHtmlParts.join(''));
       } else {
         const emptyText =
           state.filterBucket === 'interrupted'
-            ? '没有异常中断的会话 👍'
+            ? '没有异常中断的工作项 👍'
             : state.filterBucket === 'needs_you'
-              ? '目前没有待确认的对话 👍'
+              ? '目前没有待确认的工作项 👍'
               : state.filterBucket === 'just_done'
                 ? '没有未查看的已完成主任务 👍'
                 : state.filterBucket === 'working'
-                  ? '当前没有进行中的任务'
+                  ? '当前没有正在干活的任务'
                   : state.filterBucket === 'closable'
-                    ? '很干净！没有可关闭的闲置对话 ✨'
-                    : '全员空闲，聊天框很干净 ✨';
+                    ? '很干净！没有可关闭的闲置工作项 ✨'
+                    : '全员空闲，工作台很干净 ✨';
         blocks.push(`<div class="empty">${emptyText}</div>`);
       }
 
@@ -2024,7 +1815,7 @@
           if (homeEntry) hoverEntryMap.set(homeEntry.key, homeEntry);
           const idleHoverAttr = homeEntry ? ` data-hover-entry="${esc(homeEntry.key)}"` : '';
           return `
-            <div class="tree-item kind-temp"${idleHoverAttr} data-action="focus" data-ws="${esc(homeEntry?.workspaceId || bNode.workspaceId)}" data-sid="${esc(homeEntry?.sessionId || '')}" data-bot="${esc(bNode.name)}">
+            <div class="tree-item kind-temp"${idleHoverAttr} data-action="focus" data-key="${esc(homeEntry?.key || '')}" data-ws="${esc(homeEntry?.workspaceId || bNode.workspaceId)}" data-sid="${esc(homeEntry?.sessionId || '')}" data-bot="${esc(bNode.name)}">
               <div class="item-top">
                 <div class="item-title" style="display:flex;align-items:center;gap:5px">${svgKindBadge('home')}<span>${esc(bNode.shortName)}</span>${idleCtxTag}</div>
                 <span class="badge home_idle">${esc(assistLabel)}</span>
@@ -2359,6 +2150,7 @@
       if (isSettings) renderSettingsPanel(snap);
       else if (state.view === 'list') renderTreeList(snap);
       else renderGraph(snap);
+      savePanelCache();
     }
 
     function syncSettingsFormFromSnapshot(snap) {
@@ -2378,7 +2170,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.6.1';
+      const curVer = u?.currentVersion || snap?.version || '2.6.2';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2508,10 +2300,12 @@
     }
 
     async function loadInitial() {
+      const hadCache = hydratePanelCache();
+      if (hadCache) render();
       const snap = await rpc('getState');
       if (snap) {
         state.snapshot = snap;
-        if (snap.settings?.defaultView === 'graph') {
+        if (!hadCache && snap.settings?.defaultView === 'graph') {
           state.view = 'graph';
           state.prevView = 'graph';
         }
@@ -2785,6 +2579,12 @@
         const bid = target.getAttribute('data-bot-id');
         if (state.expandedMoreBots.has(bid)) state.expandedMoreBots.delete(bid);
         else state.expandedMoreBots.add(bid);
+        render();
+        return;
+      }
+      if (action === 'toggleMoreClosable') {
+        ev.stopPropagation();
+        state.showAllClosableItems = !state.showAllClosableItems;
         render();
         return;
       }
