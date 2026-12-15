@@ -37,6 +37,7 @@ export interface RadarEntry {
   itemTitle?: string | null;
   toolName: string | null;
   lastMessage: string;
+  lastHumanPrompt?: string | null;
   delegatedFrom: string | null;
   delegatedFromSessionId: string | null;
   delegationLabel: string;
@@ -246,6 +247,7 @@ export interface SessionContextMetric {
   lastTurnDurationMs: number | null;
   totalActiveDurationMs: number | null;
   turnCount: number;
+  lastHumanPrompt: string | null;
 }
 
 export function parseContextUsageJson(raw: string | null | undefined): {
@@ -578,6 +580,20 @@ function resolveOrcaCli(customPath: string): string | null {
   return process.platform === 'win32' ? 'orca.exe' : 'orca';
 }
 
+function cleanHumanPrompt(text: string | null | undefined, maxLen = 140): string {
+  if (!text) return '';
+  // Strip any system/orca metadata blocks or leading tags if present
+  const stripped = text
+    .replace(/\[(?:Orca|Your MEMORY\.md)[^\]]*\][\s\S]*?>>>\s*/g, '')
+    .replace(/\[(?:Orca|Your MEMORY\.md)[^\]]*\]\s*/g, '')
+    .replace(/\[Image #\d+\]\s*/g, '[图片] ')
+    .trim();
+  if (!stripped || stripped.startsWith('──── From:') || stripped.startsWith('You are working inside Orca')) {
+    return '';
+  }
+  return cleanSnippet(stripped, maxLen);
+}
+
 function cleanSnippet(text: string | null | undefined, maxLen = 360): string {
   if (!text) return '';
   const compact = text
@@ -684,7 +700,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.6.2';
+  const PLUGIN_VERSION = '2.7.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -796,15 +812,37 @@ export default function activate(orca: OrcaWorkerApi) {
         AND json_extract(j.payload_json, '$.body.presentation') = 'compaction'
       GROUP BY cs.session_id
     `;
+    const humanPromptSql = `
+      SELECT cs.session_id AS session_id,
+             j.ordinal AS ordinal,
+             substr(json_extract(j.payload_json, '$.body.blocks[0].text'), 1, 300) AS txt
+      FROM journal_chat_state cs
+      JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
+      WHERE cs.session_id IN (${inList})
+        AND j.hidden = 0
+        AND j.kind = 'message'
+        AND j.message_role = 'user'
+        AND json_extract(j.payload_json, '$.body.from') IS NULL
+      ORDER BY cs.session_id, j.ordinal DESC
+    `;
 
-    const [turnRows, createdRows, compactRows] = await Promise.all([
+    const [turnRows, createdRows, compactRows, humanPromptRows] = await Promise.all([
       queryOrcaSessionDbRows(turnSql),
       queryOrcaSessionDbRows(createdSql),
       queryOrcaSessionDbRows(compactSql),
+      queryOrcaSessionDbRows(humanPromptSql),
     ]);
 
-    if (!turnRows && !createdRows && !compactRows) {
+    if (!turnRows && !createdRows && !compactRows && !humanPromptRows) {
       return contextMetricsCache?.bySession || new Map();
+    }
+
+    const lastHumanPromptBySid = new Map<string, string>();
+    for (const row of humanPromptRows || []) {
+      const sid = String(row.session_id || '').toLowerCase();
+      if (!sid || lastHumanPromptBySid.has(sid)) continue;
+      const cleaned = cleanHumanPrompt(typeof row.txt === 'string' ? row.txt : '', 140);
+      if (cleaned) lastHumanPromptBySid.set(sid, cleaned);
     }
 
     const sessionCreatedBySid = new Map<string, number>();
@@ -897,7 +935,8 @@ export default function activate(orca: OrcaWorkerApi) {
       const cmp = latestCompactBySid.get(sid);
       const timing = timingBySid.get(sid);
       const createdAt = sessionCreatedBySid.get(sid) ?? null;
-      if (!turn && !cmp && !timing && createdAt === null) continue;
+      const lastHumanPrompt = lastHumanPromptBySid.get(sid) ?? null;
+      if (!turn && !cmp && !timing && createdAt === null && !lastHumanPrompt) continue;
 
       const baseTiming = {
         sessionCreatedAt: createdAt,
@@ -907,6 +946,7 @@ export default function activate(orca: OrcaWorkerApi) {
         lastTurnDurationMs: timing?.lastTurnDurationMs ?? null,
         totalActiveDurationMs: timing && timing.totalActiveDurationMs > 0 ? timing.totalActiveDurationMs : null,
         turnCount: timing?.turnCount ?? 0,
+        lastHumanPrompt,
       };
 
       if (cmp && (!turn || cmp.ordinal > turn.ordinal)) {
@@ -2435,6 +2475,7 @@ export default function activate(orca: OrcaWorkerApi) {
         e.lastTurnDurationMs = metric.lastTurnDurationMs;
         e.totalActiveDurationMs = metric.totalActiveDurationMs;
         e.turnCount = metric.turnCount > 0 ? metric.turnCount : null;
+        e.lastHumanPrompt = metric.lastHumanPrompt;
         e.contextTokens = metric.tokens;
         e.contextWindow = metric.windowTokens;
         e.lastCompactedAt = metric.lastCompactedAt;
@@ -2466,6 +2507,7 @@ export default function activate(orca: OrcaWorkerApi) {
         e.lastTurnDurationMs = null;
         e.totalActiveDurationMs = null;
         e.turnCount = null;
+        e.lastHumanPrompt = null;
         e.contextTokens = null;
         e.contextWindow = null;
         e.contextPercent = null;
