@@ -1137,7 +1137,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.0</span>
+      <span id="footerTime">v2.7.1</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1294,6 +1294,18 @@
       if (e.bucket === 'just_done') return 3;
       if (e.bucket === 'closable') return 4;
       return 5;
+    }
+
+    function entrySortAnchor(e) {
+      if (!e) return 0;
+      // Active working entries anchor on turn start time so streaming output / tool updates never shuffle order
+      if (isActivelyWorking(e)) {
+        return e.lastTurnStartedAt || e.firstTurnStartedAt || e.sessionCreatedAt || e.stateStartedAt || e.updatedAt || 0;
+      }
+      if (isWaitingParent(e)) {
+        return e.lastTurnCompletedAt || e.lastTurnStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
+      }
+      return e.lastTurnCompletedAt || e.justCompletedAt || e.lastTurnStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
     }
 
     function badgeClassFor(e, fallbackBucket = '') {
@@ -1796,9 +1808,9 @@
         }
       }
 
-      // Sort each parent's direct children & publish for interactive hover tree
+      // Sort each parent's direct children stably & publish for interactive hover tree
       for (const [pk, arr] of childrenByParentKey.entries()) {
-        arr.sort((a, b) => (entrySortScore(a) - entrySortScore(b)) || (b.updatedAt - a.updatedAt));
+        arr.sort((a, b) => (entrySortScore(a) - entrySortScore(b)) || (entrySortAnchor(b) - entrySortAnchor(a)) || a.key.localeCompare(b.key));
         hoverTreeChildrenMap.set(pk, arr);
       }
 
@@ -1854,20 +1866,25 @@
 
         const allNodes = [e, ...desc];
         let bestScore = 9;
-        let maxUpdated = 0;
+        let sortAnchor = 0;
         for (const n of allNodes) {
           const sc = entrySortScore(n);
-          if (sc < bestScore) bestScore = sc;
-          if ((n.updatedAt || 0) > maxUpdated) maxUpdated = n.updatedAt || 0;
+          const anchor = entrySortAnchor(n);
+          if (sc < bestScore) {
+            bestScore = sc;
+            sortAnchor = anchor;
+          } else if (sc === bestScore && anchor > sortAnchor) {
+            sortAnchor = anchor;
+          }
         }
         const allClosable = allNodes.every((n) => n.bucket === 'closable');
-        const itemObj = { e, bestScore, maxUpdated };
+        const itemObj = { e, bestScore, sortAnchor };
         if (allClosable) closableWorkItems.push(itemObj);
         else activeWorkItems.push(itemObj);
       }
 
-      activeWorkItems.sort((a, b) => (a.bestScore - b.bestScore) || (b.maxUpdated - a.maxUpdated));
-      closableWorkItems.sort((a, b) => b.maxUpdated - a.maxUpdated);
+      activeWorkItems.sort((a, b) => (a.bestScore - b.bestScore) || (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
+      closableWorkItems.sort((a, b) => (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
 
       const showAllClosable = state.showAllClosableItems || state.filterBucket === 'closable' || Boolean(q);
       const displayedClosable = showAllClosable ? closableWorkItems : closableWorkItems.slice(0, 6);
@@ -2278,7 +2295,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.0';
+      const curVer = u?.currentVersion || snap?.version || '2.7.1';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };

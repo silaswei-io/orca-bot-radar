@@ -700,7 +700,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.7.0';
+  const PLUGIN_VERSION = '2.7.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1789,14 +1789,14 @@ export default function activate(orca: OrcaWorkerApi) {
 
         const openAg = sid ? openAgentsMap?.get(sid) : undefined;
         const psState = (openAg?.state || pa.state || 'done').toLowerCase();
-        const psUpdated = Math.max(
+        // Use strictly per-session timestamps to prevent one active chat from polluting sibling chats' updatedAt
+        const sessionUpdated = Math.max(
           openAg?.updatedAt || 0,
           pa.updatedAt || 0,
           pa.lastActivityAt || 0,
-          chatMeta?.lastActivityAt || 0,
-          ps?.lastActivityAt || 0,
-          w.status?.lastActivityAt || 0
+          chatMeta?.lastActivityAt || 0
         );
+        const psUpdated = sessionUpdated || ps?.lastActivityAt || w.status?.lastActivityAt || 0;
         // Trust live `orca agent list` state as ground truth; only let a brand-new push event (<2.5s) override it
         let rawState = psState;
         const freshEv = matchEv && (now - matchEv.receivedAt) < 2500 ? matchEv : null;
@@ -1807,7 +1807,8 @@ export default function activate(orca: OrcaWorkerApi) {
           rawState = matchHost.state;
         }
 
-        const updatedAt = Math.max(psUpdated, freshEv?.receivedAt || 0, matchHost?.stateStartedAt || 0);
+        // Do not let transient 2.5s push event receivedAt inflate updatedAt (which causes items to jump and snap back)
+        const updatedAt = Math.max(psUpdated, matchHost?.stateStartedAt || 0);
         const isHome = Boolean(chatMeta?.home);
         const isActiveState =
           rawState === 'working' ||
@@ -2037,8 +2038,8 @@ export default function activate(orca: OrcaWorkerApi) {
             delegatedFrom: fallbackDelegator,
             delegatedFromSessionId: fallbackFromUuid,
             delegationLabel: extractPromptSubject(chatMeta?.lastAsked),
-            updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || w.status?.lastActivityAt || now,
-            stateStartedAt: oa.updatedAt || now,
+            updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || w.status?.lastActivityAt || 0,
+            stateStartedAt: oa.updatedAt || chatMeta?.lastActivityAt || 0,
           });
         }
       }
@@ -2476,6 +2477,13 @@ export default function activate(orca: OrcaWorkerApi) {
         e.totalActiveDurationMs = metric.totalActiveDurationMs;
         e.turnCount = metric.turnCount > 0 ? metric.turnCount : null;
         e.lastHumanPrompt = metric.lastHumanPrompt;
+        // Anchor non-working sessions' updatedAt to exact DB turn timestamp so sibling activity never shifts them
+        if (!isActivelyWorkingEntry(e)) {
+          const exactDbTs = metric.lastTurnCompletedAt || metric.lastTurnStartedAt || metric.sessionCreatedAt;
+          if (exactDbTs && exactDbTs > 0) {
+            e.updatedAt = exactDbTs;
+          }
+        }
         e.contextTokens = metric.tokens;
         e.contextWindow = metric.windowTokens;
         e.lastCompactedAt = metric.lastCompactedAt;
