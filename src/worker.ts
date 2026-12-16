@@ -638,7 +638,16 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.8.1';
+  let keepPanelInFlight: Promise<boolean> | null = null;
+  let focusInFlightCount = 0;
+  let reopenRequestedDuringFocus = false;
+  let focusVerifySeq = 0;
+  let focusVerifyDone = true;
+  let focusVerifyProbeTimer1: ReturnType<typeof setTimeout> | null = null;
+  let focusVerifyProbeTimer2: ReturnType<typeof setTimeout> | null = null;
+  let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
+  const PLUGIN_VERSION = '2.8.2';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -2537,32 +2546,147 @@ export default function activate(orca: OrcaWorkerApi) {
     }, delayMs);
   }
 
-  async function keepPanelOpen(): Promise<void> {
+  function clearFocusVerifyTimers(): void {
+    if (focusVerifyProbeTimer1) {
+      clearTimeout(focusVerifyProbeTimer1);
+      focusVerifyProbeTimer1 = null;
+    }
+    if (focusVerifyProbeTimer2) {
+      clearTimeout(focusVerifyProbeTimer2);
+      focusVerifyProbeTimer2 = null;
+    }
+    if (focusVerifyTimeoutTimer) {
+      clearTimeout(focusVerifyTimeoutTimer);
+      focusVerifyTimeoutTimer = null;
+    }
+    activeFocusVerifyProbe = null;
+  }
+
+  async function runKeepPanelOpenOnce(): Promise<boolean> {
+    if (disposed) return false;
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
-    if (!bin) return;
-    if (keepPanelTimer) clearTimeout(keepPanelTimer);
+    if (!bin) return false;
+    if (!resolvedPluginKey) {
+      await inspectInstalledSelf(bin);
+    }
+    const tryOpenKey = async (key: string): Promise<boolean> => {
+      try {
+        const { stdout } = await execFileAsync(bin, ['plugin', 'open', key, '--panel', 'radar', '--json'], {
+          timeout: 3000,
+        });
+        let ok = true;
+        try {
+          const parsed = JSON.parse(stdout) as { ok?: boolean };
+          if (parsed && parsed.ok === false) ok = false;
+        } catch {
+          // Non-JSON stdout with exit code 0: treat as ok
+        }
+        if (ok) {
+          resolvedPluginKey = key;
+          return true;
+        }
+      } catch {
+        // Try next candidate
+      }
+      return false;
+    };
+
+    const candidates = resolvedPluginKey
+      ? [resolvedPluginKey, 'local.bot-radar', 'silaswei-io.bot-radar'].filter((v, i, arr) => arr.indexOf(v) === i)
+      : ['local.bot-radar', 'silaswei-io.bot-radar'];
+    for (const key of candidates) {
+      if (await tryOpenKey(key)) return true;
+    }
+    // Re-discover installed pluginKey (e.g. git/dev/catalog install on another machine)
+    const selfInfo = await inspectInstalledSelf(bin);
+    if (selfInfo?.pluginKey && !candidates.includes(selfInfo.pluginKey)) {
+      if (await tryOpenKey(selfInfo.pluginKey)) return true;
+    }
+    return false;
+  }
+
+  async function runKeepPanelOpenWithRetry(): Promise<boolean> {
+    if (keepPanelInFlight) return await keepPanelInFlight;
+    keepPanelInFlight = (async () => {
+      try {
+        if (await runKeepPanelOpenOnce()) return true;
+        if (disposed) return false;
+        await sleep(180);
+        if (disposed) return false;
+        return await runKeepPanelOpenOnce();
+      } finally {
+        keepPanelInFlight = null;
+      }
+    })();
+    return await keepPanelInFlight;
+  }
+
+  async function keepPanelOpen(delayMs = 60): Promise<void> {
+    if (disposed) return;
+    if (keepPanelTimer) {
+      clearTimeout(keepPanelTimer);
+      keepPanelTimer = null;
+    }
+    if (delayMs <= 0) {
+      void runKeepPanelOpenWithRetry();
+      return;
+    }
     keepPanelTimer = setTimeout(() => {
       keepPanelTimer = null;
-      if (disposed) return;
-      const candidates = resolvedPluginKey
-        ? [resolvedPluginKey]
-        : ['local.bot-radar', 'silaswei-io.bot-radar'];
-      void (async () => {
-        for (const key of candidates) {
-          try {
-            await execFileAsync(bin, ['plugin', 'open', key, '--panel', 'radar', '--json'], {
-              timeout: 2500,
-            });
-            resolvedPluginKey = key;
-            return;
-          } catch {
-            // Try next candidate
-          }
+      if (!disposed) void runKeepPanelOpenWithRetry();
+    }, delayMs);
+  }
+
+  function schedulePostFocusPanelVerify(callerPanelId?: string | null): void {
+    clearFocusVerifyTimers();
+    const seq = ++focusVerifySeq;
+    focusVerifyDone = false;
+
+    const sendProbe = (probe: number) => {
+      if (disposed || focusVerifyDone || seq !== focusVerifySeq) return;
+      activeFocusVerifyProbe = { seq, probe };
+      try {
+        orca.panels.post(
+          'pingVisible',
+          { seq, probe },
+          callerPanelId ? { panel: callerPanelId } : undefined
+        );
+      } catch {
+        focusVerifyDone = true;
+        clearFocusVerifyTimers();
+        void keepPanelOpen(0);
+        return;
+      }
+      if (focusVerifyTimeoutTimer) clearTimeout(focusVerifyTimeoutTimer);
+      focusVerifyTimeoutTimer = setTimeout(() => {
+        focusVerifyTimeoutTimer = null;
+        if (
+          disposed ||
+          focusVerifyDone ||
+          seq !== focusVerifySeq ||
+          !activeFocusVerifyProbe ||
+          activeFocusVerifyProbe.seq !== seq ||
+          activeFocusVerifyProbe.probe !== probe
+        ) {
+          return;
         }
-        resolvedPluginKey = null;
-      })();
-    }, 60);
+        // Panel did not reply in time (likely unmounted or hidden by Orca on workspace/chat switch)
+        focusVerifyDone = true;
+        clearFocusVerifyTimers();
+        void keepPanelOpen(0);
+      }, 300);
+    };
+
+    focusVerifyProbeTimer1 = setTimeout(() => {
+      focusVerifyProbeTimer1 = null;
+      sendProbe(1);
+    }, 70);
+
+    focusVerifyProbeTimer2 = setTimeout(() => {
+      focusVerifyProbeTimer2 = null;
+      sendProbe(2);
+    }, 360);
   }
 
   async function focusEntry(
@@ -2882,7 +3006,7 @@ export default function activate(orca: OrcaWorkerApi) {
 
   orca.panels.handle('refresh', async () => await refreshNow(true));
 
-  orca.panels.handle('focus', async (payload: unknown) => {
+  orca.panels.handle('focus', async (payload: unknown, context) => {
     const p = (payload || {}) as {
       key?: string;
       workspaceId?: string;
@@ -2891,13 +3015,74 @@ export default function activate(orca: OrcaWorkerApi) {
       botName?: string | null;
     };
     const entry = p.key ? latestSnapshot.entries.find((e) => e.key === p.key) : undefined;
-    return await focusEntry(
-      p.workspaceId || entry?.workspaceId || '',
-      p.terminalId || entry?.terminalId || null,
-      p.sessionId || entry?.sessionId || null,
-      p.botName || entry?.botName || null,
-      entry ? entry.isBot : Boolean(p.botName)
-    );
+    clearFocusVerifyTimers();
+    focusVerifyDone = true;
+    reopenRequestedDuringFocus = false;
+    focusInFlightCount++;
+    let res: { ok: boolean; error?: string };
+    try {
+      res = await focusEntry(
+        p.workspaceId || entry?.workspaceId || '',
+        p.terminalId || entry?.terminalId || null,
+        p.sessionId || entry?.sessionId || null,
+        p.botName || entry?.botName || null,
+        entry ? entry.isBot : Boolean(p.botName),
+        false
+      );
+    } finally {
+      focusInFlightCount = Math.max(0, focusInFlightCount - 1);
+    }
+    if (res.ok) {
+      if (reopenRequestedDuringFocus || context?.signal?.aborted) {
+        reopenRequestedDuringFocus = false;
+        focusVerifyDone = true;
+        clearFocusVerifyTimers();
+        void keepPanelOpen(0);
+      } else {
+        schedulePostFocusPanelVerify(context?.panel?.id || null);
+      }
+    } else {
+      reopenRequestedDuringFocus = false;
+    }
+    return res;
+  });
+
+  orca.panels.handle('pongVisible', async (payload: unknown) => {
+    const p = (payload || {}) as { seq?: number; probe?: number; visible?: boolean };
+    if (typeof p.seq !== 'number' || p.seq !== focusVerifySeq) {
+      return { ok: true, stale: true };
+    }
+    if (focusVerifyTimeoutTimer) {
+      clearTimeout(focusVerifyTimeoutTimer);
+      focusVerifyTimeoutTimer = null;
+    }
+    activeFocusVerifyProbe = null;
+    if (p.visible === false) {
+      focusVerifyDone = true;
+      clearFocusVerifyTimers();
+      if (focusInFlightCount > 0) {
+        reopenRequestedDuringFocus = true;
+      } else {
+        void keepPanelOpen(0);
+      }
+      return { ok: true, reopened: true };
+    }
+    if (typeof p.probe === 'number' && p.probe >= 2) {
+      focusVerifyDone = true;
+      clearFocusVerifyTimers();
+    }
+    return { ok: true, visible: true };
+  });
+
+  orca.panels.handle('reopenPanel', async () => {
+    focusVerifyDone = true;
+    clearFocusVerifyTimers();
+    if (focusInFlightCount > 0) {
+      reopenRequestedDuringFocus = true;
+      return { ok: true, deferred: true };
+    }
+    void keepPanelOpen(0);
+    return { ok: true };
   });
 
   orca.panels.handle('ackJustCompleted', async (payload: unknown) => {
@@ -3581,7 +3766,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const target = snap.entries.find((e) => e.bucket === 'needs_you')
       || snap.entries.find((e) => e.bucket === 'closable');
     if (!target) return '当前没有待确认或可关闭的对话。';
-    await focusEntry(target.workspaceId, target.terminalId, target.sessionId, target.botName);
+    await focusEntry(target.workspaceId, target.terminalId, target.sessionId, target.botName, target.isBot, false);
     return `已跳转到 ${target.name}`;
   });
 
@@ -3611,6 +3796,8 @@ export default function activate(orca: OrcaWorkerApi) {
     await loadDismissed();
     await loadIgnoredAlerts();
     const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    if (bin) void inspectInstalledSelf(bin);
     await refreshNow();
     if (!disposed) resetPollTimer(s.pollIntervalSeconds);
   })();
@@ -3621,6 +3808,7 @@ export default function activate(orca: OrcaWorkerApi) {
       if (pollTimer) clearInterval(pollTimer);
       if (debounceTimer) clearTimeout(debounceTimer);
       if (keepPanelTimer) clearTimeout(keepPanelTimer);
+      clearFocusVerifyTimers();
       dAgent.dispose();
       dWsChanged.dispose();
       dWsCreated.dispose();

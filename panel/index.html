@@ -100,6 +100,7 @@
     .kpi.interrupted.has-items .kpi-num { color: var(--danger); }
     .kpi.needs.has-items .kpi-num { color: var(--warn); }
     .kpi.working.has-items .kpi-num { color: var(--ok); }
+    .kpi.working.waiting-only.has-items .kpi-num { color: #d97706; }
     .kpi.just-done.has-items .kpi-num { color: #16a34a; }
     .kpi.closable.has-items .kpi-num { color: var(--info); }
     /* Subtle 5px corner dot only for actionable unread/alert tabs when > 0 */
@@ -1074,9 +1075,9 @@
         <span id="kpiNeeds" class="kpi-num">0</span>
         <span class="kpi-label">待确认</span>
       </button>
-      <button class="kpi working" data-filter="working" title="当前真正在干活的 Bot / Worker（不含等待回流的父级）">
+      <button class="kpi working" data-filter="working" title="当前真正在干活的 Bot / Worker（不含已有活跃子任务的等待回流父级；独立等待回流任务也会归入此栏）">
         <span id="kpiWorking" class="kpi-num">0</span>
-        <span class="kpi-label">进行中</span>
+        <span id="kpiWorkingLabel" class="kpi-label">进行中</span>
       </button>
       <button class="kpi just-done" data-filter="just_done" title="上次进行中、未标记已读的已完成主对话（15 分钟内标「刚完成」，超时显示具体完成时间）">
         <span id="kpiJustDone" class="kpi-num">0</span>
@@ -1121,7 +1122,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.8.1</span>
+            <span id="setCurrentVer">v2.8.2</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1202,7 +1203,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.8.1</span>
+      <span id="footerTime">v2.8.2</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1995,30 +1996,55 @@
         return res;
       };
 
-      const matchesRootTaskFilter = (entry, desc) => {
+      const isIdleOrClosableNode = (n) => n.bucket === 'closable' || (n.isHome && n.bucket === 'home_idle');
+
+      const classifyRootWorkItem = (entry, desc) => {
         const allNodes = [entry, ...desc];
-        const queryHit = !q || allNodes.some((n) => matchesSearchQuery(n, q));
+        const hasInterrupted = allNodes.some((n) => n.bucket === 'interrupted');
+        const hasNeedsYou = allNodes.some((n) => n.bucket === 'needs_you');
+        const activeWorkingCount = allNodes.filter(isActivelyWorking).length;
+        const hasActiveWork = activeWorkingCount > 0;
+        const hasWaitingParent = allNodes.some(isWaitingParent);
+        // Pure waiting-on-reply root task (no actively working child, not interrupted/needs_you):
+        // must remain visible & counted under `进行中` (`等回流`) so no task in `全部` ever disappears from sub-tabs!
+        const isWaitingOnly = hasWaitingParent && !hasActiveWork && !hasNeedsYou && !hasInterrupted;
+        const allClosable = allNodes.every(isIdleOrClosableNode) && allNodes.some((n) => n.bucket === 'closable');
+        const isJustDone =
+          entry.bucket === 'just_done' ||
+          (!hasInterrupted && !hasNeedsYou && !hasActiveWork && !hasWaitingParent && !allClosable && allNodes.some((n) => n.bucket === 'just_done'));
+        return {
+          allNodes,
+          hasInterrupted,
+          hasNeedsYou,
+          activeWorkingCount,
+          hasActiveWork,
+          hasWaitingParent,
+          isWaitingOnly,
+          allClosable,
+          isJustDone,
+        };
+      };
+
+      const matchesRootTaskFilter = (entry, desc, cls) => {
+        const queryHit = !q || cls.allNodes.some((n) => matchesSearchQuery(n, q));
         if (!queryHit) return false;
         if (state.filterBucket === 'all') return true;
         if (state.filterBucket === 'working') {
-          return allNodes.some(isActivelyWorking);
+          return cls.hasActiveWork || cls.isWaitingOnly;
         }
         if (state.filterBucket === 'interrupted') {
-          return allNodes.some((n) => n.bucket === 'interrupted');
+          return cls.hasInterrupted;
         }
         if (state.filterBucket === 'needs_you') {
-          return allNodes.some((n) => n.bucket === 'needs_you');
+          return cls.hasNeedsYou;
         }
         if (state.filterBucket === 'just_done') {
-          return entry.bucket === 'just_done';
+          return cls.isJustDone;
         }
         if (state.filterBucket === 'closable') {
           // Only show genuinely closable top-level work items (or idle Home Chats whose bound subtasks are all closable),
-          // NEVER leak an active/working/needs_you/just_done parent task into the `可关闭` tab!
-          return (
-            allNodes.every((n) => n.bucket === 'closable') ||
-            (entry.isHome && entry.bucket === 'home_idle' && desc.length > 0 && desc.every((d) => d.bucket === 'closable'))
-          );
+          // NEVER leak an active/working/waiting/needs_you/just_done parent task into the `可关闭` tab!
+          return cls.allClosable;
         }
         return entry.bucket === state.filterBucket;
       };
@@ -2032,17 +2058,27 @@
           if (!entry.isHome) {
             const allNodes = [entry, ...allDesc];
             const allSafelyClosable = allNodes.every(
-              (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting'
+              (n) =>
+                (n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') ||
+                (n.isHome && n.bucket === 'home_idle')
             );
             if (allSafelyClosable) {
-              groupCloseKeys = [...allDesc.map((d) => d.key), entry.key];
+              const closableDescKeys = allDesc.filter((d) => !d.isHome && d.bucket === 'closable').map((d) => d.key);
+              if (closableDescKeys.length > 0) {
+                groupCloseKeys = [...closableDescKeys, entry.key];
+              }
             }
           } else if (entry.bucket === 'home_idle') {
             const allDescClosable = allDesc.every(
-              (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting'
+              (n) =>
+                (n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') ||
+                (n.isHome && n.bucket === 'home_idle')
             );
             if (allDescClosable) {
-              groupCloseKeys = allDesc.map((d) => d.key);
+              const closableDescKeys = allDesc.filter((d) => !d.isHome && d.bucket === 'closable').map((d) => d.key);
+              if (closableDescKeys.length > 0) {
+                groupCloseKeys = closableDescKeys;
+              }
             }
           }
         }
@@ -2057,35 +2093,35 @@
       let kpiInterruptedRootCount = 0;
       let kpiNeedsRootCount = 0;
       let kpiActiveWorkingCount = 0;
+      let kpiWaitingOnlyRootCount = 0;
       let kpiJustDoneRootCount = 0;
       let kpiClosableRootCount = 0;
 
       for (const e of uniqueEntries) {
         if (parentOfKey.has(e.key)) continue;
         const desc = collectDescendants(e.key);
-        const isPlainIdleHome = e.isBot && e.isHome && e.bucket === 'home_idle' && desc.length === 0;
+        const isPlainIdleHome =
+          e.isBot && e.isHome && e.bucket === 'home_idle' && desc.every((d) => d.isHome && d.bucket === 'home_idle');
         if (isPlainIdleHome) continue;
 
-        const allNodes = [e, ...desc];
-        const allClosable =
-          allNodes.every((n) => n.bucket === 'closable') ||
-          (e.isHome && e.bucket === 'home_idle' && desc.length > 0 && desc.every((d) => d.bucket === 'closable'));
+        const cls = classifyRootWorkItem(e, desc);
 
-        // Compute exact unified KPI counts that 1-to-1 match the root work-item list!
+        // Compute exact unified KPI counts that 1-to-1 match the root work-item list (zero black-hole items!)
         kpiAllRootCount++;
-        if (allNodes.some((n) => n.bucket === 'interrupted')) kpiInterruptedRootCount++;
-        if (allNodes.some((n) => n.bucket === 'needs_you')) kpiNeedsRootCount++;
-        kpiActiveWorkingCount += allNodes.filter(isActivelyWorking).length;
-        if (e.bucket === 'just_done') kpiJustDoneRootCount++;
-        if (allClosable) kpiClosableRootCount++;
+        if (cls.hasInterrupted) kpiInterruptedRootCount++;
+        if (cls.hasNeedsYou) kpiNeedsRootCount++;
+        kpiActiveWorkingCount += cls.activeWorkingCount;
+        if (cls.isWaitingOnly) kpiWaitingOnlyRootCount++;
+        if (cls.isJustDone) kpiJustDoneRootCount++;
+        if (cls.allClosable) kpiClosableRootCount++;
 
-        if (!matchesRootTaskFilter(e, desc)) continue;
+        if (!matchesRootTaskFilter(e, desc, cls)) continue;
 
         if (e.isBot && e.isHome) shownHomeBots.add(e.name);
 
         let bestScore = 9;
         let sortAnchor = 0;
-        for (const n of allNodes) {
+        for (const n of cls.allNodes) {
           const sc = entrySortScore(n);
           const anchor = entrySortAnchor(n);
           if (sc < bestScore) {
@@ -2096,23 +2132,37 @@
           }
         }
         const itemObj = { e, bestScore, sortAnchor };
-        if (allClosable) closableWorkItems.push(itemObj);
+        if (cls.allClosable) closableWorkItems.push(itemObj);
         else activeWorkItems.push(itemObj);
       }
 
       // Sync KPI badges with the unified root work-item tree so badge numbers ALWAYS match the visible task cards
+      const kpiWorkingDisplayCount = kpiActiveWorkingCount + kpiWaitingOnlyRootCount;
+      const isWorkingWaitingOnly = kpiActiveWorkingCount === 0 && kpiWaitingOnlyRootCount > 0;
       $('kpiAll').textContent = String(kpiAllRootCount);
       $('kpiInterrupted').textContent = String(kpiInterruptedRootCount);
       $('kpiNeeds').textContent = String(kpiNeedsRootCount);
-      $('kpiWorking').textContent = String(kpiActiveWorkingCount);
+      $('kpiWorking').textContent = String(kpiWorkingDisplayCount);
       $('kpiJustDone').textContent = String(kpiJustDoneRootCount);
       $('kpiClosable').textContent = String(kpiClosableRootCount);
+      const kpiWorkingLabelEl = $('kpiWorkingLabel');
+      if (kpiWorkingLabelEl) {
+        kpiWorkingLabelEl.textContent = isWorkingWaitingOnly ? '等回流' : '进行中';
+      }
       document.querySelectorAll('.kpi').forEach((el) => {
         const f = el.getAttribute('data-filter');
         if (f === 'all') el.classList.toggle('has-items', kpiAllRootCount > 0);
         if (f === 'interrupted') el.classList.toggle('has-items', kpiInterruptedRootCount > 0);
         if (f === 'needs_you') el.classList.toggle('has-items', kpiNeedsRootCount > 0);
-        if (f === 'working') el.classList.toggle('has-items', kpiActiveWorkingCount > 0);
+        if (f === 'working') {
+          el.classList.toggle('has-items', kpiWorkingDisplayCount > 0);
+          el.classList.toggle('waiting-only', isWorkingWaitingOnly);
+          el.title = isWorkingWaitingOnly
+            ? `当前有 ${kpiWaitingOnlyRootCount} 条任务处于等待回流`
+            : kpiWaitingOnlyRootCount > 0
+              ? `当前有 ${kpiActiveWorkingCount} 个真正在干活，另有 ${kpiWaitingOnlyRootCount} 条等待回流`
+              : '当前真正在干活的 Bot / Worker（不含等待回流的父级）';
+        }
         if (f === 'just_done') el.classList.toggle('has-items', kpiJustDoneRootCount > 0);
         if (f === 'closable') el.classList.toggle('has-items', kpiClosableRootCount > 0);
       });
@@ -2166,7 +2216,7 @@
               : state.filterBucket === 'just_done'
                 ? '没有未查看的已完成主任务 👍'
                 : state.filterBucket === 'working'
-                  ? '当前没有正在干活的任务'
+                  ? '当前没有正在干活或等待回流的任务'
                   : state.filterBucket === 'closable'
                     ? '很干净！没有可关闭的闲置工作项 ✨'
                     : '全员空闲，工作台很干净 ✨';
@@ -2246,7 +2296,8 @@
       $('kpiInterrupted').textContent = String(c.interrupted || 0);
       $('kpiNeeds').textContent = String(c.needsYou || 0);
       $('kpiJustDone').textContent = String(c.justCompleted || 0);
-      $('kpiWorking').textContent = String(c.working || 0);
+      const fallbackWorking = (c.working || 0) > 0 ? (c.working || 0) : (c.waiting || 0);
+      $('kpiWorking').textContent = String(fallbackWorking);
       $('kpiClosable').textContent = String(c.closable || 0);
 
       const q = state.query.trim().toLowerCase();
@@ -2361,7 +2412,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.8.1';
+      const curVer = u?.currentVersion || snap?.version || '2.8.2';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2590,6 +2641,7 @@
       if (target.id === 'btnNextNeeds') {
         const next = (state.snapshot?.entries || []).find((e) => e.bucket === 'needs_you');
         if (next) {
+          armFocusReopenGuard(1400);
           const res = await rpc('focus', {
             key: next.key,
             workspaceId: next.workspaceId,
@@ -2597,7 +2649,10 @@
             sessionId: next.sessionId,
             botName: next.botName,
           });
-          if (res && res.ok === false) showToast(res.error || '无法跳转到该会话');
+          if (res && res.ok === false) {
+            disarmFocusReopenGuard();
+            showToast(res.error || '无法跳转到该会话');
+          }
         }
         return;
       }
@@ -2791,6 +2846,7 @@
         if (target.closest('#hoverCard')) hideHoverCard();
         const key = target.getAttribute('data-key') || '';
         const liveEntry = key ? (hoverEntryMap.get(key) || (state.snapshot?.entries || []).find((x) => x.key === key)) : null;
+        armFocusReopenGuard(1400);
         const res = await rpc('focus', {
           key,
           workspaceId: liveEntry?.workspaceId || target.getAttribute('data-ws') || '',
@@ -2799,6 +2855,7 @@
           botName: liveEntry?.botName || target.getAttribute('data-bot') || null,
         });
         if (res && res.ok === false) {
+          disarmFocusReopenGuard();
           showToast(res.error || '无法跳转到该会话');
         }
       }
@@ -3303,8 +3360,64 @@
       if (!ev.target.closest('#hoverCard, [data-action="toggleExpand"]')) hideHoverCard();
     });
 
+    // Conditional post-focus panel visibility guard:
+    // Reopens Bot 工作台 ONLY when Orca hides/closes the right sidebar during a panel-initiated jump,
+    // avoiding redundant `orca plugin open` calls (zero flicker) when the panel stays visible.
+    let pendingFocusReopenUntil = 0;
+    let focusReopenSent = false;
+
+    function armFocusReopenGuard(durationMs = 1400) {
+      pendingFocusReopenUntil = Date.now() + durationMs;
+      focusReopenSent = false;
+    }
+
+    function disarmFocusReopenGuard() {
+      pendingFocusReopenUntil = 0;
+    }
+
+    function isPanelGeometryVisible() {
+      if (document.visibilityState === 'hidden') return false;
+      if (window.innerWidth < 40 || window.innerHeight < 40) return false;
+      const rect = document.documentElement?.getBoundingClientRect?.();
+      if (rect && (rect.width < 40 || rect.height < 40)) return false;
+      return true;
+    }
+
+    function probePanelVisibleAsync() {
+      if (!isPanelGeometryVisible()) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        let settled = false;
+        let rafId = 0;
+        const finish = (ok) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
+          resolve(ok);
+        };
+        const timer = setTimeout(() => finish(false), 220);
+        if (typeof requestAnimationFrame === 'function') {
+          rafId = requestAnimationFrame(() => finish(isPanelGeometryVisible()));
+        } else {
+          finish(isPanelGeometryVisible());
+        }
+      });
+    }
+
+    function triggerFocusReopenIfArmed(reason) {
+      if (Date.now() > pendingFocusReopenUntil || focusReopenSent) return;
+      if (reason !== 'pagehide' && isPanelGeometryVisible()) return;
+      focusReopenSent = true;
+      pendingFocusReopenUntil = 0;
+      void rpc('reopenPanel', { reason });
+    }
+
     let lastLayoutWide = isWideLayout();
     window.addEventListener('resize', () => {
+      if (!isPanelGeometryVisible()) {
+        triggerFocusReopenIfArmed('resize-zero');
+        return;
+      }
       const nowWide = isWideLayout();
       if (nowWide !== lastLayoutWide) {
         lastLayoutWide = nowWide;
@@ -3317,9 +3430,35 @@
         render();
       }
     });
+    if (typeof ResizeObserver !== 'undefined') {
+      try {
+        const panelVisObserver = new ResizeObserver(() => {
+          if (!isPanelGeometryVisible()) triggerFocusReopenIfArmed('resize-observer-zero');
+        });
+        panelVisObserver.observe(document.documentElement);
+      } catch {
+        // ignore
+      }
+    }
+    window.addEventListener('pagehide', () => {
+      triggerFocusReopenIfArmed('pagehide');
+    });
 
     if (window.orca?.plugin?.on) {
       window.orca.plugin.on('state', (snap) => { state.snapshot = snap; render(); });
+      window.orca.plugin.on('pingVisible', async (msg) => {
+        const seq = msg?.seq;
+        const probe = msg?.probe;
+        const visible = await probePanelVisibleAsync();
+        if (visible) {
+          if (typeof probe === 'number' && probe >= 2) disarmFocusReopenGuard();
+          void rpc('pongVisible', { seq, probe, visible: true });
+        } else {
+          focusReopenSent = true;
+          disarmFocusReopenGuard();
+          void rpc('reopenPanel', { seq, probe, reason: 'ping-hidden' });
+        }
+      });
       window.orca.plugin.on('batchProgress', (prog) => {
         state.batchProgress = prog || { running: false, current: 0, total: 0, title: '' };
         render();
@@ -3341,6 +3480,10 @@
     // Avoid aggressive rpc('refresh') on every window focus / chat switch: the worker already pushes diffs.
     // On returning from hidden, do a lightweight getState (throttled) so cached DOM stays completely flicker-free.
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') {
+        triggerFocusReopenIfArmed('visibilitychange');
+        return;
+      }
       if (document.visibilityState === 'visible') {
         const now = Date.now();
         if (now - state.lastVisSyncAt < 3000) return;
