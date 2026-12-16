@@ -503,9 +503,16 @@
       border-left: 3px solid var(--warn);
       padding-left: 12px;
     }
-    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
-    .hover-head-left { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
-    .hover-bot { font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .hover-card > *,
+    .inline-drawer > *,
+    .side-inspector > *,
+    .hover-tree-list > * {
+      flex-shrink: 0;
+    }
+    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; font-size: 11px; color: var(--muted); }
+    .hover-head-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
+    .hover-head-left > span:not(.hover-bot) { flex-shrink: 0; white-space: nowrap; }
+    .hover-bot { font-weight: 600; color: var(--fg); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .hover-route { font-size: 11px; color: var(--info); line-height: 1.45; word-break: break-word; overflow-wrap: anywhere; }
     .hover-title { font-size: 12.5px; font-weight: 600; color: var(--fg); line-height: 1.5; word-break: break-word; overflow-wrap: anywhere; }
     .hover-human {
@@ -534,13 +541,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 8px;
+      flex-wrap: nowrap;
       font-size: 10.5px;
       font-weight: 600;
       color: var(--muted);
       padding: 0 2px 2px;
+      white-space: nowrap;
     }
-    .hover-tree-hint { font-weight: 500; color: var(--accent-blue); opacity: 0.9; }
+    .hover-tree-head > span:first-child {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hover-tree-hint { font-weight: 500; color: var(--accent-blue); opacity: 0.9; flex-shrink: 0; white-space: nowrap; }
     .hover-tree-list {
       display: flex;
       flex-direction: column;
@@ -554,6 +568,8 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
+      flex-shrink: 0;
+      overflow: hidden;
       padding: 8px 10px;
       border-radius: 7px;
       border: 1px solid var(--border);
@@ -580,6 +596,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
+      flex-wrap: nowrap;
       min-width: 0;
     }
     .hover-tree-left {
@@ -588,12 +605,28 @@
       gap: 5px;
       min-width: 0;
       flex: 1;
+      overflow: hidden;
       font-size: 11.5px;
     }
     .hover-tree-branch { color: var(--muted); font-size: 10.5px; flex-shrink: 0; opacity: 0.75; }
-    .hover-tree-name { font-weight: 600; color: var(--fg); flex-shrink: 0; white-space: nowrap; }
-    .hover-tree-title { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-    .hover-tree-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .hover-tree-name {
+      font-weight: 600;
+      color: var(--fg);
+      min-width: 0;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hover-tree-title {
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .hover-tree-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap; }
     .hover-tree-go { font-size: 10.5px; color: var(--muted); opacity: 0.6; transition: opacity 0.12s, color 0.12s; }
     .hover-tree-node:hover .hover-tree-go { opacity: 1; color: var(--accent-blue); }
     .hover-tree-node.inspecting {
@@ -984,7 +1017,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.7.7</span>
+            <span id="setCurrentVer">v2.7.8</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1065,7 +1098,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.7</span>
+      <span id="footerTime">v2.7.8</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -2173,7 +2206,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.7';
+      const curVer = u?.currentVersion || snap?.version || '2.7.8';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2751,13 +2784,13 @@
                 ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : ''}
                 ${svgKindBadge(kind)}
                 <span class="hover-tree-name">${esc(shortNameOf(node.name))}</span>
-                <span class="hover-tree-title">${esc(titleTxt)}</span>
               </div>
               <div class="hover-tree-right">
                 <span class="badge ${esc(badgeClassFor(node))}" style="padding:1px 6px;font-size:9.5px"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
                 <span class="hover-tree-go">→</span>
               </div>
             </div>
+            ${titleTxt ? `<div class="hover-tree-title">${esc(titleTxt)}</div>` : ''}
             ${(subParts.length > 0 || nodeTags.length > 0) ? `
               <div class="hover-tree-row2${row2Cls}">
                 <span class="hover-tree-sub">${esc(subParts.join(' · '))}</span>
@@ -2772,7 +2805,7 @@
         <div class="hover-tree">
           <div class="hover-tree-head">
             <span>任务层级链路（${esc(statParts.join(' · '))}）</span>
-            <span class="hover-tree-hint">点击任意项直达 ↗</span>
+            <span class="hover-tree-hint">点击直达 ↗</span>
           </div>
           <div class="hover-tree-list">${nodesHtml}</div>
         </div>
@@ -2966,7 +2999,7 @@
             state.wideActiveKey = eKey;
             renderSideInspector(true);
           }
-        }, 90);
+        }, 500);
         return;
       }
 
@@ -3001,7 +3034,7 @@
       if (hoverShowTimer) clearTimeout(hoverShowTimer);
       hoverAnchorEl = target;
       hoverPendingKey = eKey;
-      const delayMs = hoverCardEl.classList.contains('show') ? 130 : 220;
+      const delayMs = 500;
       hoverShowTimer = setTimeout(() => {
         hoverShowTimer = null;
         if (hoverPendingKey !== eKey || state.view !== 'list' || isWideLayout()) return;
