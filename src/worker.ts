@@ -638,7 +638,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.8.0';
+  const PLUGIN_VERSION = '2.8.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1799,7 +1799,7 @@ export default function activate(orca: OrcaWorkerApi) {
           entries.push({
             key,
             workspaceId: w.id,
-            terminalId: ag.terminalId || null,
+            terminalId: isBot ? null : (ag.terminalId || null),
             sessionId: ag.sessionId || null,
             name: displayName,
             botName,
@@ -2082,11 +2082,15 @@ export default function activate(orca: OrcaWorkerApi) {
       if (cls.kind === 'needs_you') {
         matchedNeedsYouItemNumbers.add(item.number);
         e.itemStatus = 'needs_you';
-        e.bucket = 'needs_you';
-        e.rawState = 'item_needs_you';
-        e.interruptReason = null;
-        e.waitingOnChildren = false;
-        if (cls.summary) e.lastMessage = cls.summary;
+        // If the chat itself is actively working right now (e.g. user replied directly in chat and agent resumed),
+        // NEVER overwrite `working` with stale item `needs_you` — keep it in `working`!
+        if (e.bucket !== 'working') {
+          e.bucket = 'needs_you';
+          e.rawState = 'item_needs_you';
+          e.interruptReason = null;
+          e.waitingOnChildren = false;
+          if (cls.summary) e.lastMessage = cls.summary;
+        }
       } else if (cls.kind === 'waiting') {
         e.itemStatus = 'waiting';
         if (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') {
@@ -2256,26 +2260,24 @@ export default function activate(orca: OrcaWorkerApi) {
         : '';
       if (!cleanSid) continue;
       if (!e.isHome) {
-        // DB first-message origin is ground truth for side chats; fall back to orchestration inbox origin, then existing pa.prompt hint
+        // DB first-message origin is ground truth for Bot side chats; for non-Bot code workers, preserve parentPaneKey/prompt links!
         const hasDbOriginRecord = originDelegatorMap.has(cleanSid);
         const dbOrigin = hasDbOriginRecord ? originDelegatorMap.get(cleanSid) : undefined;
         const inboxOrigin = orchInbox.originByChildSid.get(cleanSid) || null;
-        if (hasDbOriginRecord) {
-          if (dbOrigin && dbOrigin !== cleanSid) {
-            e.delegatedFromSessionId = dbOrigin;
-            const parentBot = sessionToBotName.get(dbOrigin);
-            if (parentBot && parentBot !== e.name) {
-              e.delegatedFrom = parentBot;
-              if (e.title.startsWith(`${parentBot}:`)) {
-                e.title = e.title.slice(parentBot.length + 1).trim() || e.title;
-              }
+        if (hasDbOriginRecord && dbOrigin && dbOrigin !== cleanSid) {
+          e.delegatedFromSessionId = dbOrigin;
+          const parentBot = sessionToBotName.get(dbOrigin);
+          if (parentBot && parentBot !== e.name) {
+            e.delegatedFrom = parentBot;
+            if (e.title.startsWith(`${parentBot}:`)) {
+              e.title = e.title.slice(parentBot.length + 1).trim() || e.title;
             }
-          } else {
-            // Confirmed human-initiated side chat (first user message had NO `From: ORCA_SESSION_ID:`):
-            // NEVER let a later sub-bot message or title prefix misclassify the user's direct chat as a child!
-            e.delegatedFromSessionId = null;
-            e.delegatedFrom = null;
           }
+        } else if (e.isBot && hasDbOriginRecord && dbOrigin === null) {
+          // Confirmed human-initiated Bot side chat (first user message had NO `From: ORCA_SESSION_ID:`):
+          // NEVER let a later sub-bot message or title prefix misclassify the user's direct chat as a child!
+          e.delegatedFromSessionId = null;
+          e.delegatedFrom = null;
         } else if (!e.delegatedFromSessionId && inboxOrigin && inboxOrigin !== cleanSid) {
           e.delegatedFromSessionId = inboxOrigin;
           const parentBot = sessionToBotName.get(inboxOrigin);

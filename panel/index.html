@@ -1121,7 +1121,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.8.0</span>
+            <span id="setCurrentVer">v2.8.1</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1202,7 +1202,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.8.0</span>
+      <span id="footerTime">v2.8.1</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1995,19 +1995,37 @@
         return res;
       };
 
-      const subtreeHasMatch = (entry, seen = new Set()) => {
-        if (seen.has(entry.key)) return false;
-        seen.add(entry.key);
-        if (matchesFilter(entry)) return true;
-        for (const ch of childrenByParentKey.get(entry.key) || []) {
-          if (subtreeHasMatch(ch, seen)) return true;
+      const matchesRootTaskFilter = (entry, desc) => {
+        const allNodes = [entry, ...desc];
+        const queryHit = !q || allNodes.some((n) => matchesSearchQuery(n, q));
+        if (!queryHit) return false;
+        if (state.filterBucket === 'all') return true;
+        if (state.filterBucket === 'working') {
+          return allNodes.some(isActivelyWorking);
         }
-        return false;
+        if (state.filterBucket === 'interrupted') {
+          return allNodes.some((n) => n.bucket === 'interrupted');
+        }
+        if (state.filterBucket === 'needs_you') {
+          return allNodes.some((n) => n.bucket === 'needs_you');
+        }
+        if (state.filterBucket === 'just_done') {
+          return entry.bucket === 'just_done';
+        }
+        if (state.filterBucket === 'closable') {
+          // Only show genuinely closable top-level work items (or idle Home Chats whose bound subtasks are all closable),
+          // NEVER leak an active/working/needs_you/just_done parent task into the `可关闭` tab!
+          return (
+            allNodes.every((n) => n.bucket === 'closable') ||
+            (entry.isHome && entry.bucket === 'home_idle' && desc.length > 0 && desc.every((d) => d.bucket === 'closable'))
+          );
+        }
+        return entry.bucket === state.filterBucket;
       };
 
       const renderRootWorkItem = (entry) => {
         const allDesc = collectDescendants(entry.key);
-        // Ensure all descendant entries are indexed for interactive hover inspection inside the popover
+        // Ensure all descendant entries are indexed for interactive hover & click routing
         for (const d of allDesc) hoverEntryMap.set(d.key, d);
         let groupCloseKeys = null;
         if (allDesc.length > 0) {
@@ -2031,21 +2049,40 @@
         return renderChatItem(entry, Boolean(entry.delegatedFrom || entry.delegatedFromSessionId), groupCloseKeys, allDesc);
       };
 
-      // 3. Collect independent top-level work items (1 clean card per work item; hover reveals clickable multi-level hierarchy!)
+      // 3. Collect independent top-level work items (each human session = 1 root work item; all its spawned sub-bots & workers bind inside it!)
       const activeWorkItems = [];
       const closableWorkItems = [];
       const shownHomeBots = new Set();
+      let kpiAllRootCount = 0;
+      let kpiInterruptedRootCount = 0;
+      let kpiNeedsRootCount = 0;
+      let kpiActiveWorkingCount = 0;
+      let kpiJustDoneRootCount = 0;
+      let kpiClosableRootCount = 0;
 
       for (const e of uniqueEntries) {
         if (parentOfKey.has(e.key)) continue;
         const desc = collectDescendants(e.key);
         const isPlainIdleHome = e.isBot && e.isHome && e.bucket === 'home_idle' && desc.length === 0;
         if (isPlainIdleHome) continue;
-        if (!subtreeHasMatch(e)) continue;
+
+        const allNodes = [e, ...desc];
+        const allClosable =
+          allNodes.every((n) => n.bucket === 'closable') ||
+          (e.isHome && e.bucket === 'home_idle' && desc.length > 0 && desc.every((d) => d.bucket === 'closable'));
+
+        // Compute exact unified KPI counts that 1-to-1 match the root work-item list!
+        kpiAllRootCount++;
+        if (allNodes.some((n) => n.bucket === 'interrupted')) kpiInterruptedRootCount++;
+        if (allNodes.some((n) => n.bucket === 'needs_you')) kpiNeedsRootCount++;
+        kpiActiveWorkingCount += allNodes.filter(isActivelyWorking).length;
+        if (e.bucket === 'just_done') kpiJustDoneRootCount++;
+        if (allClosable) kpiClosableRootCount++;
+
+        if (!matchesRootTaskFilter(e, desc)) continue;
 
         if (e.isBot && e.isHome) shownHomeBots.add(e.name);
 
-        const allNodes = [e, ...desc];
         let bestScore = 9;
         let sortAnchor = 0;
         for (const n of allNodes) {
@@ -2058,13 +2095,27 @@
             sortAnchor = anchor;
           }
         }
-        const allClosable =
-          allNodes.every((n) => n.bucket === 'closable') ||
-          (e.isHome && e.bucket === 'home_idle' && desc.length > 0 && desc.every((d) => d.bucket === 'closable'));
         const itemObj = { e, bestScore, sortAnchor };
         if (allClosable) closableWorkItems.push(itemObj);
         else activeWorkItems.push(itemObj);
       }
+
+      // Sync KPI badges with the unified root work-item tree so badge numbers ALWAYS match the visible task cards
+      $('kpiAll').textContent = String(kpiAllRootCount);
+      $('kpiInterrupted').textContent = String(kpiInterruptedRootCount);
+      $('kpiNeeds').textContent = String(kpiNeedsRootCount);
+      $('kpiWorking').textContent = String(kpiActiveWorkingCount);
+      $('kpiJustDone').textContent = String(kpiJustDoneRootCount);
+      $('kpiClosable').textContent = String(kpiClosableRootCount);
+      document.querySelectorAll('.kpi').forEach((el) => {
+        const f = el.getAttribute('data-filter');
+        if (f === 'all') el.classList.toggle('has-items', kpiAllRootCount > 0);
+        if (f === 'interrupted') el.classList.toggle('has-items', kpiInterruptedRootCount > 0);
+        if (f === 'needs_you') el.classList.toggle('has-items', kpiNeedsRootCount > 0);
+        if (f === 'working') el.classList.toggle('has-items', kpiActiveWorkingCount > 0);
+        if (f === 'just_done') el.classList.toggle('has-items', kpiJustDoneRootCount > 0);
+        if (f === 'closable') el.classList.toggle('has-items', kpiClosableRootCount > 0);
+      });
 
       activeWorkItems.sort((a, b) => (a.bestScore - b.bestScore) || (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
       closableWorkItems.sort((a, b) => (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
@@ -2310,7 +2361,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.8.0';
+      const curVer = u?.currentVersion || snap?.version || '2.8.1';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2736,6 +2787,7 @@
         return;
       }
       if (action === 'focus') {
+        ev.stopPropagation();
         if (target.closest('#hoverCard')) hideHoverCard();
         const key = target.getAttribute('data-key') || '';
         const liveEntry = key ? (hoverEntryMap.get(key) || (state.snapshot?.entries || []).find((x) => x.key === key)) : null;
@@ -2887,7 +2939,7 @@
           <div class="hover-tree-node${cls}" style="padding-left:${indentPx}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}">
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
-                ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : ''}
+                ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : '<span class="kind-badge home" style="border-color:var(--accent-blue-border);color:var(--accent-blue)">父</span>'}
                 ${svgKindBadge(kind)}
                 <span class="hover-tree-name">${esc(shortNameOf(node.name))}</span>
               </div>
