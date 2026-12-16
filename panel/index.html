@@ -200,7 +200,6 @@
         flex-shrink: 0;
       }
       .inline-drawer { display: none !important; }
-      .expand-btn { display: none !important; }
     }
 
     .toolbar { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
@@ -358,14 +357,23 @@
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       padding-right: 2px;
     }
-    .item-foot {
+    .item-metrics {
       margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14);
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
-      font-size: 10.5px; color: var(--muted); height: 28px;
+      font-size: 10.5px; color: var(--muted); height: 26px;
     }
-    .item-meta {
-      display: flex; align-items: center; flex-wrap: nowrap; gap: 6px;
-      min-width: 0; flex: 1; overflow: hidden;
+    .item-metrics-tags {
+      display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap;
+    }
+    .item-foot {
+      margin-top: 6px;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
+      font-size: 10.5px; color: var(--muted); height: 24px;
+    }
+    .item-subinfo {
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      min-width: 0; flex: 1; font-size: 10.5px; color: var(--muted); opacity: 0.88;
+      font-variant-numeric: tabular-nums;
     }
     .time-meta {
       white-space: nowrap;
@@ -373,6 +381,7 @@
       text-overflow: ellipsis;
       font-variant-numeric: tabular-nums;
       min-width: 0;
+      flex: 1;
     }
     .time-meta.live { color: #22c55e; font-weight: 600; }
     .time-meta.waiting { color: #818cf8; }
@@ -388,60 +397,6 @@
     .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-compacted { color: #16a34a; background: rgba(34, 197, 94, 0.14); font-weight: 600; }
     .item-ops { display: flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap; }
-
-    .expand-btn {
-      appearance: none;
-      height: 22px;
-      padding: 0 7px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 500;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      white-space: nowrap;
-      transition: background 0.14s, border-color 0.14s, color 0.14s;
-    }
-    .expand-btn:hover { background: var(--card-hover); color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
-    .expand-btn.open { border-color: var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue); }
-
-    .child-detail-btn {
-      appearance: none;
-      height: 18px;
-      padding: 0 6px;
-      border-radius: 4px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--muted);
-      font-size: 9.5px;
-      font-weight: 500;
-      cursor: pointer;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      white-space: nowrap;
-      transition: background 0.12s, border-color 0.12s, color 0.12s;
-    }
-    .child-detail-btn:hover { background: var(--card-hover); color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
-    .child-detail-btn.open { border-color: var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue); }
-
-    .child-detail-inline {
-      margin-top: 4px;
-      padding: 8px 10px;
-      border-radius: 6px;
-      background: rgba(37, 99, 235, 0.055);
-      border: 1px solid var(--accent-blue-border);
-      display: flex;
-      flex-direction: column;
-      gap: 5px;
-      cursor: default;
-    }
 
     /* Dedicated fixed single-line subtask bar (only rendered on tasks with subtasks; never wraps) */
     .card-subbar {
@@ -1029,7 +984,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.7.6</span>
+            <span id="setCurrentVer">v2.7.7</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1110,7 +1065,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.6</span>
+      <span id="footerTime">v2.7.7</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1141,7 +1096,6 @@
       lastSettingsHtml: '',
       lastVisSyncAt: 0,
       expandedKeys: new Set(),
-      expandedChildKeys: new Set(),
       wideActiveKey: null,
       widePinned: false,
     };
@@ -1358,42 +1312,45 @@
       if (isActivelyWorking(e)) {
         const st = resolveStartAt(e);
         const parts = [];
-        if (st) parts.push(fmtClockShort(st));
+        if (st) parts.push(`${fmtClockShort(st)} 开始`);
         if (durStr) parts.push(`已跑 ${durStr}`);
         return parts.length > 0 ? `⚡ ${parts.join(' · ')}` : '⚡ 工作中';
       }
       if (isWaitingParent(e)) {
         const ts = e.lastTurnCompletedAt || e.updatedAt;
-        return ts ? `⏳ ${fmtClockShort(ts)} 派发` : '⏳ 等待回流';
+        const parts = [];
+        if (ts) parts.push(`${fmtClockShort(ts)} 派发`);
+        if (durStr) parts.push(`耗时 ${durStr}`);
+        return parts.length > 0 ? `⏳ ${parts.join(' · ')}` : '⏳ 等待回流';
       }
       const doneAt = resolveCompletedAt(e);
       if (e.bucket === 'just_done') {
         if (isJustDoneAged(e)) {
           const parts = [fmtRelative(doneAt || e.updatedAt)];
-          if (durStr) parts.push(durStr);
+          if (durStr) parts.push(`耗时 ${durStr}`);
           return parts.join(' · ');
         }
         const parts = [];
         if (doneAt) parts.push(`${fmtClockShort(doneAt)} 完成`);
-        if (durStr) parts.push(durStr);
+        if (durStr) parts.push(`耗时 ${durStr}`);
         return parts.join(' · ') || fmtRelative(e.updatedAt);
       }
       if (e.bucket === 'closable') {
         const parts = [];
         if (doneAt) parts.push(`${fmtClockShort(doneAt)} 完成`);
-        if (durStr) parts.push(durStr);
+        if (durStr) parts.push(`耗时 ${durStr}`);
         return parts.join(' · ') || fmtRelative(e.updatedAt);
       }
       if (e.bucket === 'home_idle') {
         if (!doneAt) return '空闲';
         const parts = [`${fmtClockShort(doneAt)} 完成`];
-        if (durStr) parts.push(durStr);
+        if (durStr) parts.push(`耗时 ${durStr}`);
         return parts.join(' · ');
       }
       const ts = doneAt || e.updatedAt;
       const parts = [];
-      if (ts) parts.push(fmtClockShort(ts));
-      if (durStr) parts.push(durStr);
+      if (ts) parts.push(`${fmtClockShort(ts)} 更新`);
+      if (durStr) parts.push(`耗时 ${durStr}`);
       return parts.join(' · ') || fmtRelative(e.updatedAt);
     }
 
@@ -1734,9 +1691,33 @@
         }
       }
 
-      if (!wideMode) {
-        ops.push(`<button type="button" class="expand-btn${isExpanded ? ' open' : ''}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${isExpanded ? '收起详情' : '原位展开任务详情与子任务'}">${isExpanded ? '收起' : '详情'}</button>`);
+      const metricTags = [];
+      if (e.itemNumber) {
+        if (e.itemStatus === 'needs_you') {
+          metricTags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)}</span>`);
+        } else {
+          metricTags.push(`<span class="tag">#${esc(e.itemNumber)}</span>`);
+        }
       }
+      if (e.toolName && isActivelyWorking(e)) {
+        metricTags.push(`<span class="tag" style="color:#22c55e;background:rgba(34,197,94,0.14)">⚙ ${esc(e.toolName)}</span>`);
+      }
+      if (ctxTag) metricTags.push(ctxTag);
+
+      const subInfoParts = [];
+      if (e.delegatedFrom) {
+        subInfoParts.push(`来自 ${shortNameOf(e.delegatedFrom)}`);
+      }
+      if ((e.turnCount || 0) > 1) {
+        const totalMs = (e.totalActiveDurationMs || 0) + (isActivelyWorking(e) && resolveDurationMs(e) ? resolveDurationMs(e) : 0);
+        subInfoParts.push(totalMs > 0 ? `共 ${e.turnCount} 轮 · 累计 ${fmtDuration(totalMs)}` : `共 ${e.turnCount} 轮`);
+      } else if (e.agentType) {
+        subInfoParts.push(e.agentType);
+      }
+      if (subInfoParts.length === 0 && typeof e.contextPercent === 'number' && e.contextPercent > 0) {
+        subInfoParts.push(`上下文 ${e.contextPercent}%`);
+      }
+      const subInfoText = subInfoParts.join(' · ');
 
       const agedDone = isJustDoneAged(e);
       const activeWork = isActivelyWorking(e);
@@ -1759,13 +1740,16 @@
               <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
             </div>
             ${displayBody ? `<div class="item-msg">${esc(displayBody)}</div>` : ''}
-            <div class="item-foot">
-              <div class="item-meta">
-                <span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>
-                ${ctxTag}
-              </div>
-              <div class="item-ops">${ops.join('')}</div>
+            <div class="item-metrics">
+              <span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>
+              ${metricTags.length > 0 ? `<span class="item-metrics-tags">${metricTags.join('')}</span>` : ''}
             </div>
+            ${ops.length > 0 ? `
+              <div class="item-foot">
+                <span class="item-subinfo">${esc(subInfoText)}</span>
+                <div class="item-ops">${ops.join('')}</div>
+              </div>
+            ` : ''}
             ${subbarHtml}
           </div>
           ${inlineDrawerHtml}
@@ -1958,9 +1942,6 @@
       // Clean stale expanded keys that disappeared
       for (const k of Array.from(state.expandedKeys)) {
         if (!byKey.has(k)) state.expandedKeys.delete(k);
-      }
-      for (const k of Array.from(state.expandedChildKeys)) {
-        if (!byKey.has(k)) state.expandedChildKeys.delete(k);
       }
 
       const workItemHtmlParts = [];
@@ -2192,7 +2173,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.6';
+      const curVer = u?.currentVersion || snap?.version || '2.7.7';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2611,21 +2592,6 @@
         }
         return;
       }
-      if (action === 'toggleChildDetail') {
-        ev.stopPropagation();
-        const ck = target.getAttribute('data-child-key') || '';
-        if (!ck || !hoverEntryMap.has(ck)) return;
-        if (state.expandedChildKeys.has(ck)) state.expandedChildKeys.delete(ck);
-        else state.expandedChildKeys.add(ck);
-        if (target.closest('#hoverCard')) {
-          refreshOpenHoverCard();
-        } else {
-          state.lastTreeHtml = '';
-          state.lastWideHtml = '';
-          render();
-        }
-        return;
-      }
       if (action === 'toggleWidePin') {
         ev.stopPropagation();
         state.widePinned = !state.widePinned;
@@ -2633,7 +2599,6 @@
         return;
       }
       if (action === 'focus') {
-        if (target.closest('.child-detail-inline')) return;
         if (target.closest('#hoverCard')) hideHoverCard();
         const res = await rpc('focus', {
           key: target.getAttribute('data-key') || '',
@@ -2742,25 +2707,6 @@
       return rows;
     }
 
-    function buildChildInlineDetailHtml(node) {
-      if (!node) return '';
-      const timingHtml = buildTimingBlockHtml(node);
-      const metaHtml = buildHoverMetaHtml(node);
-      const titleTxt = resolveHumanTitle(node);
-      const routeText = node.delegatedFrom
-        ? `${shortNameOf(node.delegatedFrom)} → ${shortNameOf(node.name)}`
-        : '';
-      return `
-        <div class="child-detail-inline" data-stop-focus="1">
-          ${routeText ? `<div class="hover-route">派发：${esc(routeText)}</div>` : ''}
-          <div class="hover-title" style="font-size:11.5px">${esc(titleTxt)}</div>
-          ${node.lastMessage ? `<div class="hover-body compact">${esc(node.lastMessage)}</div>` : ''}
-          ${timingHtml}
-          ${metaHtml}
-        </div>
-      `;
-    }
-
     function buildHoverHierarchyHtml(rootEntry) {
       const rows = collectHoverTreeRows(rootEntry);
       if (rows.length <= 1) return '';
@@ -2774,8 +2720,7 @@
         const isWork = isActivelyWorking(node);
         const isWait = isWaitingParent(node);
         const isInt = node.bucket === 'interrupted';
-        const isChildExpanded = depth > 0 && state.expandedChildKeys.has(node.key);
-        const cls = `${isWork ? ' active-working' : (isWait ? ' waiting-parent' : '')}${isChildExpanded ? ' inspecting' : ''}`;
+        const cls = isWork ? ' active-working' : (isWait ? ' waiting-parent' : '');
         const indentPx = 10 + Math.min(depth, 3) * 12;
         const kind = !node.isBot ? 'worker' : (depth > 0 ? 'call-bot' : (node.isHome ? 'home' : 'temp'));
         const dur = resolveDurationMs(node);
@@ -2786,6 +2731,7 @@
           subParts.push(`⚠ ${node.interruptReason}`);
         } else if (isWork) {
           subParts.push(dur !== null ? `⚡ 已跑 ${fmtDuration(dur)}` : '⚡ 正在干活');
+          if (node.toolName) subParts.push(`⚙ ${node.toolName}`);
         } else if (isWait) {
           subParts.push('⏳ 等待子任务回流');
         } else {
@@ -2793,11 +2739,9 @@
           if (dur !== null) subParts.push(fmtDuration(dur));
         }
         const nodeTags = [];
+        if (node.itemNumber) nodeTags.push(`<span class="tag">#${esc(node.itemNumber)}</span>`);
         const nodeCtx = renderContextTag(node, false);
         if (nodeCtx) nodeTags.push(nodeCtx);
-        if (depth > 0) {
-          nodeTags.push(`<button type="button" class="child-detail-btn${isChildExpanded ? ' open' : ''}" data-action="toggleChildDetail" data-child-key="${esc(node.key)}">${isChildExpanded ? '收起' : '详情'}</button>`);
-        }
         const row2Cls = isInt ? ' interrupted' : (isWork ? ' live' : (isWait ? ' waiting' : ''));
         const titleTxt = resolveHumanTitle(node);
         return `
@@ -2820,7 +2764,6 @@
                 ${nodeTags.length > 0 ? `<span class="hover-tree-tags">${nodeTags.join('')}</span>` : ''}
               </div>
             ` : ''}
-            ${isChildExpanded ? buildChildInlineDetailHtml(node) : ''}
           </div>
         `;
       }).join('');
@@ -2829,7 +2772,7 @@
         <div class="hover-tree">
           <div class="hover-tree-head">
             <span>任务层级链路（${esc(statParts.join(' · '))}）</span>
-            <span class="hover-tree-hint">点详情看内容 · 点行直达 ↗</span>
+            <span class="hover-tree-hint">点击任意项直达 ↗</span>
           </div>
           <div class="hover-tree-list">${nodesHtml}</div>
         </div>
