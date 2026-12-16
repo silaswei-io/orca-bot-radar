@@ -45,8 +45,8 @@
       display: flex;
       flex-direction: column;
       height: 100vh;
-      padding: 10px 10px 8px;
-      gap: 8px;
+      padding: 12px 12px 10px;
+      gap: 9px;
     }
 
     /* Header */
@@ -82,7 +82,7 @@
     .kpi {
       position: relative;
       appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--fg);
-      border-radius: 8px; padding: 6px 1px 5px; text-align: center; cursor: pointer;
+      border-radius: 8px; padding: 7px 2px 6px; text-align: center; cursor: pointer;
       display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
       transition: background 0.14s, border-color 0.14s;
     }
@@ -134,12 +134,74 @@
       background: rgba(20, 184, 166, 0.035);
     }
 
+    /* Responsive Workspace Split (Wide >=560px: Left Detail/Subtask Pane + Right List; Narrow: In-place Accordion) */
+    .workspace-split {
+      flex: 1;
+      min-height: 0;
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .workspace-split.open { display: flex; }
+
+    .side-inspector {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 13px 14px;
+    }
+    .side-inspector-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .side-inspector-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.2px;
+    }
+    .side-inspector-empty {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 24px 12px;
+      line-height: 1.6;
+    }
+
     /* Tree List View */
     .list-shell {
-      flex: 1; min-height: 0; display: none; flex-direction: column; gap: 8px;
-      overflow-y: auto; padding-right: 2px;
+      flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 9px;
+      overflow-y: auto; padding-right: 4px;
     }
-    .list-shell.open { display: flex; }
+
+    @media (min-width: 560px) {
+      .workspace-split.open {
+        flex-direction: row;
+        align-items: stretch;
+        gap: 10px;
+      }
+      .side-inspector {
+        display: flex;
+        width: clamp(256px, 44%, 368px);
+        flex-shrink: 0;
+      }
+      .inline-drawer { display: none !important; }
+      .expand-btn { display: none !important; }
+    }
 
     .toolbar { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
     .search {
@@ -202,34 +264,51 @@
     .head-status-ico.home_idle { color: var(--muted); }
     .kind-badge {
       display: inline-flex; align-items: center; gap: 3px;
-      font-size: 9.5px; font-weight: 500; padding: 0 4px; height: 16px; border-radius: 4px;
+      font-size: 10px; font-weight: 500; padding: 0 5px; height: 18px; border-radius: 4px;
       flex-shrink: 0; white-space: nowrap;
       border: 1px solid var(--border); background: var(--card); color: var(--muted);
     }
     .kind-badge svg { width: 9.5px; height: 9.5px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .kind-badge.home { background: rgba(148, 163, 184, 0.14); border-color: transparent; color: var(--fg); font-weight: 600; }
 
+    .work-item-wrap {
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
     .tree-item {
-      position: relative; padding: 6px 8px; border-radius: 7px;
+      position: relative; padding: 10px 12px; border-radius: 9px;
       border: 1px solid var(--border); background: var(--card); cursor: pointer;
-      transition: border-color 0.14s, background 0.14s;
+      transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
     }
     .tree-item:hover { border-color: rgba(148, 163, 184, 0.55); background: var(--card-hover); }
+    .tree-item.is-previewing {
+      border-color: var(--accent-blue-border);
+      box-shadow: 0 0 0 1px var(--accent-blue-border);
+    }
+    .tree-item.is-expanded {
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+      border-bottom-color: transparent;
+    }
     .tree-item.kind-temp { border-style: solid; }
     .tree-item.kind-call-bot { border-style: solid; background: var(--bg); }
     .tree-item.kind-worker { border-style: dashed; background: var(--bg); }
 
     /* Urgent & Active Working states get unmistakable visual distinction */
-    .tree-item.interrupted { border-left: 2.5px solid var(--danger); }
-    .tree-item.needs_you { border-left: 2.5px solid var(--warn); }
+    .tree-item.interrupted { border-left: 3px solid var(--danger); padding-left: 11px; }
+    .tree-item.needs_you { border-left: 3px solid var(--warn); padding-left: 11px; }
     .tree-item.waiting-parent {
-      border-left: 2.5px solid rgba(129, 140, 248, 0.65);
+      border-left: 3px solid rgba(129, 140, 248, 0.65);
+      padding-left: 11px;
       border-color: rgba(99, 102, 241, 0.34);
       background: rgba(99, 102, 241, 0.04);
     }
     .tree-item.active-working {
       border-color: rgba(34, 197, 94, 0.58);
       border-left: 3px solid #22c55e;
+      padding-left: 11px;
       background: linear-gradient(90deg, rgba(34, 197, 94, 0.15) 0%, rgba(34, 197, 94, 0.045) 55%, var(--card) 100%);
       box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.14), 0 2px 10px rgba(34, 197, 94, 0.12);
     }
@@ -242,7 +321,7 @@
       left: 0;
       right: 0;
       height: 2px;
-      border-radius: 6px 6px 0 0;
+      border-radius: 8px 8px 0 0;
       overflow: hidden;
       pointer-events: none;
     }
@@ -262,63 +341,93 @@
     .inline-bot-prefix {
       font-size: 10px; font-weight: 600; color: var(--muted);
       background: rgba(148, 163, 184, 0.12);
-      padding: 0 5px; height: 16px; line-height: 16px; border-radius: 4px;
-      flex-shrink: 0; white-space: nowrap; max-width: 98px;
+      padding: 0 6px; height: 18px; line-height: 18px; border-radius: 4px;
+      flex-shrink: 0; white-space: nowrap; max-width: 104px;
       overflow: hidden; text-overflow: ellipsis;
     }
     .inline-bot-prefix.root {
       color: var(--fg);
       background: rgba(148, 163, 184, 0.16);
-      max-width: 106px;
+      max-width: 110px;
     }
 
-    .item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .item-title { font-size: 11.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+    .item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .item-title { font-size: 12px; font-weight: 500; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
     .item-msg {
-      margin-top: 2px; font-size: 11px; color: var(--muted); opacity: 0.88;
+      margin-top: 5px; font-size: 11.5px; line-height: 1.5; color: var(--muted); opacity: 0.9;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      padding-right: 2px;
     }
-    .item-foot { margin-top: 4px; display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); min-height: 18px; }
-    .item-meta { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+    .item-foot {
+      margin-top: 7px; padding-top: 6px; border-top: 1px solid rgba(148, 163, 184, 0.14);
+      display: flex; align-items: center; justify-content: space-between; gap: 6px 8px; flex-wrap: wrap;
+      font-size: 10.5px; color: var(--muted); min-height: 22px;
+    }
+    .item-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 6px; min-width: 0; flex: 1; }
     .time-meta {
       white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
       font-variant-numeric: tabular-nums;
-      min-width: 0;
+      flex-shrink: 0;
     }
     .time-meta.live { color: #22c55e; font-weight: 600; }
     .time-meta.waiting { color: #818cf8; }
-    .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; flex-shrink: 0; }
+    .tag {
+      display: inline-flex; align-items: center;
+      padding: 1px 6px; border-radius: 5px; font-size: 10px; line-height: 1.45;
+      background: rgba(148, 163, 184, 0.13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      max-width: 116px; flex-shrink: 0;
+    }
     .tag.ctx-ok { color: var(--muted); background: rgba(148, 163, 184, 0.12); font-variant-numeric: tabular-nums; }
     .tag.ctx-warn { color: var(--accent-blue); background: var(--accent-blue-bg); font-variant-numeric: tabular-nums; }
     .tag.ctx-high { color: var(--warn); background: var(--warn-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-compacted { color: #16a34a; background: rgba(34, 197, 94, 0.14); font-weight: 600; }
-    .item-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .item-ops { display: flex; align-items: center; gap: 5px; flex-shrink: 0; margin-left: auto; }
+
+    .expand-btn {
+      appearance: none;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 10px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      white-space: nowrap;
+      transition: background 0.14s, border-color 0.14s, color 0.14s;
+    }
+    .expand-btn:hover { background: var(--card-hover); color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
+    .expand-btn.open { border-color: var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue); }
 
     .child-pill {
       appearance: none;
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      height: 17px;
-      padding: 0 6px;
+      height: 20px;
+      padding: 0 8px;
       border-radius: 999px;
       border: 1px solid var(--border);
       background: rgba(148, 163, 184, 0.12);
       color: var(--muted);
-      font-size: 9.5px;
+      font-size: 10px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
-      max-width: 158px;
+      max-width: 196px;
       overflow: hidden;
       text-overflow: ellipsis;
       flex-shrink: 0;
       transition: background 0.14s, border-color 0.14s, color 0.14s;
     }
     .child-pill:hover { background: var(--card-hover); color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
+    .child-pill.expanded { border-color: var(--accent-blue-border); box-shadow: 0 0 0 1px var(--accent-blue-border); }
     .child-pill.live {
       color: #22c55e;
       background: rgba(34, 197, 94, 0.15);
@@ -331,50 +440,60 @@
       border-color: rgba(245, 158, 11, 0.42);
     }
 
-    /* Interactive Hover Preview & Hierarchy Popover */
-    .hover-card {
-      position: fixed;
-      left: 8px;
-      right: 8px;
-      z-index: 999;
-      pointer-events: none;
-      opacity: 0;
-      transform: translateY(3px);
-      transition: opacity 0.12s ease, transform 0.12s ease;
-      background: var(--card);
-      border: 1px solid rgba(148, 163, 184, 0.42);
-      border-radius: 10px;
-      padding: 9px 10px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+    /* Non-occluding Inline Accordion Drawer (Narrow Mode) & Shared Detail/Hierarchy Styles */
+    .inline-drawer {
       display: flex;
       flex-direction: column;
-      gap: 6px;
-      max-height: 74vh;
-      overflow-y: auto;
+      gap: 9px;
+      padding: 12px 13px;
+      background: var(--card);
+      border: 1px solid rgba(148, 163, 184, 0.34);
+      border-top: 1px dashed var(--border);
+      border-radius: 0 0 9px 9px;
     }
-    .hover-card.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
-    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10.5px; color: var(--muted); }
+    .work-item-wrap.active-working .inline-drawer {
+      border-color: rgba(34, 197, 94, 0.45);
+      border-left: 3px solid #22c55e;
+      border-top: 1px dashed rgba(34, 197, 94, 0.32);
+      padding-left: 12px;
+    }
+    .work-item-wrap.waiting-parent .inline-drawer {
+      border-color: rgba(99, 102, 241, 0.34);
+      border-left: 3px solid rgba(129, 140, 248, 0.65);
+      border-top: 1px dashed rgba(99, 102, 241, 0.28);
+      padding-left: 12px;
+    }
+    .work-item-wrap.interrupted .inline-drawer {
+      border-left: 3px solid var(--danger);
+      padding-left: 12px;
+    }
+    .work-item-wrap.needs_you .inline-drawer {
+      border-left: 3px solid var(--warn);
+      padding-left: 12px;
+    }
+    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
     .hover-head-left { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
     .hover-bot { font-weight: 600; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .hover-route { font-size: 10.5px; color: var(--info); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .hover-title { font-size: 12px; font-weight: 600; color: var(--fg); line-height: 1.4; word-break: break-word; }
+    .hover-route { font-size: 11px; color: var(--info); line-height: 1.45; word-break: break-word; overflow-wrap: anywhere; }
+    .hover-title { font-size: 12.5px; font-weight: 600; color: var(--fg); line-height: 1.5; word-break: break-word; overflow-wrap: anywhere; }
     .hover-human {
-      font-size: 11px; color: var(--fg); opacity: 0.9; line-height: 1.4;
-      padding: 4px 7px; border-radius: 6px;
+      font-size: 11.5px; color: var(--fg); opacity: 0.92; line-height: 1.5;
+      padding: 7px 10px; border-radius: 7px;
       background: rgba(148, 163, 184, 0.08);
-      border-left: 2px solid var(--accent-blue);
-      word-break: break-word;
+      border-left: 2.5px solid var(--accent-blue);
+      word-break: break-word; overflow-wrap: anywhere;
     }
     .hover-body {
-      font-size: 11.5px; color: var(--muted); line-height: 1.48; word-break: break-word;
+      font-size: 11.5px; color: var(--muted); line-height: 1.58; padding: 1px 2px;
+      word-break: break-word; overflow-wrap: anywhere;
       display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
     }
     .hover-body.compact { -webkit-line-clamp: 3; }
     .hover-tree {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      padding: 6px 7px;
+      gap: 6px;
+      padding: 9px 10px;
       border-radius: 8px;
       background: rgba(148, 163, 184, 0.06);
       border: 1px solid var(--border);
@@ -384,7 +503,7 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      font-size: 10px;
+      font-size: 10.5px;
       font-weight: 600;
       color: var(--muted);
       padding: 0 2px 2px;
@@ -393,17 +512,18 @@
     .hover-tree-list {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      max-height: 230px;
+      gap: 6px;
+      max-height: 240px;
       overflow-y: auto;
+      padding-right: 2px;
     }
     .hover-tree-node {
       position: relative;
       display: flex;
       flex-direction: column;
-      gap: 2px;
-      padding: 5px 7px;
-      border-radius: 6px;
+      gap: 4px;
+      padding: 8px 10px;
+      border-radius: 7px;
       border: 1px solid var(--border);
       background: var(--card);
       cursor: pointer;
@@ -415,33 +535,33 @@
     }
     .hover-tree-node.active-working {
       border-color: rgba(34, 197, 94, 0.55);
-      border-left: 2.5px solid #22c55e;
+      border-left: 3px solid #22c55e;
       background: linear-gradient(90deg, rgba(34, 197, 94, 0.13) 0%, var(--card) 75%);
     }
     .hover-tree-node.active-working:hover { border-color: rgba(34, 197, 94, 0.85); }
     .hover-tree-node.waiting-parent {
-      border-left: 2.5px solid rgba(129, 140, 248, 0.65);
+      border-left: 3px solid rgba(129, 140, 248, 0.65);
       border-color: rgba(99, 102, 241, 0.34);
     }
     .hover-tree-row1 {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 5px;
+      gap: 6px;
       min-width: 0;
     }
     .hover-tree-left {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       min-width: 0;
       flex: 1;
-      font-size: 11px;
+      font-size: 11.5px;
     }
     .hover-tree-branch { color: var(--muted); font-size: 10.5px; flex-shrink: 0; opacity: 0.75; }
     .hover-tree-name { font-weight: 600; color: var(--fg); flex-shrink: 0; white-space: nowrap; }
     .hover-tree-title { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-    .hover-tree-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .hover-tree-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
     .hover-tree-go { font-size: 10.5px; color: var(--muted); opacity: 0.6; transition: opacity 0.12s, color 0.12s; }
     .hover-tree-node:hover .hover-tree-go { opacity: 1; color: var(--accent-blue); }
     .hover-tree-node.inspecting {
@@ -454,7 +574,8 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      font-size: 10px;
+      flex-wrap: wrap;
+      font-size: 10.5px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       min-width: 0;
@@ -469,7 +590,7 @@
     .hover-tree-tags {
       display: inline-flex;
       align-items: center;
-      gap: 4px;
+      gap: 5px;
       flex-shrink: 0;
     }
     .hover-tree-row2.live .hover-tree-sub { color: #22c55e; font-weight: 500; }
@@ -478,10 +599,10 @@
     .hover-node-detail {
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 7px;
     }
     .hover-node-detail.is-child {
-      padding: 6px 7px;
+      padding: 10px 11px;
       border-radius: 8px;
       background: rgba(37, 99, 235, 0.06);
       border: 1px solid var(--accent-blue-border);
@@ -490,8 +611,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      font-size: 10.5px;
+      gap: 8px;
+      font-size: 11px;
       color: var(--muted);
     }
     .hover-detail-who {
@@ -505,44 +626,44 @@
     .hover-timing {
       display: flex;
       flex-direction: column;
-      gap: 5px;
-      padding: 6px 8px;
-      border-radius: 7px;
+      gap: 6px;
+      padding: 9px 11px;
+      border-radius: 8px;
       background: rgba(148, 163, 184, 0.07);
       border: 1px solid var(--border);
     }
     .hover-timing-grid {
       display: grid;
       grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(56px, 0.75fr);
-      gap: 6px;
+      gap: 8px;
     }
     .hover-timing-cell {
       display: flex;
       flex-direction: column;
-      gap: 1px;
+      gap: 2px;
       min-width: 0;
     }
     .hover-timing-label {
-      font-size: 9.5px;
+      font-size: 10px;
       color: var(--muted);
-      line-height: 1.25;
+      line-height: 1.3;
     }
     .hover-timing-val {
-      font-size: 10.5px;
+      font-size: 11px;
       font-weight: 600;
       color: var(--fg);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
-      line-height: 1.3;
+      line-height: 1.35;
     }
     .hover-timing-val.live { color: var(--ok); }
     .hover-timing-sub {
-      font-size: 10px;
+      font-size: 10.5px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
-      padding-top: 4px;
+      padding-top: 6px;
       border-top: 1px dashed var(--border);
       white-space: nowrap;
       overflow: hidden;
@@ -551,18 +672,20 @@
     .hover-timing-wait {
       font-size: 10.5px;
       font-weight: 500;
+      line-height: 1.45;
       color: #818cf8;
-      padding-top: 4px;
+      padding-top: 6px;
       border-top: 1px dashed rgba(99, 102, 241, 0.32);
     }
     .hover-meta {
-      display: flex; flex-wrap: wrap; gap: 4px 6px; padding-top: 4px;
-      border-top: 1px solid var(--border); font-size: 10px; color: var(--muted);
+      display: flex; flex-wrap: wrap; gap: 5px 8px; padding-top: 7px;
+      border-top: 1px solid var(--border); font-size: 10.5px; line-height: 1.45; color: var(--muted);
+      overflow-wrap: anywhere;
     }
 
     .badge {
-      display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600;
-      padding: 1px 6px; border-radius: 999px; flex-shrink: 0; white-space: nowrap;
+      display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; line-height: 1.35;
+      padding: 2px 7px; border-radius: 999px; flex-shrink: 0; white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
     .badge.interrupted { background: var(--danger-bg); color: var(--danger); }
@@ -613,7 +736,7 @@
     .mini-btn.danger { border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.09); color: var(--danger); }
     .mini-btn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.5); }
 
-    .fold-box { border: 1px dashed var(--border); border-radius: var(--radius); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
+    .fold-box { border: 1px dashed var(--border); border-radius: var(--radius); padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; }
     .fold-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); cursor: pointer; user-select: none; }
     .fold-head:hover { color: var(--fg); }
 
@@ -638,10 +761,10 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 10px;
+      padding: 12px 13px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 9px;
     }
     .settings-card-title {
       font-size: 11px; font-weight: 600; color: var(--muted);
@@ -798,17 +921,20 @@
 
     <div id="toast" class="toast"></div>
 
-    <!-- Default: Hierarchical Tree List View -->
-    <div id="listShell" class="list-shell open">
-      <div class="toolbar">
-        <input id="searchInput" class="search" type="search" placeholder="搜 Bot / 任务..." />
-        <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
-        <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
-        <button id="btnAckAllDone" class="batch-retry-btn" title="将所有未读完成提醒标记为已读">全部已读</button>
-        <button id="btnBatchClose" class="batch-btn" title="自动聚焦并批量关闭所有可安全关闭的对话/标签">批量关闭 (0)</button>
-      </div>
-      <div id="treeContent" style="display:flex;flex-direction:column;gap:7px">
-        <div class="empty">正在扫描所有 Bot 对话状态...</div>
+    <!-- Default: Responsive Workspace (Wide >=560px: Left Detail/Subtask Pane + Right List; Narrow: In-place Accordion) -->
+    <div id="workspaceSplit" class="workspace-split open">
+      <aside id="sideInspector" class="side-inspector" aria-label="任务详情与子任务"></aside>
+      <div id="listShell" class="list-shell">
+        <div class="toolbar">
+          <input id="searchInput" class="search" type="search" placeholder="搜 Bot / 任务..." />
+          <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
+          <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
+          <button id="btnAckAllDone" class="batch-retry-btn" title="将所有未读完成提醒标记为已读">全部已读</button>
+          <button id="btnBatchClose" class="batch-btn" title="自动聚焦并批量关闭所有可安全关闭的对话/标签">批量关闭 (0)</button>
+        </div>
+        <div id="treeContent" style="display:flex;flex-direction:column;gap:8px;padding-bottom:4px">
+          <div class="empty">正在扫描所有 Bot 对话状态...</div>
+        </div>
       </div>
     </div>
 
@@ -826,7 +952,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.7.4</span>
+            <span id="setCurrentVer">v2.7.5</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -907,10 +1033,9 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.4</span>
+      <span id="footerTime">v2.7.5</span>
     </div>
   </div>
-  <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
 
   <script>
     const state = {
@@ -932,23 +1057,24 @@
       approveCmd: '',
       batchProgress: { running: false, current: 0, total: 0, title: '' },
       lastTreeHtml: '',
+      lastWideHtml: '',
       lastRefreshHtml: '',
       lastNotifyHtml: '',
       lastSettingsHtml: '',
       lastVisSyncAt: 0,
+      expandedKeys: new Set(),
+      inlineInspectMap: new Map(),
+      wideActiveKey: null,
+      widePinned: false,
+      wideInspectKey: null,
     };
 
     const $ = (id) => document.getElementById(id);
-    const hoverCardEl = $('hoverCard');
-    let hoverShowTimer = null;
-    let hoverHideTimer = null;
-    let hoverAnchorEl = null;
-    let hoverActiveKey = null;
-    let hoverInspectKey = null;
-    let hoverPendingKey = null;
-    let hoverPointerInsideCard = false;
-    let lastPointerX = -1;
-    let lastPointerY = -1;
+    const WIDE_BREAKPOINT = 560;
+    const isWideLayout = () => window.innerWidth >= WIDE_BREAKPOINT;
+    let wideHoverTimer = null;
+    let wideHoverPendingKey = null;
+    let rootWorkKeys = [];
     let toastTimer = null;
 
     function showToast(msg) {
@@ -1381,6 +1507,66 @@
       return e.isHome ? '主对话' : (rawTitle || '未命名会话');
     }
 
+    function buildNativeTextSummary(e, descendants = []) {
+      if (!e) return '';
+      const lines = [];
+      const botShort = shortNameOf(e.name);
+      const statusText = bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e);
+      const ctxText = e.justCompacted
+        ? '已压缩'
+        : (typeof e.contextTokens === 'number' && e.contextTokens > 0
+          ? `${fmtTokens(e.contextTokens)}${e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : ''}${typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : ''}`
+          : '');
+      const headParts = [botShort, statusText];
+      if (ctxText) headParts.push(`上下文 ${ctxText}`);
+      if (e.toolName && isActivelyWorking(e)) headParts.push(`工具 ${e.toolName}`);
+      lines.push(headParts.filter(Boolean).join(' · '));
+
+      if (e.delegatedFrom) {
+        lines.push(`派发：${shortNameOf(e.delegatedFrom)} → ${botShort}`);
+      }
+      const titleTxt = resolveHumanTitle(e);
+      if (titleTxt) lines.push(`任务：${titleTxt}`);
+      if (e.lastHumanPrompt && e.lastHumanPrompt !== titleTxt) {
+        lines.push(`需求：${e.lastHumanPrompt}`);
+      }
+      if (e.lastMessage) {
+        const msg = String(e.lastMessage).replace(/\s+/g, ' ').trim();
+        lines.push(`动态：${msg.length > 140 ? `${msg.slice(0, 140)}…` : msg}`);
+      }
+
+      const startAt = resolveStartAt(e);
+      const doneAt = resolveCompletedAt(e);
+      const durMs = resolveDurationMs(e);
+      const timeParts = [];
+      if (startAt) timeParts.push(`开始 ${fmtDateTimeFull(startAt)}`);
+      if (isActivelyWorking(e)) {
+        if (durMs !== null) timeParts.push(`已跑 ${fmtDuration(durMs)}`);
+      } else {
+        if (doneAt) timeParts.push(`结束 ${fmtDateTimeFull(doneAt)}`);
+        if (durMs !== null) timeParts.push(`耗时 ${fmtDuration(durMs)}`);
+      }
+      if (timeParts.length > 0) lines.push(`时间：${timeParts.join(' · ')}`);
+
+      if (e.interruptReason) lines.push(`异常：${e.interruptReason}`);
+
+      if (Array.isArray(descendants) && descendants.length > 0) {
+        lines.push(`子任务（${descendants.length}）：`);
+        for (const d of descendants.slice(0, 6)) {
+          const dStatus = bucketLabel(d.bucket, d.rawState, d.waitingOnChildren, d.itemStatus, d);
+          const dDur = resolveDurationMs(d);
+          const dCtx = d.justCompacted ? '已压缩' : (d.contextTokens ? fmtTokens(d.contextTokens) : '');
+          const dParts = [`  └ ${shortNameOf(d.name)}`, dStatus];
+          if (dDur !== null) dParts.push(isActivelyWorking(d) ? `已跑 ${fmtDuration(dDur)}` : `耗时 ${fmtDuration(dDur)}`);
+          if (dCtx) dParts.push(dCtx);
+          if (d.toolName && isActivelyWorking(d)) dParts.push(d.toolName);
+          lines.push(dParts.join(' · '));
+        }
+        if (descendants.length > 6) lines.push(`  … 其余 ${descendants.length - 6} 项`);
+      }
+      return lines.join('\n');
+    }
+
     function renderChatItem(e, isDelegatedChild = false, groupCloseKeys = null, descendants = []) {
       hoverEntryMap.set(e.key, e);
       const isWorker = !e.isBot;
@@ -1400,19 +1586,27 @@
       const ctxTag = renderContextTag(e, false);
       if (ctxTag) tags.push(ctxTag);
 
-      // Compact child-hierarchy badge on main card (hover or click to inspect full tree & jump into any child)
+      // Compact child-hierarchy pill (Narrow: inline accordion expand; Wide: select/pin in left pane)
+      const wideMode = isWideLayout();
+      const isExpanded = !wideMode && state.expandedKeys.has(e.key);
+      const isPreviewing = wideMode && state.wideActiveKey === e.key;
+      const expandArrow = wideMode ? '←' : (isExpanded ? '▴' : '▾');
       let childPillHtml = '';
       if (Array.isArray(descendants) && descendants.length > 0) {
         const activeKids = descendants.filter(isActivelyWorking);
         const urgentKids = descendants.filter((d) => d.bucket === 'needs_you' || d.bucket === 'interrupted');
+        const pillTip = wideMode
+          ? '点击在左侧固定展示该任务的完整层级并直达子会话'
+          : (isExpanded ? '点击收起子任务层级与详情' : '点击原位顺推展开子任务层级（不遮挡下方任务）');
+        const expCls = isExpanded ? ' expanded' : '';
         if (urgentKids.length > 0) {
-          childPillHtml = `<button type="button" class="child-pill urgent" data-action="openHoverNow" data-key="${esc(e.key)}" title="悬停或点击展开任务层级并直达子会话">⚠ ${urgentKids.length} 子待处理 · 共${descendants.length}子</button>`;
+          childPillHtml = `<button type="button" class="child-pill urgent${expCls}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${esc(pillTip)}">⚠ ${urgentKids.length} 子待处理 · 共${descendants.length}子 ${expandArrow}</button>`;
         } else if (activeKids.length > 0) {
           const leadName = shortNameOf(activeKids[0].name);
           const leadText = activeKids.length > 1 ? `${leadName} 等${activeKids.length}个` : leadName;
-          childPillHtml = `<button type="button" class="child-pill live" data-action="openHoverNow" data-key="${esc(e.key)}" title="悬停或点击查看任务分配层级，点击任意子任务直接进入"><span class="dot radar"></span>${esc(leadText)} 工作中${descendants.length > 1 ? ` · 共${descendants.length}子` : ''}</button>`;
+          childPillHtml = `<button type="button" class="child-pill live${expCls}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${esc(pillTip)}"><span class="dot radar"></span>${esc(leadText)} 工作中${descendants.length > 1 ? ` · 共${descendants.length}子` : ''} ${expandArrow}</button>`;
         } else {
-          childPillHtml = `<button type="button" class="child-pill" data-action="openHoverNow" data-key="${esc(e.key)}" title="悬停或点击查看完整任务层级并直达子会话">↳ ${descendants.length} 子任务</button>`;
+          childPillHtml = `<button type="button" class="child-pill${expCls}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${esc(pillTip)}">↳ ${descendants.length} 子任务 ${expandArrow}</button>`;
         }
       }
 
@@ -1460,31 +1654,43 @@
         }
       }
 
+      if (!wideMode) {
+        ops.push(`<button type="button" class="expand-btn${isExpanded ? ' open' : ''}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${isExpanded ? '收起详情' : '原位展开详情与耗时（不遮挡下方卡片）'}">${isExpanded ? '收起 ▴' : '详情 ▾'}</button>`);
+      }
+
       const agedDone = isJustDoneAged(e);
       const activeWork = isActivelyWorking(e);
       const waitingParent = isWaitingParent(e);
       const stateCls = activeWork ? ' active-working' : (waitingParent ? ' waiting-parent' : '');
       const timeCls = activeWork ? ' live' : (waitingParent ? ' waiting' : '');
+      const inlineInspectKey = state.inlineInspectMap.get(e.key) || e.key;
+      const inlineDrawerHtml = isExpanded
+        ? `<div class="inline-drawer" data-drawer-root="${esc(e.key)}">${buildEntryDetailHtml(e, inlineInspectKey, 'inline')}</div>`
+        : '';
+      const cardTooltip = buildNativeTextSummary(e, descendants);
       return `
-        <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}${stateCls}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
-          ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
-          <div class="item-top">
-            <div class="item-title" style="display:flex;align-items:center;gap:4px">
-              ${svgKindBadge(sessionKind)}
-              ${inlinePrefix}
-              <span style="overflow:hidden;text-overflow:ellipsis">${esc(displayTitle)}</span>
+        <div class="work-item-wrap ${esc(e.bucket)}${stateCls}${isExpanded ? ' expanded' : ''}">
+          <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}${stateCls}${isExpanded ? ' is-expanded' : ''}${isPreviewing ? ' is-previewing' : ''}" title="${esc(cardTooltip)}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
+            ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
+            <div class="item-top">
+              <div class="item-title" style="display:flex;align-items:center;gap:5px">
+                ${svgKindBadge(sessionKind)}
+                ${inlinePrefix}
+                <span style="overflow:hidden;text-overflow:ellipsis">${esc(displayTitle)}</span>
+              </div>
+              <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
             </div>
-            <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
-          </div>
-          ${displayBody ? `<div class="item-msg">${esc(displayBody)}</div>` : ''}
-          <div class="item-foot">
-            <div class="item-meta">
-              ${childPillHtml}
-              <span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>
-              ${tags.join('')}
+            ${displayBody ? `<div class="item-msg">${esc(displayBody)}</div>` : ''}
+            <div class="item-foot">
+              <div class="item-meta">
+                ${childPillHtml}
+                <span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>
+                ${tags.join('')}
+              </div>
+              <div class="item-ops">${ops.join('')}</div>
             </div>
-            <div class="item-ops">${ops.join('')}</div>
           </div>
+          ${inlineDrawerHtml}
         </div>
       `;
     }
@@ -1667,6 +1873,18 @@
       const showAllClosable = state.showAllClosableItems || state.filterBucket === 'closable' || Boolean(q);
       const displayedClosable = showAllClosable ? closableWorkItems : closableWorkItems.slice(0, 6);
 
+      rootWorkKeys = [
+        ...activeWorkItems.map((i) => i.e.key),
+        ...displayedClosable.map((i) => i.e.key),
+      ];
+      // Clean stale expanded keys that disappeared
+      for (const k of Array.from(state.expandedKeys)) {
+        if (!byKey.has(k)) {
+          state.expandedKeys.delete(k);
+          state.inlineInspectMap.delete(k);
+        }
+      }
+
       const workItemHtmlParts = [];
       for (const item of activeWorkItems) workItemHtmlParts.push(renderRootWorkItem(item.e));
       for (const item of displayedClosable) workItemHtmlParts.push(renderRootWorkItem(item.e));
@@ -1739,24 +1957,21 @@
 
       const nextTreeHtml = blocks.join('');
       if (nextTreeHtml !== state.lastTreeHtml) {
+        const treeScrollMap = new Map();
+        $('treeContent').querySelectorAll('.inline-drawer').forEach((dr) => {
+          const rk = dr.getAttribute('data-drawer-root');
+          const tl = dr.querySelector('.hover-tree-list');
+          if (rk && tl) treeScrollMap.set(rk, tl.scrollTop);
+        });
         state.lastTreeHtml = nextTreeHtml;
         $('treeContent').innerHTML = nextTreeHtml;
-        if (hoverActiveKey && hoverCardEl.classList.contains('show')) {
-          const rebound = findHoverAnchorByKey(hoverActiveKey);
-          if (rebound && hoverEntryMap.has(hoverActiveKey)) {
-            hoverAnchorEl = rebound;
-            refreshOpenHoverCard();
-          } else {
-            hideHoverCard();
-          }
-        } else if (hoverPendingKey) {
-          const rebound = findHoverAnchorByKey(hoverPendingKey);
-          if (rebound) hoverAnchorEl = rebound;
-          else clearHoverTimers();
-        }
-      } else if (hoverActiveKey && hoverCardEl.classList.contains('show') && hoverEntryMap.has(hoverActiveKey)) {
-        refreshOpenHoverCard();
+        $('treeContent').querySelectorAll('.inline-drawer').forEach((dr) => {
+          const rk = dr.getAttribute('data-drawer-root');
+          const tl = dr.querySelector('.hover-tree-list');
+          if (rk && tl && treeScrollMap.has(rk)) tl.scrollTop = treeScrollMap.get(rk);
+        });
       }
+      renderSideInspector();
     }
 
     function render() {
@@ -1856,7 +2071,7 @@
       const kpiGrid = document.querySelector('.kpi-grid');
       if (kpiGrid) kpiGrid.style.display = isSettings ? 'none' : '';
 
-      $('listShell').classList.toggle('open', !isSettings);
+      $('workspaceSplit').classList.toggle('open', !isSettings);
       $('settingsShell').classList.toggle('open', isSettings);
 
       const heavyFooter = heavyTotal > 0 ? ` · ${heavyTotal} 重上下文` : '';
@@ -1884,7 +2099,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.4';
+      const curVer = u?.currentVersion || snap?.version || '2.7.5';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2032,7 +2247,6 @@
           state.view = 'list';
           render();
         } else {
-          hideHoverCard();
           state.view = 'settings';
           state.settingsFormDirty = false;
           render();
@@ -2279,20 +2493,39 @@
         }
         return;
       }
-      if (action === 'openHoverNow') {
+      if (action === 'toggleExpand') {
         ev.stopPropagation();
         const key = target.getAttribute('data-key') || '';
-        const anchorCard = target.closest('[data-hover-entry]') || target;
-        if (hoverCardEl.classList.contains('show') && hoverActiveKey === key) {
-          hideHoverCard();
-        } else if (key && hoverEntryMap.has(key)) {
-          showHoverForEntry(key, anchorCard);
+        if (!key || !hoverEntryMap.has(key)) return;
+        if (isWideLayout()) {
+          if (state.wideActiveKey === key && state.widePinned) {
+            state.widePinned = false;
+          } else {
+            state.wideActiveKey = key;
+            state.wideInspectKey = key;
+            state.widePinned = true;
+          }
+          renderSideInspector(true);
+          syncWidePreviewHighlight();
+        } else {
+          if (state.expandedKeys.has(key)) {
+            state.expandedKeys.delete(key);
+            state.inlineInspectMap.delete(key);
+          } else {
+            state.expandedKeys.add(key);
+            state.inlineInspectMap.set(key, key);
+          }
+          render();
         }
         return;
       }
+      if (action === 'toggleWidePin') {
+        ev.stopPropagation();
+        state.widePinned = !state.widePinned;
+        renderSideInspector(true);
+        return;
+      }
       if (action === 'focus') {
-        const fromHover = Boolean(target.closest('#hoverCard'));
-        if (fromHover) hideHoverCard();
         const res = await rpc('focus', {
           key: target.getAttribute('data-key') || '',
           workspaceId: target.getAttribute('data-ws') || '',
@@ -2310,73 +2543,7 @@
     $('settingsShell').addEventListener('input', () => { state.settingsFormDirty = true; });
     $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
 
-    /* Interactive Hover Popover & Clickable Task Hierarchy Controller */
-    function clearHoverTimers() {
-      if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
-      if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-      hoverPendingKey = null;
-    }
-
-    function hideHoverCard() {
-      clearHoverTimers();
-      hoverAnchorEl = null;
-      hoverActiveKey = null;
-      hoverInspectKey = null;
-      hoverPointerInsideCard = false;
-      hoverCardEl.classList.remove('show');
-    }
-
-    function isPointerStillOnEntry(key) {
-      if (!key || lastPointerX < 0 || lastPointerY < 0) return false;
-      const el = document.elementFromPoint(lastPointerX, lastPointerY);
-      if (!el) return false;
-      if (el.closest('#hoverCard')) return true;
-      if (el.closest('button:not(.child-pill)')) return false;
-      const card = el.closest('[data-hover-entry]');
-      return Boolean(card && card.getAttribute('data-hover-entry') === key);
-    }
-
-    function scheduleHideHoverCard(delayMs = 240, force = false) {
-      if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
-      hoverPendingKey = null;
-      if (hoverHideTimer) clearTimeout(hoverHideTimer);
-      hoverHideTimer = setTimeout(() => {
-        hoverHideTimer = null;
-        if (hoverPointerInsideCard) return;
-        if (!force && hoverActiveKey && isPointerStillOnEntry(hoverActiveKey)) return;
-        hideHoverCard();
-      }, delayMs);
-    }
-
-    function positionHoverCard(anchor) {
-      const rect = anchor.getBoundingClientRect();
-      const vh = window.innerHeight;
-      const gap = 4;
-      const pad = 8;
-      const spaceBelow = Math.max(0, vh - rect.bottom - gap - pad);
-      const spaceAbove = Math.max(0, rect.top - gap - pad);
-      const capMax = Math.round(vh * 0.72);
-
-      // Measure natural height once without clamping
-      hoverCardEl.style.top = '0px';
-      hoverCardEl.style.bottom = 'auto';
-      hoverCardEl.style.maxHeight = `${capMax}px`;
-      const naturalH = hoverCardEl.offsetHeight || 200;
-
-      // Always place strictly below or strictly above the anchor card so the popover NEVER covers the hovered card itself
-      const placeBelow = spaceBelow >= naturalH || spaceBelow >= spaceAbove;
-      if (placeBelow) {
-        const maxH = Math.max(140, Math.min(capMax, Math.floor(spaceBelow)));
-        hoverCardEl.style.maxHeight = `${maxH}px`;
-        hoverCardEl.style.top = `${Math.round(rect.bottom + gap)}px`;
-      } else {
-        const maxH = Math.max(140, Math.min(capMax, Math.floor(spaceAbove)));
-        hoverCardEl.style.maxHeight = `${maxH}px`;
-        const actualH = Math.min(naturalH, maxH);
-        hoverCardEl.style.top = `${Math.max(pad, Math.round(rect.top - actualH - gap))}px`;
-      }
-    }
-
+    /* Responsive Left-Pane (Wide >=560px) & Non-Occluding Inline Accordion (Narrow) Controller */
     function collectHoverTreeRows(rootEntry) {
       const rows = [];
       const seen = new Set();
@@ -2409,7 +2576,7 @@
         const isInt = node.bucket === 'interrupted';
         const isInspecting = Boolean(inspectKey && inspectKey === node.key);
         const cls = `${isWork ? ' active-working' : (isWait ? ' waiting-parent' : '')}${isInspecting ? ' inspecting' : ''}`;
-        const indentPx = 7 + Math.min(depth, 3) * 12;
+        const indentPx = 10 + Math.min(depth, 3) * 12;
         const kind = !node.isBot ? 'worker' : (depth > 0 ? 'call-bot' : (node.isHome ? 'home' : 'temp'));
         const dur = resolveDurationMs(node);
         const doneAt = resolveCompletedAt(node);
@@ -2432,8 +2599,9 @@
         if (nodeCtx) nodeTags.push(nodeCtx);
         const row2Cls = isInt ? ' interrupted' : (isWork ? ' live' : (isWait ? ' waiting' : ''));
         const titleTxt = resolveHumanTitle(node);
+        const nodeTip = buildNativeTextSummary(node, []);
         return `
-          <div class="hover-tree-node${cls}" style="padding-left:${indentPx}px" data-hover-node="${esc(node.key)}" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}" title="移入预览该任务事件与耗时，点击直接进入">
+          <div class="hover-tree-node${cls}" style="padding-left:${indentPx}px" data-hover-node="${esc(node.key)}" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}" title="${esc(nodeTip)}">
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
                 ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : ''}
@@ -2442,7 +2610,7 @@
                 <span class="hover-tree-title">${esc(titleTxt)}</span>
               </div>
               <div class="hover-tree-right">
-                <span class="badge ${esc(badgeClassFor(node))}" style="padding:0 5px;font-size:9.5px"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
+                <span class="badge ${esc(badgeClassFor(node))}" style="padding:1px 6px;font-size:9.5px"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
                 <span class="hover-tree-go">→</span>
               </div>
             </div>
@@ -2460,7 +2628,7 @@
         <div class="hover-tree">
           <div class="hover-tree-head">
             <span>任务层级链路（${esc(statParts.join(' · '))}）</span>
-            <span class="hover-tree-hint">移入看详情 · 点击直达 ↗</span>
+            <span class="hover-tree-hint">移入看事件 · 点击直达 ↗</span>
           </div>
           <div class="hover-tree-list">${nodesHtml}</div>
         </div>
@@ -2491,36 +2659,47 @@
       return meta.length ? `<div class="hover-meta">${meta.join('')}</div>` : '';
     }
 
-    function buildHoverNodeDetailHtml(targetEntry, isChildPreview) {
+    function buildHoverNodeDetailHtml(targetEntry, isChildPreview, detailScopeAttr = '') {
       if (!targetEntry) return '';
       const timingHtml = buildTimingBlockHtml(targetEntry);
       const metaHtml = buildHoverMetaHtml(targetEntry);
       if (!isChildPreview) {
-        return `<div id="hoverNodeDetail" class="hover-node-detail">${timingHtml}${metaHtml}</div>`;
+        return `<div ${detailScopeAttr} class="hover-node-detail">${timingHtml}${metaHtml}</div>`;
       }
       const routeText = targetEntry.delegatedFrom
         ? `${shortNameOf(targetEntry.delegatedFrom)} → ${shortNameOf(targetEntry.name)}`
         : shortNameOf(targetEntry.name);
       const childTitle = resolveHumanTitle(targetEntry);
       const childCtx = renderContextTag(targetEntry, false);
+      const startAt = resolveStartAt(targetEntry);
+      const doneAt = resolveCompletedAt(targetEntry);
+      const durMs = resolveDurationMs(targetEntry);
+      const timeSummaryParts = [];
+      if (startAt) timeSummaryParts.push(`开始 ${fmtDateTimeFull(startAt)}`);
+      if (isActivelyWorking(targetEntry)) {
+        if (durMs !== null) timeSummaryParts.push(`已跑 ${fmtDuration(durMs)}`);
+      } else {
+        if (doneAt) timeSummaryParts.push(`结束 ${fmtDateTimeFull(doneAt)}`);
+        if (durMs !== null) timeSummaryParts.push(`耗时 ${fmtDuration(durMs)}`);
+      }
       return `
-        <div id="hoverNodeDetail" class="hover-node-detail is-child">
+        <div ${detailScopeAttr} class="hover-node-detail is-child">
           <div class="hover-detail-head">
-            <span class="hover-detail-who">↳ 子任务详情：${esc(routeText)}</span>
-            <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+            <span class="hover-detail-who">↳ ${esc(routeText)}</span>
+            <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
               ${childCtx}
-              <span class="badge ${esc(badgeClassFor(targetEntry))}" style="padding:0 5px;font-size:9.5px"><span class="${dotClassFor(targetEntry)}"></span>${esc(bucketLabel(targetEntry.bucket, targetEntry.rawState, targetEntry.waitingOnChildren, targetEntry.itemStatus, targetEntry))}</span>
+              <span class="badge ${esc(badgeClassFor(targetEntry))}" style="padding:1px 6px;font-size:9.5px"><span class="${dotClassFor(targetEntry)}"></span>${esc(bucketLabel(targetEntry.bucket, targetEntry.rawState, targetEntry.waitingOnChildren, targetEntry.itemStatus, targetEntry))}</span>
             </span>
           </div>
           <div class="hover-title" style="font-size:11.5px">${esc(childTitle)}</div>
           ${targetEntry.lastMessage ? `<div class="hover-body compact">${esc(targetEntry.lastMessage)}</div>` : ''}
-          ${timingHtml}
+          ${timeSummaryParts.length > 0 ? `<div class="hover-timing-sub" style="border-top:none;padding-top:0">${esc(timeSummaryParts.join(' · '))}</div>` : ''}
           ${metaHtml}
         </div>
       `;
     }
 
-    function buildEntryHoverHtml(e, inspectKey = null) {
+    function buildEntryDetailHtml(e, inspectKey = null, mode = 'inline') {
       const kindText = !e.isBot ? 'Worker 子会话' : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : '临时会话'));
       const headTimeText = isActivelyWorking(e)
         ? '工作中'
@@ -2540,21 +2719,34 @@
       const isChildPreview = activeInspectKey !== e.key;
       const detailTarget = isChildPreview ? hoverEntryMap.get(activeInspectKey) : e;
       const treeHtml = buildHoverHierarchyHtml(e, activeInspectKey);
-      const detailHtml = buildHoverNodeDetailHtml(detailTarget, isChildPreview);
-      return `
-        <div class="hover-head">
-          <div class="hover-head-left">
-            <span class="hover-bot">${esc(shortNameOf(e.name))}</span>
-            <span>· ${kindText}</span>
-            <span>· ${esc(headTimeText)}</span>
+      const detailScopeAttr = mode === 'side'
+        ? 'id="sideNodeDetail"'
+        : `data-inline-detail="${esc(e.key)}"`;
+      const detailHtml = buildHoverNodeDetailHtml(detailTarget, isChildPreview, detailScopeAttr);
+
+      const headBlock = mode === 'side'
+        ? `
+          <div class="hover-head">
+            <div class="hover-head-left">
+              <span class="hover-bot">${esc(shortNameOf(e.name))}</span>
+              <span>· ${kindText}</span>
+              <span>· ${esc(headTimeText)}</span>
+            </div>
+            <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
+              ${rootCtxTag}
+              <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+            </span>
           </div>
-          <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
-            ${rootCtxTag}
-            <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
-          </span>
-        </div>
-        ${routeHtml}
-        <div class="hover-title">${esc(displayTitle)}</div>
+          ${routeHtml}
+          <div class="hover-title">${esc(displayTitle)}</div>
+        `
+        : `
+          ${routeHtml}
+          <div class="hover-title">${esc(displayTitle)}</div>
+        `;
+
+      return `
+        ${headBlock}
         ${humanHtml}
         ${e.lastMessage ? `<div class="hover-body${treeHtml ? ' compact' : ''}">${esc(e.lastMessage)}</div>` : ''}
         ${treeHtml}
@@ -2562,135 +2754,179 @@
       `;
     }
 
-    function updateHoverInspectNode(nodeKey) {
-      if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
-      const rootEntry = hoverEntryMap.get(hoverActiveKey);
-      if (!rootEntry) return;
-      const nextKey = nodeKey && hoverEntryMap.has(nodeKey) ? nodeKey : hoverActiveKey;
-      if (nextKey === hoverInspectKey) return;
-      hoverInspectKey = nextKey;
+    function syncWidePreviewHighlight() {
+      const wide = isWideLayout();
+      $('treeContent').querySelectorAll('[data-hover-entry]').forEach((el) => {
+        const k = el.getAttribute('data-hover-entry');
+        el.classList.toggle('is-previewing', Boolean(wide && state.wideActiveKey && k === state.wideActiveKey));
+      });
+    }
 
-      // Update inspecting highlight in-place without rebuilding the whole tree (keeps scrolling smooth & zero flicker)
-      hoverCardEl.querySelectorAll('.hover-tree-node').forEach((el) => {
+    function renderSideInspector(forceScrollTop = false) {
+      const panelEl = $('sideInspector');
+      if (!panelEl) return;
+      if (!isWideLayout()) {
+        state.lastWideHtml = '';
+        return;
+      }
+      let targetKey = state.wideActiveKey && hoverEntryMap.has(state.wideActiveKey)
+        ? state.wideActiveKey
+        : (rootWorkKeys.find((k) => hoverEntryMap.has(k)) || null);
+      if (targetKey !== state.wideActiveKey) {
+        state.wideActiveKey = targetKey;
+        state.wideInspectKey = targetKey;
+        if (!targetKey) state.widePinned = false;
+      }
+      syncWidePreviewHighlight();
+
+      if (!targetKey || !hoverEntryMap.has(targetKey)) {
+        const emptyHtml = `
+          <div class="side-inspector-bar">
+            <span class="side-inspector-label">任务详情与子任务</span>
+          </div>
+          <div class="side-inspector-empty">悬停右侧任意任务卡片，这里实时展示其多级子任务链路、耗时与上下文占用。</div>
+        `;
+        if (state.lastWideHtml !== emptyHtml) {
+          state.lastWideHtml = emptyHtml;
+          panelEl.innerHTML = emptyHtml;
+        }
+        return;
+      }
+
+      const rootEntry = hoverEntryMap.get(targetKey);
+      const inspectKey = state.wideInspectKey && hoverEntryMap.has(state.wideInspectKey) ? state.wideInspectKey : targetKey;
+      const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${state.widePinned ? '已固定当前任务，点击恢复跟随鼠标悬停' : '固定当前任务，避免移动鼠标时切换'}">${state.widePinned ? '📌 已固定' : '📌 固定'}</button>`;
+      const nextHtml = `
+        <div class="side-inspector-bar">
+          <span class="side-inspector-label">任务详情与子任务</span>
+          ${pinBtn}
+        </div>
+        ${buildEntryDetailHtml(rootEntry, inspectKey, 'side')}
+      `;
+      if (state.lastWideHtml !== nextHtml) {
+        const prevScroll = forceScrollTop ? 0 : panelEl.scrollTop;
+        const prevTree = panelEl.querySelector('.hover-tree-list');
+        const prevTreeScroll = forceScrollTop ? 0 : (prevTree ? prevTree.scrollTop : 0);
+        state.lastWideHtml = nextHtml;
+        panelEl.innerHTML = nextHtml;
+        panelEl.scrollTop = prevScroll;
+        const nextTree = panelEl.querySelector('.hover-tree-list');
+        if (nextTree) nextTree.scrollTop = prevTreeScroll;
+      }
+    }
+
+    function updateSideInspectNode(nodeKey) {
+      const panelEl = $('sideInspector');
+      if (!panelEl || !state.wideActiveKey) return;
+      const rootEntry = hoverEntryMap.get(state.wideActiveKey);
+      if (!rootEntry) return;
+      const nextKey = nodeKey && hoverEntryMap.has(nodeKey) ? nodeKey : state.wideActiveKey;
+      if (nextKey === state.wideInspectKey) return;
+      state.wideInspectKey = nextKey;
+
+      panelEl.querySelectorAll('.hover-tree-node').forEach((el) => {
         el.classList.toggle('inspecting', el.getAttribute('data-hover-node') === nextKey);
       });
-      const detailEl = hoverCardEl.querySelector('#hoverNodeDetail');
-      const isChildPreview = nextKey !== hoverActiveKey;
+      const detailEl = panelEl.querySelector('#sideNodeDetail');
+      const isChildPreview = nextKey !== state.wideActiveKey;
       const targetEntry = isChildPreview ? hoverEntryMap.get(nextKey) : rootEntry;
       if (detailEl && targetEntry) {
-        detailEl.outerHTML = buildHoverNodeDetailHtml(targetEntry, isChildPreview);
+        detailEl.outerHTML = buildHoverNodeDetailHtml(targetEntry, isChildPreview, 'id="sideNodeDetail"');
       }
     }
 
-    function findHoverAnchorByKey(key) {
-      if (!key) return null;
-      const list = $('treeContent').querySelectorAll('[data-hover-entry]');
-      for (const el of list) {
-        if (el.getAttribute('data-hover-entry') === key) return el;
+    function updateInlineInspectNode(rootKey, nodeKey) {
+      if (!rootKey || !hoverEntryMap.has(rootKey)) return;
+      const rootEntry = hoverEntryMap.get(rootKey);
+      const nextKey = nodeKey && hoverEntryMap.has(nodeKey) ? nodeKey : rootKey;
+      if (state.inlineInspectMap.get(rootKey) === nextKey) return;
+      state.inlineInspectMap.set(rootKey, nextKey);
+
+      const drawers = $('treeContent').querySelectorAll('.inline-drawer');
+      let drawerEl = null;
+      for (const d of drawers) {
+        if (d.getAttribute('data-drawer-root') === rootKey) {
+          drawerEl = d;
+          break;
+        }
       }
-      return null;
-    }
-
-    function refreshOpenHoverCard() {
-      if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
-      const entry = hoverEntryMap.get(hoverActiveKey);
-      if (!entry) return;
-      const prevCardScroll = hoverCardEl.scrollTop;
-      const prevTreeList = hoverCardEl.querySelector('.hover-tree-list');
-      const prevTreeScroll = prevTreeList ? prevTreeList.scrollTop : 0;
-      const effectiveInspect = hoverInspectKey && hoverEntryMap.has(hoverInspectKey) ? hoverInspectKey : hoverActiveKey;
-      const nextHtml = buildEntryHoverHtml(entry, effectiveInspect);
-      if (hoverCardEl.innerHTML !== nextHtml) {
-        hoverCardEl.innerHTML = nextHtml;
-        hoverCardEl.scrollTop = prevCardScroll;
-        const nextTreeList = hoverCardEl.querySelector('.hover-tree-list');
-        if (nextTreeList) nextTreeList.scrollTop = prevTreeScroll;
+      if (!drawerEl) return;
+      drawerEl.querySelectorAll('.hover-tree-node').forEach((el) => {
+        el.classList.toggle('inspecting', el.getAttribute('data-hover-node') === nextKey);
+      });
+      const detailEl = drawerEl.querySelector('[data-inline-detail]');
+      const isChildPreview = nextKey !== rootKey;
+      const targetEntry = isChildPreview ? hoverEntryMap.get(nextKey) : rootEntry;
+      if (detailEl && targetEntry) {
+        detailEl.outerHTML = buildHoverNodeDetailHtml(targetEntry, isChildPreview, `data-inline-detail="${esc(rootKey)}"`);
       }
     }
 
-    function showHoverForEntry(key, anchor) {
-      if (!key || !hoverEntryMap.has(key) || !anchor) return;
-      clearHoverTimers();
-      hoverAnchorEl = anchor;
-      hoverActiveKey = key;
-      hoverInspectKey = key;
-      hoverCardEl.innerHTML = buildEntryHoverHtml(hoverEntryMap.get(key), key);
-      positionHoverCard(anchor);
-      hoverCardEl.classList.add('show');
-    }
-
-    function handleListPointerHover(ev) {
+    // Wide mode: hovering any task card on the right updates the left inspector pane without covering anything
+    $('listShell').addEventListener('mouseover', (ev) => {
       if (state.view !== 'list') return;
-      if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
-        lastPointerX = ev.clientX;
-        lastPointerY = ev.clientY;
-      }
       const elTarget = ev.target && ev.target.closest ? ev.target : null;
       if (!elTarget) return;
-      if (elTarget.closest('button:not(.child-pill)')) {
-        scheduleHideHoverCard(140, true);
-        return;
-      }
-      const target = elTarget.closest('[data-hover-entry]');
-      if (!target) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(220);
-        return;
-      }
-      if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-      const eKey = target.getAttribute('data-hover-entry');
-      if (!eKey) return;
-      if (eKey === hoverActiveKey && hoverCardEl.classList.contains('show')) {
-        hoverAnchorEl = target;
-        return;
-      }
-      if (eKey === hoverPendingKey && hoverShowTimer) {
-        hoverAnchorEl = target;
-        return;
-      }
-      if (hoverShowTimer) clearTimeout(hoverShowTimer);
-      hoverAnchorEl = target;
-      hoverPendingKey = eKey;
-      const delayMs = hoverCardEl.classList.contains('show') ? 130 : 220;
-      hoverShowTimer = setTimeout(() => {
-        hoverShowTimer = null;
-        if (hoverPendingKey !== eKey || state.view !== 'list') return;
-        hoverPendingKey = null;
-        const liveAnchor = (hoverAnchorEl && hoverAnchorEl.isConnected && hoverAnchorEl.getAttribute('data-hover-entry') === eKey)
-          ? hoverAnchorEl
-          : findHoverAnchorByKey(eKey);
-        if (liveAnchor && hoverEntryMap.has(eKey)) {
-          showHoverForEntry(eKey, liveAnchor);
-        }
-      }, delayMs);
-    }
 
-    $('listShell').addEventListener('mouseover', handleListPointerHover);
-    $('listShell').addEventListener('pointermove', handleListPointerHover, { passive: true });
-    $('listShell').addEventListener('mouseleave', () => {
-      lastPointerX = -1;
-      lastPointerY = -1;
-      scheduleHideHoverCard(260, true);
+      // Narrow mode: hovering child nodes inside an expanded inline drawer previews that child's events in-place
+      const drawerEl = elTarget.closest('.inline-drawer');
+      if (drawerEl) {
+        const rootKey = drawerEl.getAttribute('data-drawer-root');
+        const nodeEl = elTarget.closest('[data-hover-node]');
+        if (rootKey && nodeEl) {
+          const nk = nodeEl.getAttribute('data-hover-node');
+          if (nk) updateInlineInspectNode(rootKey, nk);
+        } else if (rootKey && elTarget.closest('.hover-title, .hover-body, .hover-human')) {
+          updateInlineInspectNode(rootKey, rootKey);
+        }
+        return;
+      }
+
+      if (!isWideLayout() || state.widePinned) return;
+      const cardEl = elTarget.closest('[data-hover-entry]');
+      if (!cardEl) return;
+      const eKey = cardEl.getAttribute('data-hover-entry');
+      if (!eKey || eKey === state.wideActiveKey || eKey === wideHoverPendingKey) return;
+      if (wideHoverTimer) clearTimeout(wideHoverTimer);
+      wideHoverPendingKey = eKey;
+      wideHoverTimer = setTimeout(() => {
+        wideHoverTimer = null;
+        if (wideHoverPendingKey !== eKey || !isWideLayout() || state.widePinned) return;
+        wideHoverPendingKey = null;
+        if (hoverEntryMap.has(eKey)) {
+          state.wideActiveKey = eKey;
+          state.wideInspectKey = eKey;
+          renderSideInspector(true);
+        }
+      }, 90);
     });
-    $('listShell').addEventListener('scroll', () => { if (!hoverPointerInsideCard) hideHoverCard(); }, { passive: true });
-    hoverCardEl.addEventListener('mouseenter', () => {
-      hoverPointerInsideCard = true;
-      if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-    });
-    hoverCardEl.addEventListener('mouseover', (ev) => {
-      const nodeEl = ev.target && ev.target.closest ? ev.target.closest('[data-hover-node]') : null;
+
+    $('sideInspector').addEventListener('mouseover', (ev) => {
+      const elTarget = ev.target && ev.target.closest ? ev.target : null;
+      if (!elTarget) return;
+      const nodeEl = elTarget.closest('[data-hover-node]');
       if (nodeEl) {
-        const nodeKey = nodeEl.getAttribute('data-hover-node');
-        if (nodeKey) updateHoverInspectNode(nodeKey);
-      } else if (ev.target && ev.target.closest && ev.target.closest('.hover-head, .hover-title, .hover-body')) {
-        if (hoverActiveKey) updateHoverInspectNode(hoverActiveKey);
+        const nk = nodeEl.getAttribute('data-hover-node');
+        if (nk) updateSideInspectNode(nk);
+      } else if (elTarget.closest('.hover-head, .hover-title, .hover-body, .hover-human')) {
+        if (state.wideActiveKey) updateSideInspectNode(state.wideActiveKey);
       }
     });
-    hoverCardEl.addEventListener('mouseleave', () => {
-      hoverPointerInsideCard = false;
-      scheduleHideHoverCard(200);
-    });
-    document.addEventListener('mousedown', (ev) => {
-      if (!ev.target.closest('#hoverCard, [data-action="openHoverNow"]')) hideHoverCard();
+
+    let lastLayoutWide = isWideLayout();
+    window.addEventListener('resize', () => {
+      const nowWide = isWideLayout();
+      if (nowWide !== lastLayoutWide) {
+        lastLayoutWide = nowWide;
+        if (nowWide && !state.wideActiveKey && state.expandedKeys.size > 0) {
+          const firstExp = Array.from(state.expandedKeys)[0];
+          state.wideActiveKey = firstExp;
+          state.wideInspectKey = firstExp;
+        }
+        state.lastTreeHtml = '';
+        state.lastWideHtml = '';
+        render();
+      }
     });
 
     if (window.orca?.plugin?.on) {
