@@ -61,18 +61,6 @@
     .brand-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     /* Unified Button System */
-    .seg {
-      display: inline-flex; align-items: center; height: 28px;
-      background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 2px; gap: 2px;
-    }
-    .seg-btn {
-      appearance: none; border: none; background: transparent; color: var(--muted);
-      height: 22px; font-size: 11px; font-weight: 500; padding: 0 9px; border-radius: 5px;
-      cursor: pointer; transition: background 0.14s, color 0.14s;
-    }
-    .seg-btn:hover { color: var(--fg); }
-    .seg-btn.active { background: var(--accent-blue-bg); color: var(--accent-blue); font-weight: 600; }
-
     .icon-btn {
       appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--muted);
       border-radius: 7px; height: 28px; min-width: 28px; padding: 0 8px;
@@ -301,8 +289,8 @@
     }
     .time-meta.live { color: #22c55e; font-weight: 600; }
     .time-meta.waiting { color: #818cf8; }
-    .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }
-    .tag.ctx-ok { color: var(--muted); background: rgba(148, 163, 184, 0.11); font-variant-numeric: tabular-nums; }
+    .tag { padding: 0 4px; border-radius: 4px; background: rgba(148, 163, 184, 0.13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; flex-shrink: 0; }
+    .tag.ctx-ok { color: var(--muted); background: rgba(148, 163, 184, 0.12); font-variant-numeric: tabular-nums; }
     .tag.ctx-warn { color: var(--accent-blue); background: var(--accent-blue-bg); font-variant-numeric: tabular-nums; }
     .tag.ctx-high { color: var(--warn); background: var(--warn-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
     .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -324,6 +312,9 @@
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
+      max-width: 158px;
+      overflow: hidden;
+      text-overflow: ellipsis;
       flex-shrink: 0;
       transition: background 0.14s, border-color 0.14s, color 0.14s;
     }
@@ -453,19 +444,64 @@
     .hover-tree-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
     .hover-tree-go { font-size: 10.5px; color: var(--muted); opacity: 0.6; transition: opacity 0.12s, color 0.12s; }
     .hover-tree-node:hover .hover-tree-go { opacity: 1; color: var(--accent-blue); }
+    .hover-tree-node.inspecting {
+      border-color: var(--accent-blue-border);
+      box-shadow: 0 0 0 1px var(--accent-blue-border);
+      background: var(--card-hover);
+    }
     .hover-tree-row2 {
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 6px;
       font-size: 10px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
+      min-width: 0;
+    }
+    .hover-tree-sub {
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
     }
-    .hover-tree-row2.live { color: #22c55e; font-weight: 500; }
-    .hover-tree-row2.waiting { color: #818cf8; }
+    .hover-tree-tags {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .hover-tree-row2.live .hover-tree-sub { color: #22c55e; font-weight: 500; }
+    .hover-tree-row2.waiting .hover-tree-sub { color: #818cf8; }
+    .hover-tree-row2.interrupted .hover-tree-sub { color: var(--danger); font-weight: 500; }
+    .hover-node-detail {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .hover-node-detail.is-child {
+      padding: 6px 7px;
+      border-radius: 8px;
+      background: rgba(37, 99, 235, 0.06);
+      border: 1px solid var(--accent-blue-border);
+    }
+    .hover-detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--muted);
+    }
+    .hover-detail-who {
+      font-weight: 600;
+      color: var(--accent-blue);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
     .hover-timing {
       display: flex;
       flex-direction: column;
@@ -580,59 +616,6 @@
     .fold-box { border: 1px dashed var(--border); border-radius: var(--radius); padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; }
     .fold-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); cursor: pointer; user-select: none; }
     .fold-head:hover { color: var(--fg); }
-
-    /* Graph View */
-    .graph-shell {
-      position: relative; flex: 1; min-height: 220px; border: 1px solid var(--border); border-radius: var(--radius);
-      background: radial-gradient(circle at 1px 1px, rgba(148, 163, 184, 0.14) 1px, transparent 0);
-      background-size: 18px 18px; background-color: var(--card); overflow: hidden; display: none; flex-direction: column;
-    }
-    .graph-shell.open { display: flex; }
-    .graph-toolbar { position: absolute; top: 8px; right: 8px; z-index: 5; display: flex; gap: 4px; }
-    .graph-legend {
-      position: absolute; top: 8px; left: 8px; z-index: 5; display: flex; align-items: center; gap: 8px;
-      padding: 3px 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border);
-      font-size: 10.5px; color: var(--muted); opacity: 0.92;
-    }
-    .legend-item { display: inline-flex; align-items: center; gap: 4px; }
-    .legend-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
-
-    #graphSvg { width: 100%; height: 100%; cursor: grab; user-select: none; display: block; }
-    #graphSvg.dragging { cursor: grabbing; }
-    .edge-path { fill: none; stroke-linecap: round; }
-    .edge-active-working { stroke: #22c55e; stroke-width: 2.2; stroke-dasharray: 6 5; animation: flowDash 0.9s linear infinite; }
-    .edge-active-needs { stroke: #f59e0b; stroke-width: 2.4; stroke-dasharray: 6 4; animation: flowDash 0.75s linear infinite; }
-    .edge-recent { stroke: rgba(56, 189, 248, 0.55); stroke-width: 1.5; }
-    .edge-dim { stroke: rgba(148, 163, 184, 0.28); stroke-width: 1.2; }
-    @keyframes flowDash { from { stroke-dashoffset: 22; } to { stroke-dashoffset: 0; } }
-    .edge-label-bg { fill: var(--bg); stroke: var(--border); stroke-width: 1; opacity: 0.92; }
-    .edge-label-text { fill: var(--muted); font-size: 9.5px; text-anchor: middle; dominant-baseline: central; }
-
-    .g-node { cursor: pointer; }
-    .g-node-rect { fill: var(--bg); stroke: var(--border); stroke-width: 1.3; }
-    .g-node:hover .g-node-rect { stroke: var(--info); }
-    .g-node.selected .g-node-rect { stroke: var(--primary); stroke-width: 2.2; }
-    .g-node.interrupted .g-node-rect { stroke: #ef4444; stroke-width: 2; }
-    .g-node.needs_you .g-node-rect { stroke: #f59e0b; stroke-width: 2; }
-    .g-node.working .g-node-rect { stroke: #22c55e; stroke-width: 1.8; }
-    .g-node.waiting-parent .g-node-rect { stroke: #818cf8; stroke-width: 1.6; }
-    .g-node.closable .g-node-rect { stroke: #38bdf8; stroke-width: 1.6; }
-    .g-node.home_idle .g-node-rect { opacity: 0.82; }
-    .g-title { fill: var(--fg); font-size: 11.5px; font-weight: 600; }
-    .g-sub { fill: var(--muted); font-size: 10px; }
-    .g-badge-text { font-size: 9.5px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
-    .pulse-dot { animation: pulseSvg 1.5s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
-    @keyframes pulseSvg { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.7); } }
-
-    .inspector {
-      flex-shrink: 0; border: 1px solid var(--border); border-radius: var(--radius);
-      background: var(--card); padding: 8px 10px; display: none; flex-direction: column; gap: 4px;
-    }
-    .inspector.open { display: flex; }
-    .inspector-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .inspector-name { font-weight: 600; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .inspector-msg { font-size: 11px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .inspector-meta { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     .empty { border: 1px dashed var(--border); border-radius: var(--radius); padding: 20px 10px; text-align: center; color: var(--muted); font-size: 12px; }
     /* Settings View */
@@ -780,10 +763,6 @@
         <span class="brand-title">Bot 工作台</span>
       </div>
       <div class="actions">
-        <div class="seg">
-          <button id="tabList" class="seg-btn active" data-view="list">列表</button>
-          <button id="tabGraph" class="seg-btn" data-view="graph">图谱</button>
-        </div>
         <button id="btnNotify" class="icon-btn" title="开关桌面通知" aria-label="开关桌面通知"></button>
         <button id="btnRefresh" class="icon-btn" title="立即刷新" aria-label="立即刷新"></button>
         <button id="btnSettings" class="icon-btn" title="设置与更新" aria-label="设置与更新"></button>
@@ -833,49 +812,6 @@
       </div>
     </div>
 
-    <!-- Graph View -->
-    <div id="graphShell" class="graph-shell">
-      <div class="graph-legend">
-        <span class="legend-item"><span class="legend-dot" style="background:#ef4444"></span>异常</span>
-        <span class="legend-item"><span class="legend-dot" style="background:#f59e0b"></span>待确认</span>
-        <span class="legend-item"><span class="legend-dot" style="background:#22c55e"></span>进行中</span>
-        <span class="legend-item"><span class="legend-dot" style="background:#38bdf8"></span>可关闭</span>
-      </div>
-      <div class="graph-toolbar">
-        <button id="btnOrient" class="icon-btn" title="切换纵向/横向布局">纵向</button>
-        <button id="btnFit" class="icon-btn" title="居中适配画布">居中</button>
-      </div>
-      <svg id="graphSvg" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <marker id="arrow-working" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#22c55e" />
-          </marker>
-          <marker id="arrow-needs" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#f59e0b" />
-          </marker>
-          <marker id="arrow-recent" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.5" markerHeight="5.5" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#38bdf8" opacity="0.75" />
-          </marker>
-          <marker id="arrow-dim" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
-            <path d="M 0 1.5 L 10 5 L 0 8.5 z" fill="#94a3b8" opacity="0.45" />
-          </marker>
-        </defs>
-        <g id="viewport"></g>
-      </svg>
-    </div>
-
-    <div id="inspector" class="inspector">
-      <div class="inspector-top">
-        <span id="inspName" class="inspector-name">-</span>
-        <div style="display:flex;gap:4px;flex-shrink:0">
-          <button id="inspFocus" class="mini-btn primary">跳转 →</button>
-          <button id="inspClose" class="mini-btn">✕</button>
-        </div>
-      </div>
-      <div id="inspMsg" class="inspector-msg">-</div>
-      <div id="inspMeta" class="inspector-meta" style="display:none"></div>
-    </div>
-
     <!-- Settings View -->
     <div id="settingsShell" class="settings-shell">
       <div class="settings-head">
@@ -890,7 +826,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.7.3</span>
+            <span id="setCurrentVer">v2.7.4</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -930,13 +866,6 @@
             <span class="setting-desc">隐藏普通非 Bot 工作区</span>
           </div>
           <label class="toggle"><input id="setOnlyBots" type="checkbox" /><span class="toggle-track"></span></label>
-        </div>
-        <div class="field" style="margin-top:2px">
-          <label for="setDefaultView">默认打开视图</label>
-          <select id="setDefaultView">
-            <option value="list">列表视图（树形层级）</option>
-            <option value="graph">图谱视图（协作关系网）</option>
-          </select>
         </div>
       </div>
 
@@ -978,7 +907,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.3</span>
+      <span id="footerTime">v2.7.4</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -987,13 +916,10 @@
     const state = {
       snapshot: null,
       view: 'list',
-      prevView: 'list',
-      orientation: 'vertical',
       filterBucket: 'all',
       query: '',
       showAllClosableItems: false,
       homeIdleExpanded: false,
-      selectedNodeId: null,
       closingKeys: new Set(),
       retryingKeys: new Set(),
       batchRetrying: false,
@@ -1005,12 +931,7 @@
       updateInfo: null,
       approveCmd: '',
       batchProgress: { running: false, current: 0, total: 0, title: '' },
-      panX: 16,
-      panY: 42,
-      scale: 1,
-      hasFitted: false,
       lastTreeHtml: '',
-      lastGraphHtml: '',
       lastRefreshHtml: '',
       lastNotifyHtml: '',
       lastSettingsHtml: '',
@@ -1023,6 +944,7 @@
     let hoverHideTimer = null;
     let hoverAnchorEl = null;
     let hoverActiveKey = null;
+    let hoverInspectKey = null;
     let hoverPendingKey = null;
     let hoverPointerInsideCard = false;
     let lastPointerX = -1;
@@ -1368,17 +1290,6 @@
       return '主入口';
     }
 
-    function bucketColors(bucket, waiting = false, aged = false) {
-      if (bucket === 'interrupted') return { fill: 'rgba(239,68,68,0.16)', text: '#ef4444' };
-      if (bucket === 'needs_you') return { fill: 'rgba(245,158,11,0.18)', text: '#f59e0b' };
-      if (bucket === 'working' && waiting) return { fill: 'rgba(99,102,241,0.16)', text: '#818cf8' };
-      if (bucket === 'working') return { fill: 'rgba(34,197,94,0.18)', text: '#22c55e' };
-      if (bucket === 'just_done' && aged) return { fill: 'rgba(20,184,166,0.16)', text: '#14b8a6' };
-      if (bucket === 'just_done') return { fill: 'rgba(34,197,94,0.18)', text: '#16a34a' };
-      if (bucket === 'closable') return { fill: 'rgba(56,189,248,0.18)', text: '#38bdf8' };
-      return { fill: 'rgba(148,163,184,0.14)', text: '#9ca3af' };
-    }
-
     function svgChevron(expanded) {
       return `<span class="tree-chevron${expanded ? ' expanded' : ''}"><svg viewBox="0 0 24 24"><polyline points="9 6 15 12 9 18"/></svg></span>`;
     }
@@ -1430,7 +1341,6 @@
           savedAt: Date.now(),
           snapshot: state.snapshot,
           filterBucket: state.filterBucket,
-          view: state.view === 'settings' ? state.prevView : state.view,
           homeIdleExpanded: state.homeIdleExpanded,
           showAllClosableItems: state.showAllClosableItems,
         }));
@@ -1447,10 +1357,6 @@
         if (!parsed || !parsed.snapshot || Date.now() - (parsed.savedAt || 0) > 10 * 60 * 1000) return false;
         state.snapshot = parsed.snapshot;
         if (typeof parsed.filterBucket === 'string') state.filterBucket = parsed.filterBucket;
-        if (parsed.view === 'list' || parsed.view === 'graph') {
-          state.view = parsed.view;
-          state.prevView = parsed.view;
-        }
         state.homeIdleExpanded = Boolean(parsed.homeIdleExpanded);
         state.showAllClosableItems = Boolean(parsed.showAllClosableItems);
         return true;
@@ -1491,7 +1397,7 @@
         }
       }
       if (e.toolName && isActivelyWorking(e)) tags.push(`<span class="tag" style="color:#22c55e;background:rgba(34,197,94,0.14)">⚙ ${esc(e.toolName)}</span>`);
-      const ctxTag = renderContextTag(e, true);
+      const ctxTag = renderContextTag(e, false);
       if (ctxTag) tags.push(ctxTag);
 
       // Compact child-hierarchy badge on main card (hover or click to inspect full tree & jump into any child)
@@ -1600,20 +1506,26 @@
         return matchesSearchQuery(e, q);
       };
 
-      const graph = snap.graph || { nodes: [], edges: [] };
-      const botNodes = (graph.nodes || []).filter((n) => n.kind === 'bot');
-      const botNameSet = new Set(botNodes.map((b) => b.name));
-
-      // 1. Deduplicate all entries globally by key
+      // 1. Deduplicate all entries globally by key & collect permanent Bots directly from entries
       const uniqueEntries = [];
       const byKey = new Map();
       const bySessionId = new Map();
+      const botMetaByName = new Map();
       for (const e of allEntriesRaw) {
         if (byKey.has(e.key)) continue;
         byKey.set(e.key, e);
         uniqueEntries.push(e);
         if (e.sessionId) bySessionId.set(e.sessionId.toLowerCase(), e);
+        if (e.isBot && e.name && !botMetaByName.has(e.name)) {
+          botMetaByName.set(e.name, { name: e.name, shortName: shortNameOf(e.name), workspaceId: e.workspaceId });
+        }
       }
+      const botSortKeyOf = (name) => {
+        const m = String(name || '').match(/(\d{2})/);
+        return m ? `${m[1]}_${name}` : `99_${name}`;
+      };
+      const botNodes = Array.from(botMetaByName.values()).sort((a, b) => botSortKeyOf(a.name).localeCompare(botSortKeyOf(b.name)));
+      const botNameSet = new Set(botNodes.map((b) => b.name));
 
       // 2. Build exact multi-level parent -> children delegation tree (surfaced interactively in hover popover)
       const childrenByParentKey = new Map();
@@ -1690,6 +1602,8 @@
 
       const renderRootWorkItem = (entry) => {
         const allDesc = collectDescendants(entry.key);
+        // Ensure all descendant entries are indexed for interactive hover inspection inside the popover
+        for (const d of allDesc) hoverEntryMap.set(d.key, d);
         let groupCloseKeys = null;
         if (allDesc.length > 0) {
           if (!entry.isHome) {
@@ -1845,195 +1759,6 @@
       }
     }
 
-    // Graph view (same 8-Bot topology)
-    function layoutGraph(nodes, edges, orientation) {
-      const NODE_W = 172, NODE_H = 58, GAP_X = 20, GAP_Y = 48;
-      const bots = nodes.filter((n) => n.kind === 'bot');
-      const workers = nodes.filter((n) => n.kind === 'worker');
-      const outCount = new Map(), inCount = new Map();
-      for (const e of edges) {
-        outCount.set(e.from, (outCount.get(e.from) || 0) + 1);
-        inCount.set(e.to, (inCount.get(e.to) || 0) + 1);
-      }
-      const hubs = bots.filter((b) => b.name.includes('项目大管家') || ((outCount.get(b.id) || 0) >= 2 && (inCount.get(b.id) || 0) === 0));
-      const hubIds = new Set(hubs.map((h) => h.id));
-      const teamBots = bots.filter((b) => !hubIds.has(b.id));
-
-      const pos = new Map();
-      if (orientation === 'vertical') {
-        const cols = Math.min(2, Math.max(1, teamBots.length));
-        const gridWidth = cols * NODE_W + (cols - 1) * GAP_X;
-        const hubRowW = hubs.length * NODE_W + Math.max(0, hubs.length - 1) * GAP_X;
-        const hubStartX = Math.max(0, (gridWidth - hubRowW) / 2);
-        hubs.forEach((n, i) => pos.set(n.id, { x: hubStartX + i * (NODE_W + GAP_X), y: 0, w: NODE_W, h: NODE_H }));
-        const baseY = hubs.length > 0 ? NODE_H + GAP_Y + 12 : 0;
-        teamBots.forEach((n, i) => pos.set(n.id, { x: (i % cols) * (NODE_W + GAP_X), y: baseY + Math.floor(i / cols) * (NODE_H + 26), w: NODE_W, h: NODE_H }));
-        const workerY = baseY + Math.max(1, Math.ceil(teamBots.length / cols)) * (NODE_H + 26) + 26;
-        workers.forEach((n, i) => pos.set(n.id, { x: (i % cols) * (NODE_W + GAP_X), y: workerY + Math.floor(i / cols) * (NODE_H + 24), w: NODE_W, h: NODE_H }));
-      } else {
-        const H_GAP = 72, V_GAP = 16;
-        const hubTotalH = hubs.length * NODE_H + Math.max(0, hubs.length - 1) * V_GAP;
-        const teamRows = Math.ceil(teamBots.length / 2);
-        const maxH = Math.max(hubTotalH, teamRows * NODE_H + Math.max(0, teamRows - 1) * V_GAP);
-        hubs.forEach((n, i) => pos.set(n.id, { x: 0, y: Math.max(0, (maxH - hubTotalH) / 2) + i * (NODE_H + V_GAP), w: NODE_W, h: NODE_H }));
-        const teamStartX = hubs.length > 0 ? NODE_W + H_GAP : 0;
-        const perCol = Math.max(1, Math.ceil(teamBots.length / 2));
-        teamBots.forEach((n, i) => pos.set(n.id, { x: teamStartX + Math.floor(i / perCol) * (NODE_W + 28), y: (i % perCol) * (NODE_H + V_GAP), w: NODE_W, h: NODE_H }));
-        const workerX = teamStartX + (teamBots.length > 4 ? 2 : 1) * (NODE_W + 28) + 44;
-        workers.forEach((n, i) => pos.set(n.id, { x: workerX, y: i * (NODE_H + V_GAP), w: NODE_W, h: NODE_H }));
-      }
-
-      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-      for (const p of pos.values()) {
-        if (p.x < minX) minX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.x + p.w > maxX) maxX = p.x + p.w;
-        if (p.y + p.h > maxY) maxY = p.y + p.h;
-      }
-      if (!isFinite(minX)) { minX = 0; minY = 0; maxX = 200; maxY = 200; }
-      return { pos, bounds: { minX, minY, maxX, maxY, width: maxX - minX, height: maxY - minY } };
-    }
-
-    function applyTransform() {
-      const vp = $('viewport');
-      if (vp) vp.setAttribute('transform', `translate(${state.panX.toFixed(1)}, ${state.panY.toFixed(1)}) scale(${state.scale.toFixed(3)})`);
-    }
-
-    let lastBounds = null;
-    function fitGraph(bounds) {
-      const svg = $('graphSvg');
-      if (!svg || !bounds) return;
-      const rect = svg.getBoundingClientRect();
-      const w = Math.max(240, rect.width || 340);
-      const h = Math.max(220, rect.height || 420);
-      const availW = Math.max(120, w - 40), availH = Math.max(120, h - 60);
-      state.scale = Math.min(1.08, Math.max(0.45, Math.min(availW / Math.max(1, bounds.width), availH / Math.max(1, bounds.height))));
-      state.panX = 20 + (availW - bounds.width * state.scale) / 2 - bounds.minX * state.scale;
-      state.panY = 42 + (availH - bounds.height * state.scale) / 2 - bounds.minY * state.scale;
-      state.hasFitted = true;
-      applyTransform();
-    }
-
-    function renderGraph(snap) {
-      const graph = snap.graph || { nodes: [], edges: [] };
-      const nodes = graph.nodes || [], edges = graph.edges || [];
-      const { pos, bounds } = layoutGraph(nodes, edges, state.orientation);
-      lastBounds = bounds;
-      const parts = [];
-
-      for (const e of edges) {
-        const a = pos.get(e.from), b = pos.get(e.to);
-        if (!a || !b) continue;
-        let x1, y1, x2, y2, cx1, cy1, cx2, cy2;
-        if (state.orientation === 'vertical') {
-          if (Math.abs(a.y - b.y) < 10) {
-            const lr = a.x < b.x;
-            x1 = lr ? a.x + a.w : a.x; y1 = a.y + a.h / 2; x2 = lr ? b.x : b.x + b.w; y2 = b.y + b.h / 2;
-            cx1 = (x1 + x2) / 2; cy1 = y1 - 22; cx2 = cx1; cy2 = y2 - 22;
-          } else {
-            const down = b.y > a.y;
-            x1 = a.x + a.w / 2; y1 = down ? a.y + a.h : a.y; x2 = b.x + b.w / 2; y2 = down ? b.y : b.y + b.h;
-            const dy = Math.max(24, Math.abs(y2 - y1) * 0.48);
-            cx1 = x1; cy1 = down ? y1 + dy : y1 - dy; cx2 = x2; cy2 = down ? y2 - dy : y2 + dy;
-          }
-        } else {
-          const lr = b.x >= a.x;
-          x1 = lr ? a.x + a.w : a.x; y1 = a.y + a.h / 2; x2 = lr ? b.x : b.x + b.w; y2 = b.y + b.h / 2;
-          const dx = Math.max(28, Math.abs(x2 - x1) * 0.45);
-          cx1 = lr ? x1 + dx : x1 - dx; cy1 = y1; cx2 = lr ? x2 - dx : x2 + dx; cy2 = y2;
-        }
-        const cls = e.active ? (e.bucket === 'needs_you' ? 'edge-active-needs' : 'edge-active-working') : (e.bucket === 'closable' ? 'edge-recent' : 'edge-dim');
-        const marker = e.active ? (e.bucket === 'needs_you' ? 'url(#arrow-needs)' : 'url(#arrow-working)') : (e.bucket === 'closable' ? 'url(#arrow-recent)' : 'url(#arrow-dim)');
-        parts.push(`<path class="edge-path ${cls}" d="M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}" marker-end="${marker}" />`);
-        if (e.label) {
-          const mx = (x1 + 3 * cx1 + 3 * cx2 + x2) / 8, my = (y1 + 3 * cy1 + 3 * cy2 + y2) / 8;
-          const lbl = Array.from(e.label).length > 10 ? Array.from(e.label).slice(0, 9).join('') + '…' : e.label;
-          const pillW = Math.min(106, Math.max(40, lbl.length * 9 + 12));
-          parts.push(`<g><rect class="edge-label-bg" x="${mx - pillW / 2}" y="${my - 8}" width="${pillW}" height="16" rx="8" /><text class="edge-label-text" x="${mx}" y="${my}">${esc(lbl)}</text></g>`);
-        }
-      }
-
-      for (const n of nodes) {
-        const p = pos.get(n.id);
-        if (!p) continue;
-        const nodeWaiting = Boolean(n.bucket === 'working' && (n.waitingOnChildren || n.itemStatus === 'waiting'));
-        const nodeDoneAt = n.lastTurnCompletedAt || n.justCompletedAt || n.updatedAt || 0;
-        const nodeAged = Boolean(n.bucket === 'just_done' && nodeDoneAt && Date.now() - nodeDoneAt >= JUST_DONE_FRESH_MS);
-        const dimmed =
-          state.filterBucket === 'working'
-            ? !(n.bucket === 'working' && !nodeWaiting)
-            : state.filterBucket !== 'all' && n.bucket !== state.filterBucket;
-        const colors = bucketColors(n.bucket, nodeWaiting, nodeAged);
-        const badgeText = n.bucket === 'just_done' && nodeAged ? '待查看' : bucketLabel(n.bucket, n.rawState, nodeWaiting, n.itemStatus);
-        const pillW = Math.min(68, Math.max(44, Array.from(badgeText).length * 9.5 + 18));
-        const pillX = p.w - pillW - 8;
-        const maxTitleChars = pillW > 54 ? 6 : 8;
-        const chars = Array.from(n.shortName);
-        const title = chars.length > maxTitleChars ? chars.slice(0, maxTitleChars - 1).join('') + '…' : n.shortName;
-        const sub = (n.toolName && n.bucket === 'working' && !nodeWaiting ? `⚙ ${n.toolName}` : n.subtitle || fmtRelative(n.updatedAt));
-        const subChars = Array.from(sub);
-        const subClip = subChars.length > 15 ? subChars.slice(0, 14).join('') + '…' : sub;
-        const isPulse = (n.bucket === 'working' && !nodeWaiting) || n.bucket === 'needs_you' || n.bucket === 'interrupted';
-        const nodeCls = nodeWaiting ? 'waiting-parent' : n.bucket;
-        parts.push(`
-          <g class="g-node ${esc(nodeCls)}${state.selectedNodeId === n.id ? ' selected' : ''}" data-node-id="${esc(n.id)}" data-ws="${esc(n.workspaceId)}" data-term="${esc(n.terminalId || '')}" data-sid="${esc(n.sessionId || '')}" data-bot="${esc(n.botName || '')}" opacity="${dimmed ? '0.28' : '1'}" transform="translate(${p.x}, ${p.y})">
-            <rect class="g-node-rect" width="${p.w}" height="${p.h}" rx="10" />
-            <text class="g-title" x="10" y="21">${n.kind === 'bot' ? '🤖' : '⚙'} ${esc(title)}</text>
-            <rect x="${pillX}" y="8" width="${pillW}" height="16" rx="8" fill="${colors.fill}" />
-            <circle cx="${pillX + 8}" cy="16" r="2.5" fill="${colors.text}" class="${isPulse ? 'pulse-dot' : ''}" />
-            <text class="g-badge-text" x="${pillX + 12 + (pillW - 14) / 2}" y="16" fill="${colors.text}">${esc(badgeText)}</text>
-            <text class="g-sub" x="10" y="42">${esc(subClip)}</text>
-          </g>
-        `);
-      }
-      const nextGraphHtml = parts.join('');
-      if (nextGraphHtml !== state.lastGraphHtml) {
-        state.lastGraphHtml = nextGraphHtml;
-        $('viewport').innerHTML = nextGraphHtml;
-      }
-      if (!state.hasFitted && nodes.length > 0) fitGraph(bounds);
-      else applyTransform();
-
-      const selNode = nodes.find((n) => n.id === state.selectedNodeId);
-      const insp = $('inspector');
-      if (selNode && state.view === 'graph') {
-        const matchEntry = (snap.entries || []).find(
-          (e) =>
-            (selNode.sessionId && e.sessionId && e.sessionId.toLowerCase() === selNode.sessionId.toLowerCase()) ||
-            (e.workspaceId === selNode.workspaceId && e.bucket === selNode.bucket)
-        );
-        insp.classList.add('open');
-        $('inspName').textContent = `${selNode.kind === 'bot' ? '🤖' : '⚙'} ${selNode.name} · ${bucketLabel(selNode.bucket, selNode.rawState, Boolean(matchEntry?.waitingOnChildren), matchEntry?.itemStatus, matchEntry)}`;
-        $('inspMsg').textContent = selNode.lastMessage || selNode.subtitle || '点击「跳转」打开该窗口';
-        const inspMetaEl = $('inspMeta');
-        if (matchEntry) {
-          const st = resolveStartAt(matchEntry);
-          const ed = resolveCompletedAt(matchEntry);
-          const dur = resolveDurationMs(matchEntry);
-          const mParts = [];
-          if (st) mParts.push(`开始 ${fmtClockShort(st)}`);
-          if (isActivelyWorking(matchEntry)) mParts.push('工作中');
-          else if (isWaitingParent(matchEntry)) mParts.push('等待回流');
-          else if (ed) mParts.push(`结束 ${fmtClockShort(ed)}`);
-          if (dur !== null && !isWaitingParent(matchEntry)) mParts.push(`耗时 ${fmtDuration(dur)}`);
-          if (mParts.length > 0) {
-            inspMetaEl.textContent = mParts.join(' · ');
-            inspMetaEl.style.display = '';
-          } else {
-            inspMetaEl.style.display = 'none';
-          }
-        } else {
-          inspMetaEl.style.display = 'none';
-        }
-        $('inspFocus').setAttribute('data-ws', selNode.workspaceId);
-        $('inspFocus').setAttribute('data-term', selNode.terminalId || '');
-        $('inspFocus').setAttribute('data-sid', selNode.sessionId || '');
-        $('inspFocus').setAttribute('data-bot', selNode.botName || '');
-      } else {
-        insp.classList.remove('open');
-      }
-    }
-
     function render() {
       const snap = state.snapshot;
       if (!snap) return;
@@ -2126,26 +1851,20 @@
       $('btnNotify').classList.remove('active');
       $('btnNotify').classList.toggle('muted', !notifyOn);
       $('btnNotify').title = notifyOn ? '桌面通知：已开启（点击静音）' : '桌面通知：已静音（点击开启）';
-      $('btnOrient').textContent = state.orientation === 'vertical' ? '纵向' : '横向';
 
       const isSettings = state.view === 'settings';
       const kpiGrid = document.querySelector('.kpi-grid');
       if (kpiGrid) kpiGrid.style.display = isSettings ? 'none' : '';
 
-      $('tabList').classList.toggle('active', state.view === 'list');
-      $('tabGraph').classList.toggle('active', state.view === 'graph');
-      $('listShell').classList.toggle('open', state.view === 'list');
-      $('graphShell').classList.toggle('open', state.view === 'graph');
+      $('listShell').classList.toggle('open', !isSettings);
       $('settingsShell').classList.toggle('open', isSettings);
-      if (state.view !== 'graph') $('inspector').classList.remove('open');
 
       const heavyFooter = heavyTotal > 0 ? ` · ${heavyTotal} 重上下文` : '';
       $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条可安全关闭${heavyFooter}`;
       $('footerTime').textContent = snap.version ? `v${snap.version}` : '';
 
       if (isSettings) renderSettingsPanel(snap);
-      else if (state.view === 'list') renderTreeList(snap);
-      else renderGraph(snap);
+      else renderTreeList(snap);
       savePanelCache();
     }
 
@@ -2154,7 +1873,6 @@
       $('setNotifyNeeds').checked = Boolean(s.notifyOnNeedsYou);
       $('setNotifyDone').checked = Boolean(s.notifyOnDone);
       $('setOnlyBots').checked = Boolean(s.onlyBotsDefault);
-      $('setDefaultView').value = s.defaultView === 'graph' ? 'graph' : 'list';
       $('setPollInterval').value = String(s.pollIntervalSeconds || 3);
       $('setWarnK').value = String(Math.round((s.contextWarnTokens || 90000) / 1000));
       $('setHighK').value = String(Math.round((s.contextHighTokens || 160000) / 1000));
@@ -2166,7 +1884,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.3';
+      const curVer = u?.currentVersion || snap?.version || '2.7.4';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2301,73 +2019,20 @@
       const snap = await rpc('getState');
       if (snap) {
         state.snapshot = snap;
-        if (!hadCache && snap.settings?.defaultView === 'graph') {
-          state.view = 'graph';
-          state.prevView = 'graph';
-        }
       }
       render();
     }
 
-    const svgEl = $('graphSvg');
-    let dragStart = null;
-    svgEl.addEventListener('pointerdown', (ev) => {
-      if (ev.target.closest('.g-node')) return;
-      dragStart = { x: ev.clientX, y: ev.clientY, panX: state.panX, panY: state.panY };
-      svgEl.classList.add('dragging');
-      svgEl.setPointerCapture(ev.pointerId);
-    });
-    svgEl.addEventListener('pointermove', (ev) => {
-      if (!dragStart) return;
-      state.panX = dragStart.panX + (ev.clientX - dragStart.x);
-      state.panY = dragStart.panY + (ev.clientY - dragStart.y);
-      applyTransform();
-    });
-    svgEl.addEventListener('pointerup', () => { dragStart = null; svgEl.classList.remove('dragging'); });
-    svgEl.addEventListener('wheel', (ev) => {
-      ev.preventDefault();
-      const rect = svgEl.getBoundingClientRect();
-      const mx = ev.clientX - rect.left, my = ev.clientY - rect.top;
-      const nextScale = Math.min(2.2, Math.max(0.35, state.scale * (ev.deltaY < 0 ? 1.1 : 0.91)));
-      const ratio = nextScale / state.scale;
-      state.panX = mx - (mx - state.panX) * ratio;
-      state.panY = my - (my - state.panY) * ratio;
-      state.scale = nextScale;
-      applyTransform();
-    }, { passive: false });
-
-    document.addEventListener('dblclick', async (ev) => {
-      const node = ev.target.closest('.g-node');
-      if (!node) return;
-      const res = await rpc('focus', {
-        workspaceId: node.getAttribute('data-ws') || '',
-        terminalId: node.getAttribute('data-term') || null,
-        sessionId: node.getAttribute('data-sid') || null,
-        botName: node.getAttribute('data-bot') || null,
-      });
-      if (res && res.ok === false) showToast(res.error || '无法跳转到该会话');
-    });
-
     document.addEventListener('click', async (ev) => {
-      const node = ev.target.closest('.g-node');
-      if (node) {
-        const nid = node.getAttribute('data-node-id');
-        state.selectedNodeId = state.selectedNodeId === nid ? null : nid;
-        render();
-        return;
-      }
-
-      const target = ev.target.closest('[data-view], [data-action], [data-filter], #btnRefresh, #btnNotify, #btnSettings, #btnSettingsBack, #btnCheckUpdate, #btnRunUpdate, #btnSaveSettings, #btnResetSettings, #btnClearDismissed, #btnClearIgnored, #btnCopyApprove, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnOrient, #btnFit, #inspFocus, #inspClose');
+      const target = ev.target.closest('[data-action], [data-filter], #btnRefresh, #btnNotify, #btnSettings, #btnSettingsBack, #btnCheckUpdate, #btnRunUpdate, #btnSaveSettings, #btnResetSettings, #btnClearDismissed, #btnClearIgnored, #btnCopyApprove, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose');
       if (!target) return;
 
-      const view = target.getAttribute('data-view');
-      if (view) { state.view = view; state.prevView = view; if (view === 'graph') state.hasFitted = false; render(); return; }
       if (target.id === 'btnSettings') {
         if (state.view === 'settings') {
-          state.view = state.prevView || 'list';
+          state.view = 'list';
           render();
         } else {
-          state.prevView = state.view === 'graph' ? 'graph' : 'list';
+          hideHoverCard();
           state.view = 'settings';
           state.settingsFormDirty = false;
           render();
@@ -2376,7 +2041,7 @@
         return;
       }
       if (target.id === 'btnSettingsBack') {
-        state.view = state.prevView || 'list';
+        state.view = 'list';
         render();
         return;
       }
@@ -2406,7 +2071,6 @@
             notifyOnNeedsYou: $('setNotifyNeeds').checked,
             notifyOnDone: $('setNotifyDone').checked,
             onlyBotsDefault: $('setOnlyBots').checked,
-            defaultView: $('setDefaultView').value === 'graph' ? 'graph' : 'list',
             pollIntervalSeconds: Math.min(60, Math.max(2, parseInt($('setPollInterval').value, 10) || 3)),
             contextWarnTokens: warnK * 1000,
             contextHighTokens: highK * 1000,
@@ -2444,19 +2108,6 @@
         if (snap) state.snapshot = snap;
         showToast('已恢复所有已忽略的异常提醒');
         render();
-        return;
-      }
-      if (target.id === 'btnOrient') { state.orientation = state.orientation === 'vertical' ? 'horizontal' : 'vertical'; state.hasFitted = false; render(); return; }
-      if (target.id === 'btnFit') { if (lastBounds) fitGraph(lastBounds); return; }
-      if (target.id === 'inspClose') { state.selectedNodeId = null; render(); return; }
-      if (target.id === 'inspFocus') {
-        const res = await rpc('focus', {
-          workspaceId: target.getAttribute('data-ws') || '',
-          terminalId: target.getAttribute('data-term') || null,
-          sessionId: target.getAttribute('data-sid') || null,
-          botName: target.getAttribute('data-bot') || null,
-        });
-        if (res && res.ok === false) showToast(res.error || '无法跳转到该会话');
         return;
       }
       if (target.id === 'btnNextNeeds') {
@@ -2670,6 +2321,7 @@
       clearHoverTimers();
       hoverAnchorEl = null;
       hoverActiveKey = null;
+      hoverInspectKey = null;
       hoverPointerInsideCard = false;
       hoverCardEl.classList.remove('show');
     }
@@ -2742,7 +2394,7 @@
       return rows;
     }
 
-    function buildHoverHierarchyHtml(rootEntry) {
+    function buildHoverHierarchyHtml(rootEntry, inspectKey) {
       const rows = collectHoverTreeRows(rootEntry);
       if (rows.length <= 1) return '';
       const activeN = rows.filter((r) => isActivelyWorking(r.node)).length;
@@ -2754,14 +2406,18 @@
       const nodesHtml = rows.map(({ node, depth, parentShort }) => {
         const isWork = isActivelyWorking(node);
         const isWait = isWaitingParent(node);
-        const cls = isWork ? ' active-working' : (isWait ? ' waiting-parent' : '');
+        const isInt = node.bucket === 'interrupted';
+        const isInspecting = Boolean(inspectKey && inspectKey === node.key);
+        const cls = `${isWork ? ' active-working' : (isWait ? ' waiting-parent' : '')}${isInspecting ? ' inspecting' : ''}`;
         const indentPx = 7 + Math.min(depth, 3) * 12;
         const kind = !node.isBot ? 'worker' : (depth > 0 ? 'call-bot' : (node.isHome ? 'home' : 'temp'));
         const dur = resolveDurationMs(node);
         const doneAt = resolveCompletedAt(node);
         const subParts = [];
         if (depth > 0 && parentShort) subParts.push(`由 ${parentShort} 分配`);
-        if (isWork) {
+        if (isInt && node.interruptReason) {
+          subParts.push(`⚠ ${node.interruptReason}`);
+        } else if (isWork) {
           subParts.push(dur !== null ? `⚡ 已跑 ${fmtDuration(dur)}` : '⚡ 正在干活');
           if (node.toolName) subParts.push(`⚙ ${node.toolName}`);
         } else if (isWait) {
@@ -2770,10 +2426,14 @@
           if (doneAt) subParts.push(`${fmtClockShort(doneAt)} 完成`);
           if (dur !== null) subParts.push(`耗时 ${fmtDuration(dur)}`);
         }
-        const row2Cls = isWork ? ' live' : (isWait ? ' waiting' : '');
+        const nodeTags = [];
+        if (node.itemNumber) nodeTags.push(`<span class="tag">#${esc(node.itemNumber)}</span>`);
+        const nodeCtx = renderContextTag(node, false);
+        if (nodeCtx) nodeTags.push(nodeCtx);
+        const row2Cls = isInt ? ' interrupted' : (isWork ? ' live' : (isWait ? ' waiting' : ''));
         const titleTxt = resolveHumanTitle(node);
         return `
-          <div class="hover-tree-node${cls}" style="padding-left:${indentPx}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}" title="点击直接进入该会话">
+          <div class="hover-tree-node${cls}" style="padding-left:${indentPx}px" data-hover-node="${esc(node.key)}" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}" title="移入预览该任务事件与耗时，点击直接进入">
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
                 ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : ''}
@@ -2786,7 +2446,12 @@
                 <span class="hover-tree-go">→</span>
               </div>
             </div>
-            ${subParts.length > 0 ? `<div class="hover-tree-row2${row2Cls}">${esc(subParts.join(' · '))}</div>` : ''}
+            ${(subParts.length > 0 || nodeTags.length > 0) ? `
+              <div class="hover-tree-row2${row2Cls}">
+                <span class="hover-tree-sub">${esc(subParts.join(' · '))}</span>
+                ${nodeTags.length > 0 ? `<span class="hover-tree-tags">${nodeTags.join('')}</span>` : ''}
+              </div>
+            ` : ''}
           </div>
         `;
       }).join('');
@@ -2795,20 +2460,14 @@
         <div class="hover-tree">
           <div class="hover-tree-head">
             <span>任务层级链路（${esc(statParts.join(' · '))}）</span>
-            <span class="hover-tree-hint">点击节点直达 ↗</span>
+            <span class="hover-tree-hint">移入看详情 · 点击直达 ↗</span>
           </div>
           <div class="hover-tree-list">${nodesHtml}</div>
         </div>
       `;
     }
 
-    function buildEntryHoverHtml(e) {
-      const kindText = !e.isBot ? 'Worker 子会话' : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : '临时会话'));
-      const headTimeText = isActivelyWorking(e)
-        ? '工作中'
-        : isWaitingParent(e)
-          ? '等待回流'
-          : fmtRelative(resolveCompletedAt(e) || e.updatedAt);
+    function buildHoverMetaHtml(e) {
       const meta = [];
       if (e.itemNumber) {
         meta.push(`<span>#${esc(e.itemNumber)}${e.itemTitle ? ` ${esc(e.itemTitle)}` : ''}</span>`);
@@ -2829,6 +2488,45 @@
       } else if (e.justCompacted) {
         meta.push(`<span style="color:#16a34a">刚刚完成上下文压缩</span>`);
       }
+      return meta.length ? `<div class="hover-meta">${meta.join('')}</div>` : '';
+    }
+
+    function buildHoverNodeDetailHtml(targetEntry, isChildPreview) {
+      if (!targetEntry) return '';
+      const timingHtml = buildTimingBlockHtml(targetEntry);
+      const metaHtml = buildHoverMetaHtml(targetEntry);
+      if (!isChildPreview) {
+        return `<div id="hoverNodeDetail" class="hover-node-detail">${timingHtml}${metaHtml}</div>`;
+      }
+      const routeText = targetEntry.delegatedFrom
+        ? `${shortNameOf(targetEntry.delegatedFrom)} → ${shortNameOf(targetEntry.name)}`
+        : shortNameOf(targetEntry.name);
+      const childTitle = resolveHumanTitle(targetEntry);
+      const childCtx = renderContextTag(targetEntry, false);
+      return `
+        <div id="hoverNodeDetail" class="hover-node-detail is-child">
+          <div class="hover-detail-head">
+            <span class="hover-detail-who">↳ 子任务详情：${esc(routeText)}</span>
+            <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+              ${childCtx}
+              <span class="badge ${esc(badgeClassFor(targetEntry))}" style="padding:0 5px;font-size:9.5px"><span class="${dotClassFor(targetEntry)}"></span>${esc(bucketLabel(targetEntry.bucket, targetEntry.rawState, targetEntry.waitingOnChildren, targetEntry.itemStatus, targetEntry))}</span>
+            </span>
+          </div>
+          <div class="hover-title" style="font-size:11.5px">${esc(childTitle)}</div>
+          ${targetEntry.lastMessage ? `<div class="hover-body compact">${esc(targetEntry.lastMessage)}</div>` : ''}
+          ${timingHtml}
+          ${metaHtml}
+        </div>
+      `;
+    }
+
+    function buildEntryHoverHtml(e, inspectKey = null) {
+      const kindText = !e.isBot ? 'Worker 子会话' : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : '临时会话'));
+      const headTimeText = isActivelyWorking(e)
+        ? '工作中'
+        : isWaitingParent(e)
+          ? '等待回流'
+          : fmtRelative(resolveCompletedAt(e) || e.updatedAt);
       const routeHtml = e.delegatedFrom
         ? `<div class="hover-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(shortNameOf(e.name))}</div>`
         : '';
@@ -2837,8 +2535,12 @@
         e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle
           ? `<div class="hover-human">👤 ${esc(e.lastHumanPrompt)}</div>`
           : '';
-      const treeHtml = buildHoverHierarchyHtml(e);
-      const timingHtml = buildTimingBlockHtml(e);
+      const rootCtxTag = renderContextTag(e, false);
+      const activeInspectKey = inspectKey && hoverEntryMap.has(inspectKey) ? inspectKey : e.key;
+      const isChildPreview = activeInspectKey !== e.key;
+      const detailTarget = isChildPreview ? hoverEntryMap.get(activeInspectKey) : e;
+      const treeHtml = buildHoverHierarchyHtml(e, activeInspectKey);
+      const detailHtml = buildHoverNodeDetailHtml(detailTarget, isChildPreview);
       return `
         <div class="hover-head">
           <div class="hover-head-left">
@@ -2846,16 +2548,38 @@
             <span>· ${kindText}</span>
             <span>· ${esc(headTimeText)}</span>
           </div>
-          <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+          <span style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0">
+            ${rootCtxTag}
+            <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+          </span>
         </div>
         ${routeHtml}
         <div class="hover-title">${esc(displayTitle)}</div>
         ${humanHtml}
         ${e.lastMessage ? `<div class="hover-body${treeHtml ? ' compact' : ''}">${esc(e.lastMessage)}</div>` : ''}
         ${treeHtml}
-        ${timingHtml}
-        ${meta.length ? `<div class="hover-meta">${meta.join('')}</div>` : ''}
+        ${detailHtml}
       `;
+    }
+
+    function updateHoverInspectNode(nodeKey) {
+      if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
+      const rootEntry = hoverEntryMap.get(hoverActiveKey);
+      if (!rootEntry) return;
+      const nextKey = nodeKey && hoverEntryMap.has(nodeKey) ? nodeKey : hoverActiveKey;
+      if (nextKey === hoverInspectKey) return;
+      hoverInspectKey = nextKey;
+
+      // Update inspecting highlight in-place without rebuilding the whole tree (keeps scrolling smooth & zero flicker)
+      hoverCardEl.querySelectorAll('.hover-tree-node').forEach((el) => {
+        el.classList.toggle('inspecting', el.getAttribute('data-hover-node') === nextKey);
+      });
+      const detailEl = hoverCardEl.querySelector('#hoverNodeDetail');
+      const isChildPreview = nextKey !== hoverActiveKey;
+      const targetEntry = isChildPreview ? hoverEntryMap.get(nextKey) : rootEntry;
+      if (detailEl && targetEntry) {
+        detailEl.outerHTML = buildHoverNodeDetailHtml(targetEntry, isChildPreview);
+      }
     }
 
     function findHoverAnchorByKey(key) {
@@ -2874,7 +2598,8 @@
       const prevCardScroll = hoverCardEl.scrollTop;
       const prevTreeList = hoverCardEl.querySelector('.hover-tree-list');
       const prevTreeScroll = prevTreeList ? prevTreeList.scrollTop : 0;
-      const nextHtml = buildEntryHoverHtml(entry);
+      const effectiveInspect = hoverInspectKey && hoverEntryMap.has(hoverInspectKey) ? hoverInspectKey : hoverActiveKey;
+      const nextHtml = buildEntryHoverHtml(entry, effectiveInspect);
       if (hoverCardEl.innerHTML !== nextHtml) {
         hoverCardEl.innerHTML = nextHtml;
         hoverCardEl.scrollTop = prevCardScroll;
@@ -2888,7 +2613,8 @@
       clearHoverTimers();
       hoverAnchorEl = anchor;
       hoverActiveKey = key;
-      hoverCardEl.innerHTML = buildEntryHoverHtml(hoverEntryMap.get(key));
+      hoverInspectKey = key;
+      hoverCardEl.innerHTML = buildEntryHoverHtml(hoverEntryMap.get(key), key);
       positionHoverCard(anchor);
       hoverCardEl.classList.add('show');
     }
@@ -2949,6 +2675,15 @@
     hoverCardEl.addEventListener('mouseenter', () => {
       hoverPointerInsideCard = true;
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+    });
+    hoverCardEl.addEventListener('mouseover', (ev) => {
+      const nodeEl = ev.target && ev.target.closest ? ev.target.closest('[data-hover-node]') : null;
+      if (nodeEl) {
+        const nodeKey = nodeEl.getAttribute('data-hover-node');
+        if (nodeKey) updateHoverInspectNode(nodeKey);
+      } else if (ev.target && ev.target.closest && ev.target.closest('.hover-head, .hover-title, .hover-body')) {
+        if (hoverActiveKey) updateHoverInspectNode(hoverActiveKey);
+      }
     });
     hoverCardEl.addEventListener('mouseleave', () => {
       hoverPointerInsideCard = false;

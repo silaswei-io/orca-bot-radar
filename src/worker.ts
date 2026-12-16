@@ -58,49 +58,10 @@ export interface RadarEntry {
   justCompacted?: boolean;
 }
 
-export interface GraphNode {
-  id: string;
-  kind: 'bot' | 'worker';
-  name: string;
-  shortName: string;
-  subtitle: string;
-  bucket: BucketKind;
-  rawState: string;
-  waitingOnChildren?: boolean;
-  itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
-  lastTurnCompletedAt?: number | null;
-  justCompletedAt?: number | null;
-  agentType: string | null;
-  toolName: string | null;
-  lastMessage: string;
-  workspaceId: string;
-  terminalId: string | null;
-  sessionId: string | null;
-  botName: string | null;
-  updatedAt: number;
-}
-
-export interface GraphEdge {
-  id: string;
-  from: string;
-  to: string;
-  kind: 'delegate' | 'worker';
-  label: string;
-  bucket: BucketKind;
-  active: boolean;
-  updatedAt: number;
-}
-
-export interface RadarGraph {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-}
-
 export interface RadarSettings {
   notifyOnNeedsYou: boolean;
   notifyOnDone: boolean;
   onlyBotsDefault: boolean;
-  defaultView: 'list' | 'graph';
   pollIntervalSeconds: number;
   orcaCliPath: string;
   contextWarnTokens: number;
@@ -125,7 +86,6 @@ export interface RadarSnapshot {
   };
   platform: string;
   entries: RadarEntry[];
-  graph: RadarGraph;
   settings: RadarSettings;
   cliAvailable: boolean;
 }
@@ -203,18 +163,6 @@ export interface BotItemMeta {
   links?: { kind?: string; state?: string | null }[] | null;
   updatedAt?: number | null;
   lastActivityAt?: number | null;
-}
-
-interface OrchestrationWorker {
-  dispatchId?: string;
-  taskId?: string;
-  state?: string;
-  outcome?: string;
-  liveness?: string;
-  agent?: string;
-  terminal?: string;
-  terminalState?: string;
-  workspace?: string;
 }
 
 interface OpenAgentItem {
@@ -618,15 +566,6 @@ function cleanSnippet(text: string | null | undefined, maxLen = 360): string {
   return `${compact.slice(0, maxLen - 1)}…`;
 }
 
-function shortenBotName(name: string): string {
-  return name.replace(/^MacMini-/i, '').trim();
-}
-
-function botSortKey(name: string): string {
-  const m = name.match(/(\d{2})/);
-  return m ? `${m[1]}_${name}` : `99_${name}`;
-}
-
 function looksLikeBotHome(path: string, project?: string | null, botHome?: boolean): boolean {
   if (botHome === true) return true;
   const norm = (path || '').replace(/\\/g, '/');
@@ -660,22 +599,12 @@ export function extractDelegatorSessionUuid(
   return extractSessionUuid(parentPaneKey);
 }
 
-function extractStructWorkerId(text: string | null | undefined): string | null {
-  if (!text) return null;
-  const m = text.match(/structworker_([0-9a-f-]{36})/i);
-  return m ? `structworker_${m[1].toLowerCase()}` : null;
-}
-
 function extractPromptSubject(prompt: string | null | undefined): string {
   if (!prompt) return '';
   const m = prompt.match(/Subject:\s*([^\n─#]{2,64})/i);
   if (m) return cleanSnippet(m[1], 36);
   if (prompt.startsWith('──── From:') || prompt.startsWith('You are working inside Orca') || prompt.startsWith('[Orca:')) return '';
   return cleanSnippet(prompt, 36);
-}
-
-function pickHigherBucket(a: BucketKind, b: BucketKind): BucketKind {
-  return BUCKET_PRIORITY[a] <= BUCKET_PRIORITY[b] ? a : b;
 }
 
 export default function activate(orca: OrcaWorkerApi) {
@@ -705,12 +634,11 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastOpenAgentsMap: Map<string, OpenAgentItem> | null = null;
   let lastWorktreePsItems: PsWorktree[] | null = null;
   const lastBotChatsByBot = new Map<string, BotChatMeta[]>();
-  let lastLiveWorkers: OrchestrationWorker[] | null = null;
   let lastPostedSnapshotSig = '';
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.7.3';
+  const PLUGIN_VERSION = '2.7.4';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -729,12 +657,10 @@ export default function activate(orca: OrcaWorkerApi) {
     },
     platform: process.platform,
     entries: [],
-    graph: { nodes: [], edges: [] },
     settings: {
       notifyOnNeedsYou: false,
       notifyOnDone: false,
       onlyBotsDefault: false,
-      defaultView: 'list',
       pollIntervalSeconds: 8,
       orcaCliPath: '',
       contextWarnTokens: 90_000,
@@ -754,7 +680,6 @@ export default function activate(orca: OrcaWorkerApi) {
         notifyOnNeedsYou: Boolean(all.notifyOnNeedsYou),
         notifyOnDone: Boolean(all.notifyOnDone),
         onlyBotsDefault: Boolean(all.onlyBotsDefault),
-        defaultView: all.defaultView === 'graph' ? 'graph' : 'list',
         pollIntervalSeconds: Math.min(60, Math.max(2, Number(all.pollIntervalSeconds) || 3)),
         orcaCliPath: typeof all.orcaCliPath === 'string' ? all.orcaCliPath : '',
         contextWarnTokens: warnTokens,
@@ -1283,25 +1208,6 @@ export default function activate(orca: OrcaWorkerApi) {
     return nextByBot;
   }
 
-  async function fetchLiveWorkers(cliPath: string): Promise<OrchestrationWorker[]> {
-    const bin = resolveOrcaCli(cliPath);
-    if (!bin) return [];
-    try {
-      const { stdout } = await execFileAsync(bin, ['orchestration', 'worker-list', '--json'], {
-        timeout: 5000,
-        maxBuffer: 4 * 1024 * 1024,
-      });
-      const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { workers?: OrchestrationWorker[] } };
-      const list = parsed?.result?.workers;
-      if (!Array.isArray(list)) return lastLiveWorkers || [];
-      const filtered = list.filter((w) => w.liveness === 'live' || w.outcome === 'in_progress' || w.terminalState === 'active').slice(0, 20);
-      lastLiveWorkers = filtered;
-      return filtered;
-    } catch {
-      return lastLiveWorkers || [];
-    }
-  }
-
   async function loadJustCompleted(): Promise<void> {
     try {
       const saved = await orca.storage.get(JUST_COMPLETED_STORAGE_KEY);
@@ -1494,250 +1400,14 @@ export default function activate(orca: OrcaWorkerApi) {
     }).catch(() => {});
   }
 
-  function buildGraph(
-    entries: RadarEntry[],
-    psItems: PsWorktree[],
-    liveWorkers: OrchestrationWorker[]
-  ): RadarGraph {
-    const nodeMap = new Map<string, GraphNode>();
-    const sessionToNode = new Map<string, string>();
-    const workerTermToNode = new Map<string, string>();
-    const wsIdToNode = new Map<string, string>();
-
-    const byWs = new Map<string, RadarEntry[]>();
-    for (const e of entries) {
-      const arr = byWs.get(e.workspaceId) || [];
-      arr.push(e);
-      byWs.set(e.workspaceId, arr);
-    }
-
-    const liveWorkerByWs = new Map<string, OrchestrationWorker>();
-    for (const lw of liveWorkers) {
-      if (lw.workspace) liveWorkerByWs.set(lw.workspace, lw);
-    }
-
-    for (const [wsId, wsEntries] of byWs.entries()) {
-      const primary = wsEntries[0];
-      const isBot = primary.isBot;
-      let aggBucket: BucketKind = 'home_idle';
-      let aggRawState = primary.rawState;
-      let aggScore = 9;
-      let hasActiveWorking = false;
-      let hasWaitingParent = false;
-      let bestItemStatus: 'needs_you' | 'waiting' | 'in_progress' | null = null;
-      let bestCompletedAt: number | null = null;
-      let bestJustCompletedAt: number | null = null;
-      let bestTerminal: string | null = null;
-      let bestSessionId: string | null = null;
-      let bestMsg = '';
-      let bestSub = '';
-      let bestTool: string | null = null;
-      let bestAgent: string | null = primary.agentType;
-      let maxUpdated = 0;
-
-      const scoreEntry = (e: RadarEntry): number => {
-        if (e.bucket === 'interrupted') return 0;
-        if (e.bucket === 'needs_you') return 1;
-        if (isActivelyWorkingEntry(e)) return 2;
-        if (e.bucket === 'working') return 2.5;
-        if (e.bucket === 'just_done') return 3;
-        if (e.bucket === 'closable') return 4;
-        return 5;
-      };
-
-      for (const e of wsEntries) {
-        const sc = scoreEntry(e);
-        if (isActivelyWorkingEntry(e)) hasActiveWorking = true;
-        else if (e.bucket === 'working') hasWaitingParent = true;
-        if (sc < aggScore) {
-          aggScore = sc;
-          aggBucket = e.bucket;
-          aggRawState = e.rawState;
-          bestItemStatus = e.itemStatus ?? null;
-          if (e.sessionId) bestSessionId = e.sessionId;
-          if (e.lastTurnCompletedAt) bestCompletedAt = e.lastTurnCompletedAt;
-          if (e.justCompletedAt) bestJustCompletedAt = e.justCompletedAt;
-        } else if (!bestSessionId && e.sessionId) {
-          bestSessionId = e.sessionId;
-        }
-        if (e.lastTurnCompletedAt && (!bestCompletedAt || e.lastTurnCompletedAt > bestCompletedAt)) {
-          bestCompletedAt = e.lastTurnCompletedAt;
-        }
-        if (e.justCompletedAt && (!bestJustCompletedAt || e.justCompletedAt > bestJustCompletedAt)) {
-          bestJustCompletedAt = e.justCompletedAt;
-        }
-        if (!bestTerminal && e.terminalId) bestTerminal = e.terminalId;
-        if (!bestMsg && e.lastMessage) bestMsg = e.lastMessage;
-        if (!bestSub && e.title && e.title !== 'Home' && e.title !== '主对话' && e.title !== 'Home 主入口') bestSub = e.title;
-        if (!bestTool && e.toolName && isActivelyWorkingEntry(e)) bestTool = e.toolName;
-        if (!bestAgent && e.agentType) bestAgent = e.agentType;
-        if (e.updatedAt > maxUpdated) maxUpdated = e.updatedAt;
-      }
-
-      const lw = liveWorkerByWs.get(wsId);
-      if (lw && aggBucket === 'home_idle') {
-        aggBucket = 'working';
-        hasActiveWorking = true;
-      }
-      if (!isBot && aggBucket === 'home_idle' && !lw) continue;
-
-      const nodeWaiting = aggBucket === 'working' && !hasActiveWorking && hasWaitingParent;
-      const nodeId = isBot ? `bot:${wsId}` : `worker:${wsId}`;
-      nodeMap.set(nodeId, {
-        id: nodeId,
-        kind: isBot ? 'bot' : 'worker',
-        name: primary.name,
-        shortName: isBot ? shortenBotName(primary.name) : cleanSnippet(primary.name, 26),
-        subtitle: cleanSnippet(bestSub || (isBot ? '常驻 Bot' : primary.project), 34),
-        bucket: aggBucket,
-        rawState: aggRawState,
-        waitingOnChildren: nodeWaiting,
-        itemStatus: bestItemStatus,
-        lastTurnCompletedAt: bestCompletedAt,
-        justCompletedAt: bestJustCompletedAt,
-        agentType: lw?.agent || bestAgent,
-        toolName: bestTool,
-        lastMessage: bestMsg,
-        workspaceId: wsId,
-        terminalId: bestTerminal,
-        sessionId: bestSessionId || (isBot ? latestBotHomeChatIds.get(primary.name) || null : null),
-        botName: primary.botName,
-        updatedAt: maxUpdated,
-      });
-      wsIdToNode.set(wsId, nodeId);
-
-      for (const e of wsEntries) {
-        if (e.sessionId) sessionToNode.set(e.sessionId.toLowerCase(), nodeId);
-      }
-      if (lw?.terminal) workerTermToNode.set(lw.terminal.toLowerCase(), nodeId);
-    }
-
-    const botNameToNode = new Map<string, string>();
-    for (const n of nodeMap.values()) {
-      if (n.kind === 'bot') botNameToNode.set(n.name, n.id);
-    }
-
-    for (const wt of psItems) {
-      const wsNodeId = (wt.worktreeId && wsIdToNode.get(wt.worktreeId))
-        || (wt.botHome && wt.bot ? botNameToNode.get(wt.bot) : undefined);
-      if (!wsNodeId) continue;
-      for (const ag of wt.agents || []) {
-        if (ag.orcaSessionId) sessionToNode.set(ag.orcaSessionId.toLowerCase(), wsNodeId);
-        const paneUuid = extractSessionUuid(ag.paneKey);
-        if (paneUuid) sessionToNode.set(paneUuid, wsNodeId);
-      }
-    }
-
-    const edgeMap = new Map<string, GraphEdge>();
-    const now = Date.now();
-
-    for (const wt of psItems) {
-      const targetNodeId = (wt.worktreeId && wsIdToNode.get(wt.worktreeId))
-        || (wt.botHome && wt.bot ? botNameToNode.get(wt.bot) : undefined);
-      if (!targetNodeId) continue;
-      const targetNode = nodeMap.get(targetNodeId);
-      if (!targetNode) continue;
-
-      if (!wt.botHome && wt.bot && botNameToNode.has(wt.bot)) {
-        const ownerBotId = botNameToNode.get(wt.bot)!;
-        if (ownerBotId !== targetNodeId) {
-          const edgeKey = `${ownerBotId}->${targetNodeId}`;
-          const active = targetNode.bucket === 'working' || targetNode.bucket === 'needs_you';
-          edgeMap.set(edgeKey, {
-            id: edgeKey,
-            from: ownerBotId,
-            to: targetNodeId,
-            kind: 'worker',
-            label: cleanSnippet(targetNode.subtitle || '子工作区', 16),
-            bucket: targetNode.bucket,
-            active,
-            updatedAt: targetNode.updatedAt || now,
-          });
-        }
-      }
-
-      for (const ag of wt.agents || []) {
-        const agState = (ag.state || '').toLowerCase();
-        const agUpdated = ag.updatedAt || ag.lastActivityAt || wt.lastActivityAt || 0;
-        const agActive = agState === 'working' || agState === 'blocked' || agState === 'waiting';
-        const agBucket: BucketKind =
-          agState === 'blocked' || agState === 'waiting'
-            ? 'needs_you'
-            : agState === 'working'
-              ? 'working'
-              : 'closable';
-
-        const fromUuid = extractDelegatorSessionUuid(ag.prompt, ag.parentPaneKey);
-        if (fromUuid && sessionToNode.has(fromUuid)) {
-          const fromId = sessionToNode.get(fromUuid)!;
-          if (fromId !== targetNodeId) {
-            const edgeKey = `${fromId}->${targetNodeId}`;
-            const prev = edgeMap.get(edgeKey);
-            const label = cleanSnippet(extractPromptSubject(ag.prompt) || ag.taskTitle || '协同派发', 18);
-            if (!prev || agActive || agUpdated > prev.updatedAt) {
-              edgeMap.set(edgeKey, {
-                id: edgeKey,
-                from: fromId,
-                to: targetNodeId,
-                kind: targetNode.kind === 'worker' ? 'worker' : 'delegate',
-                label,
-                bucket: prev ? pickHigherBucket(prev.bucket, agBucket) : agBucket,
-                active: Boolean(prev?.active || agActive),
-                updatedAt: Math.max(prev?.updatedAt || 0, agUpdated),
-              });
-            }
-          }
-        }
-
-        const swTerm = extractStructWorkerId(ag.prompt);
-        if (swTerm && workerTermToNode.has(swTerm)) {
-          const workerNodeId = workerTermToNode.get(swTerm)!;
-          if (workerNodeId !== targetNodeId) {
-            const edgeKey = `${targetNodeId}->${workerNodeId}`;
-            if (!edgeMap.has(edgeKey)) {
-              const wNode = nodeMap.get(workerNodeId);
-              edgeMap.set(edgeKey, {
-                id: edgeKey,
-                from: targetNodeId,
-                to: workerNodeId,
-                kind: 'worker',
-                label: cleanSnippet(wNode?.subtitle || '执行 Worker', 18),
-                bucket: wNode?.bucket || 'working',
-                active: Boolean(wNode && (wNode.bucket === 'working' || wNode.bucket === 'needs_you')),
-                updatedAt: wNode?.updatedAt || now,
-              });
-            }
-          }
-        }
-      }
-    }
-
-    const nodes = Array.from(nodeMap.values()).sort((a, b) => {
-      if (a.kind !== b.kind) return a.kind === 'bot' ? -1 : 1;
-      if (a.kind === 'bot') return botSortKey(a.name).localeCompare(botSortKey(b.name));
-      if (BUCKET_PRIORITY[a.bucket] !== BUCKET_PRIORITY[b.bucket]) {
-        return BUCKET_PRIORITY[a.bucket] - BUCKET_PRIORITY[b.bucket];
-      }
-      return b.updatedAt - a.updatedAt;
-    });
-
-    const edges = Array.from(edgeMap.values()).sort((a, b) => {
-      if (a.active !== b.active) return a.active ? -1 : 1;
-      return b.updatedAt - a.updatedAt;
-    });
-
-    return { nodes, edges };
-  }
-
   async function doRefresh(forceItems = false): Promise<RadarSnapshot> {
     const settings = await readSettings();
-    const [wsResult, psResult, liveWorkers, openAgentsMap] = await Promise.all([
+    const [wsResult, psResult, openAgentsMap] = await Promise.all([
       orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({
         workspaces: [],
         truncated: false,
       })),
       fetchWorktreePs(settings.orcaCliPath),
-      fetchLiveWorkers(settings.orcaCliPath),
       fetchOpenAgents(settings.orcaCliPath),
     ]);
 
@@ -2609,7 +2279,6 @@ export default function activate(orca: OrcaWorkerApi) {
         a.key.localeCompare(b.key)
     );
 
-    const graph = buildGraph(entries, psResult.items, liveWorkers);
     const botWorkspaceIds = new Set(entries.filter((e) => e.isBot).map((e) => e.workspaceId));
     const closableEntries = entries.filter((e) => e.bucket === 'closable');
     const activeWorkingCount = entries.filter(isActivelyWorkingEntry).length;
@@ -2633,7 +2302,6 @@ export default function activate(orca: OrcaWorkerApi) {
       },
       platform: process.platform,
       entries,
-      graph,
       settings,
       cliAvailable: psResult.ok,
     };
@@ -2649,7 +2317,6 @@ export default function activate(orca: OrcaWorkerApi) {
       version: snapshot.version,
       counts: snapshot.counts,
       entries: snapshot.entries,
-      graph: snapshot.graph,
       settings: snapshot.settings,
       cliAvailable: snapshot.cliAvailable,
     });
@@ -3316,9 +2983,6 @@ export default function activate(orca: OrcaWorkerApi) {
     if (typeof p.onlyBotsDefault === 'boolean') {
       await orca.settings.set('onlyBotsDefault', p.onlyBotsDefault);
     }
-    if (p.defaultView === 'list' || p.defaultView === 'graph') {
-      await orca.settings.set('defaultView', p.defaultView);
-    }
     if (p.pollIntervalSeconds !== undefined) {
       const poll = Math.min(60, Math.max(2, Math.round(Number(p.pollIntervalSeconds) || 3)));
       await orca.settings.set('pollIntervalSeconds', poll);
@@ -3344,7 +3008,6 @@ export default function activate(orca: OrcaWorkerApi) {
     await orca.settings.set('notifyOnNeedsYou', false);
     await orca.settings.set('notifyOnDone', false);
     await orca.settings.set('onlyBotsDefault', false);
-    await orca.settings.set('defaultView', 'list');
     await orca.settings.set('pollIntervalSeconds', 3);
     await orca.settings.set('orcaCliPath', '');
     await orca.settings.set('contextWarnTokens', 90_000);
