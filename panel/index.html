@@ -137,31 +137,6 @@
     }
     .toast.show { display: block; }
 
-    /* Newly Completed Banner */
-    .done-banner {
-      display: none;
-      flex-shrink: 0;
-      padding: 7px 9px;
-      border-radius: var(--radius);
-      background: rgba(34, 197, 94, 0.11);
-      border: 1px solid rgba(34, 197, 94, 0.36);
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    .done-banner.show { display: flex; }
-    .done-banner-text {
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--fg);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      min-width: 0;
-      flex: 1;
-    }
-    .done-banner-ops { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-
     .tree-item.just-done {
       border-color: rgba(34, 197, 94, 0.48);
       background: rgba(34, 197, 94, 0.05);
@@ -169,17 +144,6 @@
     .tree-item.just-done.aged {
       border-color: rgba(20, 184, 166, 0.36);
       background: rgba(20, 184, 166, 0.035);
-    }
-    .just-done-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      font-size: 10px;
-      font-weight: 600;
-      color: #16a34a;
-      background: rgba(34, 197, 94, 0.16);
-      padding: 0 5px;
-      border-radius: 4px;
     }
 
     /* Tree List View */
@@ -227,19 +191,7 @@
     .batch-warn-btn:hover:not(:disabled) { background: rgba(245, 158, 11, 0.22); }
     .batch-warn-btn:disabled { opacity: 0.48; cursor: default; }
 
-    /* Bot Tree Group — Clean, neutral structure; color reserved for status */
-    .tree-group { border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); overflow: hidden; }
-    .tree-group.interrupted { border-color: rgba(239, 68, 68, 0.42); }
-    .tree-group.needs_you { border-color: rgba(245, 158, 11, 0.42); }
-    .tree-group.active-working { border-color: rgba(34, 197, 94, 0.48); }
-    .tree-group.waiting-parent { border-color: rgba(99, 102, 241, 0.36); }
-
-    .tree-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-      padding: 8px 10px; cursor: pointer; user-select: none;
-    }
-    .tree-head:hover { background: var(--card-hover); }
-    .tree-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }
+    /* List Status Icons & Work-Item Cards */
     .tree-chevron {
       width: 16px; height: 16px;
       display: inline-flex; align-items: center; justify-content: center;
@@ -247,7 +199,6 @@
       transition: transform 0.15s ease, color 0.14s;
     }
     .tree-chevron svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
-    .tree-head:hover .tree-chevron { color: var(--fg); }
     .tree-chevron.expanded { transform: rotate(90deg); }
     .head-status-ico {
       width: 15px; height: 15px;
@@ -261,46 +212,6 @@
     .head-status-ico.just_done { color: #16a34a; }
     .head-status-ico.closable { color: var(--info); }
     .head-status-ico.home_idle { color: var(--muted); }
-    .head-working-pill {
-      display: inline-flex; align-items: center; gap: 4px;
-      font-size: 9.5px; font-weight: 700; color: #22c55e;
-      background: rgba(34, 197, 94, 0.16); border: 1px solid rgba(34, 197, 94, 0.35);
-      padding: 0 5px; height: 17px; border-radius: 999px; white-space: nowrap; flex-shrink: 0;
-      font-variant-numeric: tabular-nums;
-    }
-    .tree-bot-name {
-      font-weight: 600; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      cursor: pointer; flex: 1; min-width: 0;
-    }
-    .tree-bot-name:hover { color: var(--accent-blue); }
-    .tree-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .sub-count { font-size: 10.5px; color: var(--muted); }
-
-    /* 1. 主会话 — Compact flat strip directly under header (no card box, never closable) */
-    .home-strip {
-      position: relative;
-      border-top: 1px solid var(--border);
-      padding: 6px 10px 6px 12px;
-      background: rgba(148, 163, 184, 0.04);
-      cursor: pointer;
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-    }
-    .home-strip:hover { background: var(--card-hover); }
-    .home-strip.active-working {
-      border-left: 3px solid #22c55e;
-      background: linear-gradient(90deg, rgba(34, 197, 94, 0.14) 0%, rgba(34, 197, 94, 0.04) 55%, rgba(148, 163, 184, 0.04) 100%);
-    }
-    .home-strip.waiting-parent {
-      border-left: 2.5px solid rgba(129, 140, 248, 0.65);
-      background: rgba(99, 102, 241, 0.045);
-    }
-    .home-strip-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-    .home-strip-title {
-      font-size: 11.5px; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1;
-    }
     .kind-badge {
       display: inline-flex; align-items: center; gap: 3px;
       font-size: 9.5px; font-weight: 500; padding: 0 4px; height: 16px; border-radius: 4px;
@@ -309,74 +220,16 @@
     }
     .kind-badge svg { width: 9.5px; height: 9.5px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .kind-badge.home { background: rgba(148, 163, 184, 0.14); border-color: transparent; color: var(--fg); font-weight: 600; }
-    .home-strip-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--muted); min-height: 18px; }
 
-    .tree-children {
-      border-top: 1px solid var(--border);
-      padding: 6px 7px 7px 9px;
-      display: flex; flex-direction: column; gap: 4px;
-      background: var(--bg);
-    }
     .tree-item {
       position: relative; padding: 6px 8px; border-radius: 7px;
       border: 1px solid var(--border); background: var(--card); cursor: pointer;
       transition: border-color 0.14s, background 0.14s;
     }
     .tree-item:hover { border-color: rgba(148, 163, 184, 0.55); background: var(--card-hover); }
-
-    /* Nested subtree branch container with crisp vertical tree guide */
-    .subtree-wrap { display: flex; flex-direction: column; gap: 4px; }
-    .sub-summary-bar {
-      margin-left: 8px;
-      padding: 4px 8px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: rgba(148, 163, 184, 0.05);
-      color: var(--muted);
-      font-size: 10.5px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      cursor: pointer;
-      user-select: none;
-      transition: background 0.14s, color 0.14s, border-color 0.14s;
-    }
-    .sub-summary-bar:hover { background: var(--card-hover); color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
-    .sub-summary-bar.has-active { border-color: rgba(34, 197, 94, 0.32); }
-    .sub-summary-bar.has-urgent { border-color: rgba(245, 158, 11, 0.4); }
-    .sub-summary-left { display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; }
-    .sub-summary-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .sub-summary-toggle { flex-shrink: 0; font-size: 10px; opacity: 0.85; }
-    .subtree-branch {
-      margin-left: 8px;
-      padding-left: 9px;
-      border-left: 1px solid var(--border);
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-    }
-
-    /* 2. 临时会话 — Level-1 solid card */
-    .tree-item.kind-temp {
-      border-style: solid;
-    }
-    /* 3. 调用其他 Bot — Indented inside .subtree-branch, solid card */
-    .tree-item.kind-call-bot {
-      border-style: solid;
-      background: var(--bg);
-    }
-    .tree-item.kind-call-bot::before {
-      content: ""; position: absolute; left: -10px; top: 13px; width: 9px; height: 1px; background: var(--border);
-    }
-    /* 4. 子会话 / Worker — Indented inside .subtree-branch, dashed card */
-    .tree-item.kind-worker {
-      border-style: dashed;
-      background: var(--bg);
-    }
-    .tree-item.kind-worker::before {
-      content: ""; position: absolute; left: -10px; top: 13px; width: 9px; height: 1px; border-top: 1px dashed var(--border);
-    }
+    .tree-item.kind-temp { border-style: solid; }
+    .tree-item.kind-call-bot { border-style: solid; background: var(--bg); }
+    .tree-item.kind-worker { border-style: dashed; background: var(--bg); }
 
     /* Urgent & Active Working states get unmistakable visual distinction */
     .tree-item.interrupted { border-left: 2.5px solid var(--danger); }
@@ -429,11 +282,6 @@
       color: var(--fg);
       background: rgba(148, 163, 184, 0.16);
       max-width: 106px;
-    }
-    .work-thread {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
     }
 
     .item-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
@@ -675,14 +523,6 @@
       display: flex; flex-wrap: wrap; gap: 4px 6px; padding-top: 4px;
       border-top: 1px solid var(--border); font-size: 10px; color: var(--muted);
     }
-    .hover-sublist { display: flex; flex-direction: column; gap: 4px; }
-    .hover-subrow { display: flex; align-items: flex-start; gap: 5px; font-size: 11px; line-height: 1.38; color: var(--fg); }
-    .hover-subrow-name { font-weight: 600; flex-shrink: 0; color: var(--muted); }
-    .hover-subrow-title { word-break: break-word; min-width: 0; flex: 1; }
-    .hover-subrow-time {
-      margin-left: auto; flex-shrink: 0; font-size: 10px; color: var(--muted);
-      font-variant-numeric: tabular-nums; white-space: nowrap;
-    }
 
     .badge {
       display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600;
@@ -775,6 +615,7 @@
     .g-node.interrupted .g-node-rect { stroke: #ef4444; stroke-width: 2; }
     .g-node.needs_you .g-node-rect { stroke: #f59e0b; stroke-width: 2; }
     .g-node.working .g-node-rect { stroke: #22c55e; stroke-width: 1.8; }
+    .g-node.waiting-parent .g-node-rect { stroke: #818cf8; stroke-width: 1.6; }
     .g-node.closable .g-node-rect { stroke: #38bdf8; stroke-width: 1.6; }
     .g-node.home_idle .g-node-rect { opacity: 0.82; }
     .g-title { fill: var(--fg); font-size: 11.5px; font-weight: 600; }
@@ -1049,7 +890,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.5.0</span>
+            <span id="setCurrentVer">v2.7.2</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1137,7 +978,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.1</span>
+      <span id="footerTime">v2.7.2</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1150,13 +991,6 @@
       orientation: 'vertical',
       filterBucket: 'all',
       query: '',
-      expandedBots: new Set(),
-      manuallyCollapsedBots: new Set(),
-      autoExpandedInitialized: false,
-      expandedSubtrees: new Set(),
-      collapsedSubtrees: new Set(),
-      collapsedInFilter: new Set(),
-      expandedMoreBots: new Set(),
       showAllClosableItems: false,
       homeIdleExpanded: false,
       selectedNodeId: null,
@@ -1300,12 +1134,23 @@
       if (!e) return 0;
       // Active working entries anchor on turn start time so streaming output / tool updates never shuffle order
       if (isActivelyWorking(e)) {
-        return e.lastTurnStartedAt || e.firstTurnStartedAt || e.sessionCreatedAt || e.stateStartedAt || e.updatedAt || 0;
+        return resolveStartAt(e) || e.lastTurnStartedAt || e.firstTurnStartedAt || e.sessionCreatedAt || e.stateStartedAt || e.updatedAt || 0;
       }
       if (isWaitingParent(e)) {
         return e.lastTurnCompletedAt || e.lastTurnStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
       }
       return e.lastTurnCompletedAt || e.justCompletedAt || e.lastTurnStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
+    }
+
+    function matchesSearchQuery(e, q) {
+      if (!q) return true;
+      return (
+        (e.name || '').toLowerCase().includes(q) ||
+        (e.title || '').toLowerCase().includes(q) ||
+        (e.lastHumanPrompt || '').toLowerCase().includes(q) ||
+        (e.lastMessage || '').toLowerCase().includes(q) ||
+        (e.delegatedFrom || '').toLowerCase().includes(q)
+      );
     }
 
     function badgeClassFor(e, fallbackBucket = '') {
@@ -1326,6 +1171,13 @@
 
     function resolveStartAt(e) {
       if (!e) return null;
+      if (isActivelyWorking(e)) {
+        // If lastTurnCompletedAt is present, DB still reflects the previous completed turn — never reuse its old start time
+        if (e.lastTurnCompletedAt) {
+          return e.stateStartedAt && e.stateStartedAt >= e.lastTurnCompletedAt ? e.stateStartedAt : null;
+        }
+        return e.lastTurnStartedAt || (e.stateStartedAt > 0 ? e.stateStartedAt : null) || e.firstTurnStartedAt || e.sessionCreatedAt || null;
+      }
       return e.lastTurnStartedAt || e.firstTurnStartedAt || e.sessionCreatedAt || (e.stateStartedAt > 0 ? e.stateStartedAt : null);
     }
 
@@ -1507,10 +1359,12 @@
       return '主入口';
     }
 
-    function bucketColors(bucket) {
+    function bucketColors(bucket, waiting = false, aged = false) {
       if (bucket === 'interrupted') return { fill: 'rgba(239,68,68,0.16)', text: '#ef4444' };
       if (bucket === 'needs_you') return { fill: 'rgba(245,158,11,0.18)', text: '#f59e0b' };
+      if (bucket === 'working' && waiting) return { fill: 'rgba(99,102,241,0.16)', text: '#818cf8' };
       if (bucket === 'working') return { fill: 'rgba(34,197,94,0.18)', text: '#22c55e' };
+      if (bucket === 'just_done' && aged) return { fill: 'rgba(20,184,166,0.16)', text: '#14b8a6' };
       if (bucket === 'just_done') return { fill: 'rgba(34,197,94,0.18)', text: '#16a34a' };
       if (bucket === 'closable') return { fill: 'rgba(56,189,248,0.18)', text: '#38bdf8' };
       return { fill: 'rgba(148,163,184,0.14)', text: '#9ca3af' };
@@ -1557,7 +1411,6 @@
     }
 
     let hoverEntryMap = new Map();
-    let hoverSubtreeMap = new Map();
 
     const PANEL_CACHE_KEY = 'botRadar.panelCache.v1';
 
@@ -1571,8 +1424,6 @@
           view: state.view === 'settings' ? state.prevView : state.view,
           homeIdleExpanded: state.homeIdleExpanded,
           showAllClosableItems: state.showAllClosableItems,
-          expandedSubtrees: Array.from(state.expandedSubtrees),
-          collapsedSubtrees: Array.from(state.collapsedSubtrees),
         }));
       } catch {
         // Ignore storage quota or sandbox restrictions
@@ -1593,8 +1444,6 @@
         }
         state.homeIdleExpanded = Boolean(parsed.homeIdleExpanded);
         state.showAllClosableItems = Boolean(parsed.showAllClosableItems);
-        if (Array.isArray(parsed.expandedSubtrees)) state.expandedSubtrees = new Set(parsed.expandedSubtrees);
-        if (Array.isArray(parsed.collapsedSubtrees)) state.collapsedSubtrees = new Set(parsed.collapsedSubtrees);
         return true;
       } catch {
         return false;
@@ -1678,6 +1527,9 @@
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
         ops.push(`<button class="mini-btn" title="标为已读后将进入可关闭列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+      } else if (e.bucket === 'home_idle' && e.isHome && Array.isArray(groupCloseKeys) && groupCloseKeys.length > 0) {
+        const disabledAttr = state.batchProgress.running ? ' disabled' : '';
+        ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键关闭该主对话名下已完成的 ${groupCloseKeys.length} 条支线子任务（不关闭主对话）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关子任务 (${groupCloseKeys.length})</button>`);
       } else if (e.bucket === 'closable' && !e.isHome) {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
@@ -1726,7 +1578,6 @@
 
     function renderTreeList(snap) {
       hoverEntryMap = new Map();
-      hoverSubtreeMap = new Map();
       hoverTreeChildrenMap = new Map();
       const q = state.query.trim().toLowerCase();
       const allEntriesRaw = snap.entries || [];
@@ -1737,14 +1588,7 @@
         } else if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) {
           return false;
         }
-        if (!q) return true;
-        return (
-          (e.name || '').toLowerCase().includes(q) ||
-          (e.title || '').toLowerCase().includes(q) ||
-          (e.lastHumanPrompt || '').toLowerCase().includes(q) ||
-          (e.lastMessage || '').toLowerCase().includes(q) ||
-          (e.delegatedFrom || '').toLowerCase().includes(q)
-        );
+        return matchesSearchQuery(e, q);
       };
 
       const graph = snap.graph || { nodes: [], edges: [] };
@@ -1838,13 +1682,22 @@
       const renderRootWorkItem = (entry) => {
         const allDesc = collectDescendants(entry.key);
         let groupCloseKeys = null;
-        if (!entry.isHome && allDesc.length > 0) {
-          const allNodes = [entry, ...allDesc];
-          const allSafelyClosable = allNodes.every(
-            (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting'
-          );
-          if (allSafelyClosable) {
-            groupCloseKeys = [...allDesc.map((d) => d.key), entry.key];
+        if (allDesc.length > 0) {
+          if (!entry.isHome) {
+            const allNodes = [entry, ...allDesc];
+            const allSafelyClosable = allNodes.every(
+              (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting'
+            );
+            if (allSafelyClosable) {
+              groupCloseKeys = [...allDesc.map((d) => d.key), entry.key];
+            }
+          } else if (entry.bucket === 'home_idle') {
+            const allDescClosable = allDesc.every(
+              (n) => n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting'
+            );
+            if (allDescClosable) {
+              groupCloseKeys = allDesc.map((d) => d.key);
+            }
           }
         }
         return renderChatItem(entry, false, groupCloseKeys, allDesc);
@@ -1877,7 +1730,9 @@
             sortAnchor = anchor;
           }
         }
-        const allClosable = allNodes.every((n) => n.bucket === 'closable');
+        const allClosable =
+          allNodes.every((n) => n.bucket === 'closable') ||
+          (e.isHome && e.bucket === 'home_idle' && desc.length > 0 && desc.every((d) => d.bucket === 'closable'));
         const itemObj = { e, bestScore, sortAnchor };
         if (allClosable) closableWorkItems.push(itemObj);
         else activeWorkItems.push(itemObj);
@@ -1963,7 +1818,22 @@
       if (nextTreeHtml !== state.lastTreeHtml) {
         state.lastTreeHtml = nextTreeHtml;
         $('treeContent').innerHTML = nextTreeHtml;
-        if (hoverAnchorEl && !hoverAnchorEl.isConnected && !hoverPointerInsideCard) hideHoverCard();
+        if (hoverActiveKey && hoverCardEl.classList.contains('show')) {
+          const rebound = findHoverAnchorByKey(hoverActiveKey);
+          if (rebound && hoverEntryMap.has(hoverActiveKey)) {
+            hoverAnchorEl = rebound;
+            refreshOpenHoverCard();
+          } else {
+            hideHoverCard();
+          }
+        } else if (hoverAnchorEl && !hoverAnchorEl.isConnected) {
+          const pendingKey = hoverAnchorEl.getAttribute('data-hover-entry');
+          const rebound = pendingKey ? findHoverAnchorByKey(pendingKey) : null;
+          if (rebound) hoverAnchorEl = rebound;
+          else clearHoverTimers();
+        }
+      } else if (hoverActiveKey && hoverCardEl.classList.contains('show') && hoverEntryMap.has(hoverActiveKey)) {
+        refreshOpenHoverCard();
       }
     }
 
@@ -2078,21 +1948,32 @@
       for (const n of nodes) {
         const p = pos.get(n.id);
         if (!p) continue;
-        const dimmed = state.filterBucket !== 'all' && n.bucket !== state.filterBucket;
-        const colors = bucketColors(n.bucket);
+        const nodeWaiting = Boolean(n.bucket === 'working' && (n.waitingOnChildren || n.itemStatus === 'waiting'));
+        const nodeDoneAt = n.lastTurnCompletedAt || n.justCompletedAt || n.updatedAt || 0;
+        const nodeAged = Boolean(n.bucket === 'just_done' && nodeDoneAt && Date.now() - nodeDoneAt >= JUST_DONE_FRESH_MS);
+        const dimmed =
+          state.filterBucket === 'working'
+            ? !(n.bucket === 'working' && !nodeWaiting)
+            : state.filterBucket !== 'all' && n.bucket !== state.filterBucket;
+        const colors = bucketColors(n.bucket, nodeWaiting, nodeAged);
+        const badgeText = n.bucket === 'just_done' && nodeAged ? '待查看' : bucketLabel(n.bucket, n.rawState, nodeWaiting, n.itemStatus);
+        const pillW = Math.min(68, Math.max(44, Array.from(badgeText).length * 9.5 + 18));
+        const pillX = p.w - pillW - 8;
+        const maxTitleChars = pillW > 54 ? 6 : 8;
         const chars = Array.from(n.shortName);
-        const title = chars.length > 8 ? chars.slice(0, 7).join('') + '…' : n.shortName;
-        const sub = (n.toolName && n.bucket === 'working' ? `⚙ ${n.toolName}` : n.subtitle || fmtRelative(n.updatedAt));
+        const title = chars.length > maxTitleChars ? chars.slice(0, maxTitleChars - 1).join('') + '…' : n.shortName;
+        const sub = (n.toolName && n.bucket === 'working' && !nodeWaiting ? `⚙ ${n.toolName}` : n.subtitle || fmtRelative(n.updatedAt));
         const subChars = Array.from(sub);
         const subClip = subChars.length > 15 ? subChars.slice(0, 14).join('') + '…' : sub;
-        const isPulse = n.bucket === 'working' || n.bucket === 'needs_you';
+        const isPulse = (n.bucket === 'working' && !nodeWaiting) || n.bucket === 'needs_you' || n.bucket === 'interrupted';
+        const nodeCls = nodeWaiting ? 'waiting-parent' : n.bucket;
         parts.push(`
-          <g class="g-node ${esc(n.bucket)}${state.selectedNodeId === n.id ? ' selected' : ''}" data-node-id="${esc(n.id)}" data-ws="${esc(n.workspaceId)}" data-term="${esc(n.terminalId || '')}" data-sid="${esc(n.sessionId || '')}" data-bot="${esc(n.botName || '')}" opacity="${dimmed ? '0.28' : '1'}" transform="translate(${p.x}, ${p.y})">
+          <g class="g-node ${esc(nodeCls)}${state.selectedNodeId === n.id ? ' selected' : ''}" data-node-id="${esc(n.id)}" data-ws="${esc(n.workspaceId)}" data-term="${esc(n.terminalId || '')}" data-sid="${esc(n.sessionId || '')}" data-bot="${esc(n.botName || '')}" opacity="${dimmed ? '0.28' : '1'}" transform="translate(${p.x}, ${p.y})">
             <rect class="g-node-rect" width="${p.w}" height="${p.h}" rx="10" />
             <text class="g-title" x="10" y="21">${n.kind === 'bot' ? '🤖' : '⚙'} ${esc(title)}</text>
-            <rect x="${p.w - 50}" y="8" width="42" height="16" rx="8" fill="${colors.fill}" />
-            <circle cx="${p.w - 42}" cy="16" r="2.5" fill="${colors.text}" class="${isPulse ? 'pulse-dot' : ''}" />
-            <text class="g-badge-text" x="${p.w - 24}" y="16" fill="${colors.text}">${esc(bucketLabel(n.bucket, n.rawState, false))}</text>
+            <rect x="${pillX}" y="8" width="${pillW}" height="16" rx="8" fill="${colors.fill}" />
+            <circle cx="${pillX + 8}" cy="16" r="2.5" fill="${colors.text}" class="${isPulse ? 'pulse-dot' : ''}" />
+            <text class="g-badge-text" x="${pillX + 12 + (pillW - 14) / 2}" y="16" fill="${colors.text}">${esc(badgeText)}</text>
             <text class="g-sub" x="10" y="42">${esc(subClip)}</text>
           </g>
         `);
@@ -2160,30 +2041,12 @@
 
       const q = state.query.trim().toLowerCase();
       const matchedClosableKeys = (snap.entries || [])
-        .filter((e) => {
-          if (e.bucket !== 'closable') return false;
-          if (!q) return true;
-          return (
-            (e.name || '').toLowerCase().includes(q) ||
-            (e.title || '').toLowerCase().includes(q) ||
-            (e.lastMessage || '').toLowerCase().includes(q) ||
-            (e.delegatedFrom || '').toLowerCase().includes(q)
-          );
-        })
+        .filter((e) => e.bucket === 'closable' && matchesSearchQuery(e, q))
         .map((e) => e.key);
       state.matchedClosableKeys = matchedClosableKeys;
 
       const matchedInterruptedKeys = (snap.entries || [])
-        .filter((e) => {
-          if (e.bucket !== 'interrupted') return false;
-          if (!q) return true;
-          return (
-            (e.name || '').toLowerCase().includes(q) ||
-            (e.title || '').toLowerCase().includes(q) ||
-            (e.lastMessage || '').toLowerCase().includes(q) ||
-            (e.delegatedFrom || '').toLowerCase().includes(q)
-          );
-        })
+        .filter((e) => e.bucket === 'interrupted' && matchesSearchQuery(e, q))
         .map((e) => e.key);
       state.matchedInterruptedKeys = matchedInterruptedKeys;
 
@@ -2295,7 +2158,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.1';
+      const curVer = u?.currentVersion || snap?.version || '2.7.2';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2661,52 +2524,11 @@
       const filter = target.getAttribute('data-filter');
       if (filter) {
         state.filterBucket = filter === 'all' ? 'all' : (state.filterBucket === filter ? 'all' : filter);
-        state.collapsedInFilter.clear();
         render();
         return;
       }
 
       const action = target.getAttribute('data-action');
-      if (action === 'toggleBot') {
-        const bid = target.getAttribute('data-bot-id');
-        const isFiltered = state.filterBucket !== 'all' || Boolean(state.query.trim());
-        if (isFiltered) {
-          if (state.collapsedInFilter.has(bid)) state.collapsedInFilter.delete(bid);
-          else state.collapsedInFilter.add(bid);
-        } else {
-          if (state.expandedBots.has(bid)) {
-            state.expandedBots.delete(bid);
-            state.manuallyCollapsedBots.add(bid);
-          } else {
-            state.expandedBots.add(bid);
-            state.manuallyCollapsedBots.delete(bid);
-          }
-        }
-        render();
-        return;
-      }
-      if (action === 'toggleSubtree') {
-        ev.stopPropagation();
-        const key = target.getAttribute('data-key') || '';
-        const defaultOpen = target.getAttribute('data-default-open') === '1';
-        if (defaultOpen) {
-          if (state.collapsedSubtrees.has(key)) state.collapsedSubtrees.delete(key);
-          else state.collapsedSubtrees.add(key);
-        } else {
-          if (state.expandedSubtrees.has(key)) state.expandedSubtrees.delete(key);
-          else state.expandedSubtrees.add(key);
-        }
-        render();
-        return;
-      }
-      if (action === 'toggleMore') {
-        ev.stopPropagation();
-        const bid = target.getAttribute('data-bot-id');
-        if (state.expandedMoreBots.has(bid)) state.expandedMoreBots.delete(bid);
-        else state.expandedMoreBots.add(bid);
-        render();
-        return;
-      }
       if (action === 'toggleMoreClosable') {
         ev.stopPropagation();
         state.showAllClosableItems = !state.showAllClosableItems;
@@ -2802,7 +2624,9 @@
         ev.stopPropagation();
         const key = target.getAttribute('data-key') || '';
         const anchorCard = target.closest('[data-hover-entry]') || target;
-        if (key && hoverEntryMap.has(key)) {
+        if (hoverCardEl.classList.contains('show') && hoverActiveKey === key) {
+          hideHoverCard();
+        } else if (key && hoverEntryMap.has(key)) {
           showHoverForEntry(key, anchorCard);
         }
         return;
@@ -3007,6 +2831,31 @@
       `;
     }
 
+    function findHoverAnchorByKey(key) {
+      if (!key) return null;
+      const list = $('treeContent').querySelectorAll('[data-hover-entry]');
+      for (const el of list) {
+        if (el.getAttribute('data-hover-entry') === key) return el;
+      }
+      return null;
+    }
+
+    function refreshOpenHoverCard() {
+      if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
+      const entry = hoverEntryMap.get(hoverActiveKey);
+      if (!entry) return;
+      const prevCardScroll = hoverCardEl.scrollTop;
+      const prevTreeList = hoverCardEl.querySelector('.hover-tree-list');
+      const prevTreeScroll = prevTreeList ? prevTreeList.scrollTop : 0;
+      const nextHtml = buildEntryHoverHtml(entry);
+      if (hoverCardEl.innerHTML !== nextHtml) {
+        hoverCardEl.innerHTML = nextHtml;
+        hoverCardEl.scrollTop = prevCardScroll;
+        const nextTreeList = hoverCardEl.querySelector('.hover-tree-list');
+        if (nextTreeList) nextTreeList.scrollTop = prevTreeScroll;
+      }
+    }
+
     function showHoverForEntry(key, anchor) {
       if (!key || !hoverEntryMap.has(key) || !anchor) return;
       clearHoverTimers();
@@ -3033,9 +2882,9 @@
       hoverAnchorEl = target;
       hoverShowTimer = setTimeout(() => {
         hoverShowTimer = null;
-        if (hoverAnchorEl !== target || state.view !== 'list') return;
+        if (!hoverAnchorEl || hoverAnchorEl.getAttribute('data-hover-entry') !== eKey || state.view !== 'list') return;
         if (eKey && hoverEntryMap.has(eKey)) {
-          showHoverForEntry(eKey, target);
+          showHoverForEntry(eKey, hoverAnchorEl);
         }
       }, 320);
     });
@@ -3051,7 +2900,7 @@
       scheduleHideHoverCard(200);
     });
     document.addEventListener('mousedown', (ev) => {
-      if (!ev.target.closest('#hoverCard')) hideHoverCard();
+      if (!ev.target.closest('#hoverCard, [data-action="openHoverNow"]')) hideHoverCard();
     });
 
     if (window.orca?.plugin?.on) {

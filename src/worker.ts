@@ -66,6 +66,10 @@ export interface GraphNode {
   subtitle: string;
   bucket: BucketKind;
   rawState: string;
+  waitingOnChildren?: boolean;
+  itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
+  lastTurnCompletedAt?: number | null;
+  justCompletedAt?: number | null;
   agentType: string | null;
   toolName: string | null;
   lastMessage: string;
@@ -588,7 +592,12 @@ function cleanHumanPrompt(text: string | null | undefined, maxLen = 140): string
     .replace(/\[(?:Orca|Your MEMORY\.md)[^\]]*\]\s*/g, '')
     .replace(/\[Image #\d+\]\s*/g, '[图片] ')
     .trim();
-  if (!stripped || stripped.startsWith('──── From:') || stripped.startsWith('You are working inside Orca')) {
+  if (
+    !stripped ||
+    stripped.startsWith('──── From:') ||
+    stripped.startsWith('You are working inside Orca') ||
+    /^\/[a-z0-9_-]+(?:\s|$)/i.test(stripped)
+  ) {
     return '';
   }
   return cleanSnippet(stripped, maxLen);
@@ -688,7 +697,8 @@ export default function activate(orca: OrcaWorkerApi) {
   let dismissedMap: Record<string, number> = {};
   let ignoredAlertsMap: Record<string, number> = {};
   const latestBotHomeChatIds = new Map<string, string>();
-  const originDelegatorCache = new Map<string, string | null>();
+  const originDelegatorCache = new Map<string, { parentSid: string | null; fetchedAt: number }>();
+  const ORIGIN_NULL_TTL_MS = 15_000;
   const proseFallbackCache = new Map<string, { fetchedAt: number; text: string }>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
@@ -700,7 +710,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let lastStatusBarKey = '';
   let resolvedPluginKey: string | null = null;
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
-  const PLUGIN_VERSION = '2.7.1';
+  const PLUGIN_VERSION = '2.7.2';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -815,7 +825,10 @@ export default function activate(orca: OrcaWorkerApi) {
     const humanPromptSql = `
       SELECT cs.session_id AS session_id,
              j.ordinal AS ordinal,
-             substr(json_extract(j.payload_json, '$.body.blocks[0].text'), 1, 300) AS txt
+             COALESCE(
+               NULLIF(substr(json_extract(j.payload_json, '$.body.blocks[0].text'), 1, 300), ''),
+               substr(json_extract(j.payload_json, '$.body.blocks[1].text'), 1, 300)
+             ) AS txt
       FROM journal_chat_state cs
       JOIN journal_items j ON j.session_id = cs.session_id AND j.epoch = cs.epoch
       WHERE cs.session_id IN (${inList})
@@ -991,7 +1004,13 @@ export default function activate(orca: OrcaWorkerApi) {
           .filter((s) => SESSION_UUID_RE.test(s))
       )
     );
-    const uncached = cleanIds.filter((id) => !originDelegatorCache.has(id));
+    const now = Date.now();
+    const uncached = cleanIds.filter((id) => {
+      const cached = originDelegatorCache.get(id);
+      if (!cached) return true;
+      if (cached.parentSid !== null) return false;
+      return now - cached.fetchedAt >= ORIGIN_NULL_TTL_MS;
+    });
     if (uncached.length > 0) {
       const inList = uncached.map((id) => `'${id}'`).join(',');
       const sql = `
@@ -1020,14 +1039,23 @@ export default function activate(orca: OrcaWorkerApi) {
             found.set(sid, parentUid);
           }
         }
+        const fetchedAt = Date.now();
         for (const id of uncached) {
-          originDelegatorCache.set(id, found.get(id) ?? null);
+          originDelegatorCache.set(id, { parentSid: found.get(id) ?? null, fetchedAt });
+        }
+        // Keep cache bounded on long-running workers
+        if (originDelegatorCache.size > 600) {
+          const cutoff = fetchedAt - 7 * 24 * 60 * 60 * 1000;
+          for (const [k, v] of originDelegatorCache.entries()) {
+            if (v.fetchedAt < cutoff) originDelegatorCache.delete(k);
+          }
         }
       }
     }
     const out = new Map<string, string | null>();
     for (const id of cleanIds) {
-      if (originDelegatorCache.has(id)) out.set(id, originDelegatorCache.get(id) ?? null);
+      const cached = originDelegatorCache.get(id);
+      if (cached) out.set(id, cached.parentSid);
     }
     return out;
   }
@@ -1493,6 +1521,12 @@ export default function activate(orca: OrcaWorkerApi) {
       const isBot = primary.isBot;
       let aggBucket: BucketKind = 'home_idle';
       let aggRawState = primary.rawState;
+      let aggScore = 9;
+      let hasActiveWorking = false;
+      let hasWaitingParent = false;
+      let bestItemStatus: 'needs_you' | 'waiting' | 'in_progress' | null = null;
+      let bestCompletedAt: number | null = null;
+      let bestJustCompletedAt: number | null = null;
       let bestTerminal: string | null = null;
       let bestSessionId: string | null = null;
       let bestMsg = '';
@@ -1501,26 +1535,53 @@ export default function activate(orca: OrcaWorkerApi) {
       let bestAgent: string | null = primary.agentType;
       let maxUpdated = 0;
 
+      const scoreEntry = (e: RadarEntry): number => {
+        if (e.bucket === 'interrupted') return 0;
+        if (e.bucket === 'needs_you') return 1;
+        if (isActivelyWorkingEntry(e)) return 2;
+        if (e.bucket === 'working') return 2.5;
+        if (e.bucket === 'just_done') return 3;
+        if (e.bucket === 'closable') return 4;
+        return 5;
+      };
+
       for (const e of wsEntries) {
-        if (BUCKET_PRIORITY[e.bucket] < BUCKET_PRIORITY[aggBucket]) {
+        const sc = scoreEntry(e);
+        if (isActivelyWorkingEntry(e)) hasActiveWorking = true;
+        else if (e.bucket === 'working') hasWaitingParent = true;
+        if (sc < aggScore) {
+          aggScore = sc;
           aggBucket = e.bucket;
           aggRawState = e.rawState;
+          bestItemStatus = e.itemStatus ?? null;
           if (e.sessionId) bestSessionId = e.sessionId;
+          if (e.lastTurnCompletedAt) bestCompletedAt = e.lastTurnCompletedAt;
+          if (e.justCompletedAt) bestJustCompletedAt = e.justCompletedAt;
         } else if (!bestSessionId && e.sessionId) {
           bestSessionId = e.sessionId;
         }
+        if (e.lastTurnCompletedAt && (!bestCompletedAt || e.lastTurnCompletedAt > bestCompletedAt)) {
+          bestCompletedAt = e.lastTurnCompletedAt;
+        }
+        if (e.justCompletedAt && (!bestJustCompletedAt || e.justCompletedAt > bestJustCompletedAt)) {
+          bestJustCompletedAt = e.justCompletedAt;
+        }
         if (!bestTerminal && e.terminalId) bestTerminal = e.terminalId;
         if (!bestMsg && e.lastMessage) bestMsg = e.lastMessage;
-        if (!bestSub && e.title && e.title !== 'Home' && e.title !== '主对话') bestSub = e.title;
-        if (!bestTool && e.toolName) bestTool = e.toolName;
+        if (!bestSub && e.title && e.title !== 'Home' && e.title !== '主对话' && e.title !== 'Home 主入口') bestSub = e.title;
+        if (!bestTool && e.toolName && isActivelyWorkingEntry(e)) bestTool = e.toolName;
         if (!bestAgent && e.agentType) bestAgent = e.agentType;
         if (e.updatedAt > maxUpdated) maxUpdated = e.updatedAt;
       }
 
       const lw = liveWorkerByWs.get(wsId);
-      if (lw && aggBucket === 'home_idle') aggBucket = 'working';
+      if (lw && aggBucket === 'home_idle') {
+        aggBucket = 'working';
+        hasActiveWorking = true;
+      }
       if (!isBot && aggBucket === 'home_idle' && !lw) continue;
 
+      const nodeWaiting = aggBucket === 'working' && !hasActiveWorking && hasWaitingParent;
       const nodeId = isBot ? `bot:${wsId}` : `worker:${wsId}`;
       nodeMap.set(nodeId, {
         id: nodeId,
@@ -1530,6 +1591,10 @@ export default function activate(orca: OrcaWorkerApi) {
         subtitle: cleanSnippet(bestSub || (isBot ? '常驻 Bot' : primary.project), 34),
         bucket: aggBucket,
         rawState: aggRawState,
+        waitingOnChildren: nodeWaiting,
+        itemStatus: bestItemStatus,
+        lastTurnCompletedAt: bestCompletedAt,
+        justCompletedAt: bestJustCompletedAt,
         agentType: lw?.agent || bestAgent,
         toolName: bestTool,
         lastMessage: bestMsg,
@@ -2423,16 +2488,14 @@ export default function activate(orca: OrcaWorkerApi) {
       if (!promoted) break;
     }
 
-    entries.sort((a, b) => {
-      if (BUCKET_PRIORITY[a.bucket] !== BUCKET_PRIORITY[b.bucket]) {
-        return BUCKET_PRIORITY[a.bucket] - BUCKET_PRIORITY[b.bucket];
-      }
-      const aJust = a.justCompletedAt ? 1 : 0;
-      const bJust = b.justCompletedAt ? 1 : 0;
-      if (aJust !== bJust) return bJust - aJust;
-      if (a.isBot !== b.isBot) return a.isBot ? -1 : 1;
-      return b.updatedAt - a.updatedAt;
-    });
+    // Respect `onlyBotsDefault`: hide standalone non-Bot workspaces while keeping Bot-owned workers intact
+    if (settings.onlyBotsDefault) {
+      const botOnlyEntries = entries.filter(
+        (e) => e.isBot || Boolean(e.botName || e.delegatedFrom || e.delegatedFromSessionId)
+      );
+      entries.length = 0;
+      entries.push(...botOnlyEntries);
+    }
 
     // Ensure delegated sub-bot chats, code workers & active/error entries never carry a stale justCompletedAt badge,
     // and any unread just-completed top-level chat stays in `just_done` (NEVER `closable` until marked read!)
@@ -2445,15 +2508,6 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     await maybeNotify(entries, settings);
-
-    // Re-sort after maybeNotify may have promoted freshly finished entries to `just_done`
-    entries.sort((a, b) => {
-      if (BUCKET_PRIORITY[a.bucket] !== BUCKET_PRIORITY[b.bucket]) {
-        return BUCKET_PRIORITY[a.bucket] - BUCKET_PRIORITY[b.bucket];
-      }
-      if (a.isBot !== b.isBot) return a.isBot ? -1 : 1;
-      return b.updatedAt - a.updatedAt;
-    });
 
     // Attach live context usage metrics (Antigravity / OpenCode / Codex) from Orca's local read-only session DB
     const sessionIdsForContext = entries
@@ -2528,6 +2582,32 @@ export default function activate(orca: OrcaWorkerApi) {
         heavyContextCount++;
       }
     }
+
+    // Final deterministic sort AFTER DB turn timestamps anchor `updatedAt`
+    const entryOrderScore = (e: RadarEntry): number => {
+      if (e.bucket === 'interrupted') return 0;
+      if (e.bucket === 'needs_you') return 1;
+      if (isActivelyWorkingEntry(e)) return 2;
+      if (e.bucket === 'working') return 2.5;
+      if (e.bucket === 'just_done') return 3;
+      if (e.bucket === 'closable') return 4;
+      return 5;
+    };
+    const entryOrderAnchor = (e: RadarEntry): number => {
+      if (isActivelyWorkingEntry(e)) {
+        if (e.lastTurnCompletedAt) {
+          return e.stateStartedAt >= e.lastTurnCompletedAt ? e.stateStartedAt : e.updatedAt || 0;
+        }
+        return e.lastTurnStartedAt || e.stateStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
+      }
+      return e.lastTurnCompletedAt || e.justCompletedAt || e.lastTurnStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
+    };
+    entries.sort(
+      (a, b) =>
+        (entryOrderScore(a) - entryOrderScore(b)) ||
+        (entryOrderAnchor(b) - entryOrderAnchor(a)) ||
+        a.key.localeCompare(b.key)
+    );
 
     const graph = buildGraph(entries, psResult.items, liveWorkers);
     const botWorkspaceIds = new Set(entries.filter((e) => e.isBot).map((e) => e.workspaceId));
