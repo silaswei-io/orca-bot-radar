@@ -890,7 +890,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.7.2</span>
+            <span id="setCurrentVer">v2.7.3</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -978,7 +978,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.2</span>
+      <span id="footerTime">v2.7.3</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1018,6 +1018,15 @@
     };
 
     const $ = (id) => document.getElementById(id);
+    const hoverCardEl = $('hoverCard');
+    let hoverShowTimer = null;
+    let hoverHideTimer = null;
+    let hoverAnchorEl = null;
+    let hoverActiveKey = null;
+    let hoverPendingKey = null;
+    let hoverPointerInsideCard = false;
+    let lastPointerX = -1;
+    let lastPointerY = -1;
     let toastTimer = null;
 
     function showToast(msg) {
@@ -1826,9 +1835,8 @@
           } else {
             hideHoverCard();
           }
-        } else if (hoverAnchorEl && !hoverAnchorEl.isConnected) {
-          const pendingKey = hoverAnchorEl.getAttribute('data-hover-entry');
-          const rebound = pendingKey ? findHoverAnchorByKey(pendingKey) : null;
+        } else if (hoverPendingKey) {
+          const rebound = findHoverAnchorByKey(hoverPendingKey);
           if (rebound) hoverAnchorEl = rebound;
           else clearHoverTimers();
         }
@@ -2158,7 +2166,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.2';
+      const curVer = u?.currentVersion || snap?.version || '2.7.3';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2652,16 +2660,10 @@
     $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
 
     /* Interactive Hover Popover & Clickable Task Hierarchy Controller */
-    const hoverCardEl = $('hoverCard');
-    let hoverShowTimer = null;
-    let hoverHideTimer = null;
-    let hoverAnchorEl = null;
-    let hoverActiveKey = null;
-    let hoverPointerInsideCard = false;
-
     function clearHoverTimers() {
       if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+      hoverPendingKey = null;
     }
 
     function hideHoverCard() {
@@ -2672,30 +2674,55 @@
       hoverCardEl.classList.remove('show');
     }
 
-    function scheduleHideHoverCard(delayMs = 240) {
+    function isPointerStillOnEntry(key) {
+      if (!key || lastPointerX < 0 || lastPointerY < 0) return false;
+      const el = document.elementFromPoint(lastPointerX, lastPointerY);
+      if (!el) return false;
+      if (el.closest('#hoverCard')) return true;
+      if (el.closest('button:not(.child-pill)')) return false;
+      const card = el.closest('[data-hover-entry]');
+      return Boolean(card && card.getAttribute('data-hover-entry') === key);
+    }
+
+    function scheduleHideHoverCard(delayMs = 240, force = false) {
       if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
+      hoverPendingKey = null;
       if (hoverHideTimer) clearTimeout(hoverHideTimer);
       hoverHideTimer = setTimeout(() => {
         hoverHideTimer = null;
-        if (!hoverPointerInsideCard) hideHoverCard();
+        if (hoverPointerInsideCard) return;
+        if (!force && hoverActiveKey && isPointerStillOnEntry(hoverActiveKey)) return;
+        hideHoverCard();
       }, delayMs);
     }
 
     function positionHoverCard(anchor) {
       const rect = anchor.getBoundingClientRect();
       const vh = window.innerHeight;
+      const gap = 4;
+      const pad = 8;
+      const spaceBelow = Math.max(0, vh - rect.bottom - gap - pad);
+      const spaceAbove = Math.max(0, rect.top - gap - pad);
+      const capMax = Math.round(vh * 0.72);
+
+      // Measure natural height once without clamping
       hoverCardEl.style.top = '0px';
       hoverCardEl.style.bottom = 'auto';
-      const cardH = Math.min(hoverCardEl.offsetHeight || 200, Math.round(vh * 0.74));
-      const spaceBelow = vh - rect.bottom - 6;
-      const spaceAbove = rect.top - 6;
-      let top = rect.bottom + 2;
-      if (spaceBelow < cardH && spaceAbove > spaceBelow) {
-        top = Math.max(6, rect.top - cardH - 2);
-      } else if (top + cardH > vh - 6) {
-        top = Math.max(6, vh - cardH - 6);
+      hoverCardEl.style.maxHeight = `${capMax}px`;
+      const naturalH = hoverCardEl.offsetHeight || 200;
+
+      // Always place strictly below or strictly above the anchor card so the popover NEVER covers the hovered card itself
+      const placeBelow = spaceBelow >= naturalH || spaceBelow >= spaceAbove;
+      if (placeBelow) {
+        const maxH = Math.max(140, Math.min(capMax, Math.floor(spaceBelow)));
+        hoverCardEl.style.maxHeight = `${maxH}px`;
+        hoverCardEl.style.top = `${Math.round(rect.bottom + gap)}px`;
+      } else {
+        const maxH = Math.max(140, Math.min(capMax, Math.floor(spaceAbove)));
+        hoverCardEl.style.maxHeight = `${maxH}px`;
+        const actualH = Math.min(naturalH, maxH);
+        hoverCardEl.style.top = `${Math.max(pad, Math.round(rect.top - actualH - gap))}px`;
       }
-      hoverCardEl.style.top = `${Math.round(top)}px`;
     }
 
     function collectHoverTreeRows(rootEntry) {
@@ -2866,30 +2893,58 @@
       hoverCardEl.classList.add('show');
     }
 
-    $('listShell').addEventListener('mouseover', (ev) => {
+    function handleListPointerHover(ev) {
       if (state.view !== 'list') return;
-      if (ev.target.closest('button:not(.child-pill)')) { scheduleHideHoverCard(140); return; }
-      const target = ev.target.closest('[data-hover-entry]');
+      if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
+        lastPointerX = ev.clientX;
+        lastPointerY = ev.clientY;
+      }
+      const elTarget = ev.target && ev.target.closest ? ev.target : null;
+      if (!elTarget) return;
+      if (elTarget.closest('button:not(.child-pill)')) {
+        scheduleHideHoverCard(140, true);
+        return;
+      }
+      const target = elTarget.closest('[data-hover-entry]');
       if (!target) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(200);
+        if (!hoverPointerInsideCard) scheduleHideHoverCard(220);
         return;
       }
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
       const eKey = target.getAttribute('data-hover-entry');
-      if (eKey && eKey === hoverActiveKey && hoverCardEl.classList.contains('show')) return;
-      if (target === hoverAnchorEl && hoverShowTimer) return;
+      if (!eKey) return;
+      if (eKey === hoverActiveKey && hoverCardEl.classList.contains('show')) {
+        hoverAnchorEl = target;
+        return;
+      }
+      if (eKey === hoverPendingKey && hoverShowTimer) {
+        hoverAnchorEl = target;
+        return;
+      }
       if (hoverShowTimer) clearTimeout(hoverShowTimer);
       hoverAnchorEl = target;
+      hoverPendingKey = eKey;
+      const delayMs = hoverCardEl.classList.contains('show') ? 130 : 220;
       hoverShowTimer = setTimeout(() => {
         hoverShowTimer = null;
-        if (!hoverAnchorEl || hoverAnchorEl.getAttribute('data-hover-entry') !== eKey || state.view !== 'list') return;
-        if (eKey && hoverEntryMap.has(eKey)) {
-          showHoverForEntry(eKey, hoverAnchorEl);
+        if (hoverPendingKey !== eKey || state.view !== 'list') return;
+        hoverPendingKey = null;
+        const liveAnchor = (hoverAnchorEl && hoverAnchorEl.isConnected && hoverAnchorEl.getAttribute('data-hover-entry') === eKey)
+          ? hoverAnchorEl
+          : findHoverAnchorByKey(eKey);
+        if (liveAnchor && hoverEntryMap.has(eKey)) {
+          showHoverForEntry(eKey, liveAnchor);
         }
-      }, 320);
-    });
+      }, delayMs);
+    }
 
-    $('listShell').addEventListener('mouseleave', () => scheduleHideHoverCard(240));
+    $('listShell').addEventListener('mouseover', handleListPointerHover);
+    $('listShell').addEventListener('pointermove', handleListPointerHover, { passive: true });
+    $('listShell').addEventListener('mouseleave', () => {
+      lastPointerX = -1;
+      lastPointerY = -1;
+      scheduleHideHoverCard(260, true);
+    });
     $('listShell').addEventListener('scroll', () => { if (!hoverPointerInsideCard) hideHoverCard(); }, { passive: true });
     hoverCardEl.addEventListener('mouseenter', () => {
       hoverPointerInsideCard = true;
