@@ -471,6 +471,110 @@
       overflow-y: auto;
     }
     .hover-card.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .hover-card.state-just-done {
+      border-color: rgba(22, 163, 74, 0.45);
+      border-top: 3px solid #16a34a;
+      background-color: var(--card);
+      background-image: linear-gradient(180deg, rgba(22, 163, 74, 0.09) 0%, transparent 72px);
+    }
+    .hover-card.state-closable {
+      border-color: rgba(20, 184, 166, 0.42);
+      border-top: 3px solid #14b8a6;
+      background-color: var(--card);
+      background-image: linear-gradient(180deg, rgba(20, 184, 166, 0.08) 0%, transparent 72px);
+    }
+    .hover-card.state-working {
+      border-color: rgba(34, 197, 94, 0.45);
+      border-top: 3px solid #22c55e;
+    }
+    .hover-card.state-waiting {
+      border-color: rgba(129, 140, 248, 0.45);
+      border-top: 3px solid #818cf8;
+    }
+    .hover-card.state-needs {
+      border-color: rgba(245, 158, 11, 0.45);
+      border-top: 3px solid var(--warn);
+    }
+    .hover-card.state-interrupted {
+      border-color: rgba(239, 68, 68, 0.45);
+      border-top: 3px solid var(--danger);
+    }
+
+    .hover-done-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 7px 10px;
+      border-radius: 8px;
+      background: rgba(22, 163, 74, 0.1);
+      border: 1px solid rgba(22, 163, 74, 0.24);
+      font-size: 11px;
+      color: var(--fg);
+      flex-wrap: nowrap;
+    }
+    .hover-done-banner.closable {
+      background: rgba(20, 184, 166, 0.09);
+      border-color: rgba(20, 184, 166, 0.24);
+    }
+    .hover-done-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .hover-done-icon {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #16a34a;
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .hover-done-banner.closable .hover-done-icon { background: #14b8a6; }
+    .hover-done-text {
+      font-weight: 600;
+      color: var(--fg);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .hover-result-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      background: rgba(22, 163, 74, 0.055);
+      border: 1px solid rgba(22, 163, 74, 0.2);
+      border-left: 3px solid #16a34a;
+    }
+    .hover-result-box.closable {
+      background: rgba(20, 184, 166, 0.05);
+      border-color: rgba(20, 184, 166, 0.2);
+      border-left-color: #14b8a6;
+    }
+    .hover-result-label {
+      font-size: 10px;
+      font-weight: 600;
+      color: #16a34a;
+      letter-spacing: 0.2px;
+    }
+    .hover-result-box.closable .hover-result-label { color: #14b8a6; }
+    .hover-result-box .hover-body {
+      color: var(--fg);
+      opacity: 0.92;
+      padding: 0;
+    }
 
     /* Non-occluding Inline Accordion Drawer (Narrow Mode) & Shared Detail/Hierarchy Styles */
     .inline-drawer {
@@ -1017,7 +1121,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.7.8</span>
+            <span id="setCurrentVer">v2.8.0</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1098,7 +1202,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.7.8</span>
+      <span id="footerTime">v2.8.0</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1924,7 +2028,7 @@
             }
           }
         }
-        return renderChatItem(entry, false, groupCloseKeys, allDesc);
+        return renderChatItem(entry, Boolean(entry.delegatedFrom || entry.delegatedFromSessionId), groupCloseKeys, allDesc);
       };
 
       // 3. Collect independent top-level work items (1 clean card per work item; hover reveals clickable multi-level hierarchy!)
@@ -2206,7 +2310,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.7.8';
+      const curVer = u?.currentVersion || snap?.version || '2.8.0';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2438,7 +2542,7 @@
           const res = await rpc('focus', {
             key: next.key,
             workspaceId: next.workspaceId,
-            terminalId: next.terminalId,
+            terminalId: next.isBot ? null : next.terminalId,
             sessionId: next.sessionId,
             botName: next.botName,
           });
@@ -2633,12 +2737,14 @@
       }
       if (action === 'focus') {
         if (target.closest('#hoverCard')) hideHoverCard();
+        const key = target.getAttribute('data-key') || '';
+        const liveEntry = key ? (hoverEntryMap.get(key) || (state.snapshot?.entries || []).find((x) => x.key === key)) : null;
         const res = await rpc('focus', {
-          key: target.getAttribute('data-key') || '',
-          workspaceId: target.getAttribute('data-ws') || '',
-          terminalId: target.getAttribute('data-term') || null,
-          sessionId: target.getAttribute('data-sid') || null,
-          botName: target.getAttribute('data-bot') || null,
+          key,
+          workspaceId: liveEntry?.workspaceId || target.getAttribute('data-ws') || '',
+          terminalId: liveEntry ? (liveEntry.isBot ? null : liveEntry.terminalId) : (target.getAttribute('data-term') || null),
+          sessionId: liveEntry?.sessionId || target.getAttribute('data-sid') || null,
+          botName: liveEntry?.botName || target.getAttribute('data-bot') || null,
         });
         if (res && res.ok === false) {
           showToast(res.error || '无法跳转到该会话');
@@ -2838,11 +2944,15 @@
 
     function buildEntryDetailHtml(e, mode = 'inline') {
       const kindText = !e.isBot ? 'Worker 子会话' : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : '临时会话'));
+      const isCompletedCard = e.bucket === 'just_done' || e.bucket === 'closable';
+      const isFreshDone = e.bucket === 'just_done' && !isJustDoneAged(e);
+      const doneAt = resolveCompletedAt(e);
+      const durMs = resolveDurationMs(e);
       const headTimeText = isActivelyWorking(e)
         ? '工作中'
         : isWaitingParent(e)
           ? '等待回流'
-          : fmtRelative(resolveCompletedAt(e) || e.updatedAt);
+          : fmtRelative(doneAt || e.updatedAt);
       const routeHtml = e.delegatedFrom
         ? `<div class="hover-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(shortNameOf(e.name))}</div>`
         : '';
@@ -2857,8 +2967,36 @@
       const metaHtml = buildHoverMetaHtml(e);
 
       const showHead = mode === 'side' || mode === 'hover';
-      const headBlock = showHead
-        ? `
+      let headBlock = '';
+      if (showHead && isCompletedCard) {
+        const doneSummaryParts = [];
+        if (doneAt) doneSummaryParts.push(`${fmtClockShort(doneAt)} 完成`);
+        else doneSummaryParts.push('已完成');
+        if (durMs !== null) doneSummaryParts.push(`耗时 ${fmtDuration(durMs)}`);
+        const bannerCls = isFreshDone ? '' : ' closable';
+        headBlock = `
+          <div class="hover-done-banner${bannerCls}">
+            <div class="hover-done-left">
+              <span class="hover-done-icon" aria-hidden="true">✓</span>
+              <span class="hover-done-text">${esc(doneSummaryParts.join(' · '))}</span>
+            </div>
+            <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
+              ${rootCtxTag}
+              <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+            </span>
+          </div>
+          <div class="hover-head">
+            <div class="hover-head-left">
+              <span class="hover-bot">${esc(shortNameOf(e.name))}</span>
+              <span>· ${kindText}</span>
+              <span>· ${esc(headTimeText)}</span>
+            </div>
+          </div>
+          ${routeHtml}
+          <div class="hover-title">${esc(displayTitle)}</div>
+        `;
+      } else if (showHead) {
+        headBlock = `
           <div class="hover-head">
             <div class="hover-head-left">
               <span class="hover-bot">${esc(shortNameOf(e.name))}</span>
@@ -2872,26 +3010,69 @@
           </div>
           ${routeHtml}
           <div class="hover-title">${esc(displayTitle)}</div>
-        `
-        : `
+        `;
+      } else {
+        headBlock = `
           ${routeHtml}
           <div class="hover-title">${esc(displayTitle)}</div>
         `;
+      }
+
+      let bodyBlock = '';
+      if (e.lastMessage) {
+        if (isCompletedCard) {
+          const resCls = isFreshDone ? '' : ' closable';
+          bodyBlock = `
+            <div class="hover-result-box${resCls}">
+              <span class="hover-result-label">完成结果摘要</span>
+              <div class="hover-body${treeHtml ? ' compact' : ''}">${esc(e.lastMessage)}</div>
+            </div>
+          `;
+        } else {
+          bodyBlock = `<div class="hover-body${treeHtml ? ' compact' : ''}">${esc(e.lastMessage)}</div>`;
+        }
+      }
 
       return `
         ${headBlock}
         ${humanHtml}
-        ${e.lastMessage ? `<div class="hover-body${treeHtml ? ' compact' : ''}">${esc(e.lastMessage)}</div>` : ''}
+        ${bodyBlock}
         ${treeHtml}
         ${timingHtml}
         ${metaHtml}
       `;
     }
 
+    function applyHoverCardStateClass(e) {
+      hoverCardEl.classList.remove(
+        'state-just-done',
+        'state-closable',
+        'state-working',
+        'state-waiting',
+        'state-needs',
+        'state-interrupted'
+      );
+      if (!e) return;
+      if (e.bucket === 'just_done') {
+        hoverCardEl.classList.add(isJustDoneAged(e) ? 'state-closable' : 'state-just-done');
+      } else if (e.bucket === 'closable') {
+        hoverCardEl.classList.add('state-closable');
+      } else if (isActivelyWorking(e)) {
+        hoverCardEl.classList.add('state-working');
+      } else if (isWaitingParent(e)) {
+        hoverCardEl.classList.add('state-waiting');
+      } else if (e.bucket === 'needs_you') {
+        hoverCardEl.classList.add('state-needs');
+      } else if (e.bucket === 'interrupted') {
+        hoverCardEl.classList.add('state-interrupted');
+      }
+    }
+
     function refreshOpenHoverCard() {
       if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
       const entry = hoverEntryMap.get(hoverActiveKey);
       if (!entry) return;
+      applyHoverCardStateClass(entry);
       const prevCardScroll = hoverCardEl.scrollTop;
       const prevTreeList = hoverCardEl.querySelector('.hover-tree-list');
       const prevTreeScroll = prevTreeList ? prevTreeList.scrollTop : 0;
@@ -2907,9 +3088,11 @@
     function showHoverForEntry(key, anchor) {
       if (!key || !hoverEntryMap.has(key) || !anchor || isWideLayout() || state.expandedKeys.has(key)) return;
       clearHoverTimers();
+      const entry = hoverEntryMap.get(key);
       hoverAnchorEl = anchor;
       hoverActiveKey = key;
-      hoverCardEl.innerHTML = buildEntryDetailHtml(hoverEntryMap.get(key), 'hover');
+      applyHoverCardStateClass(entry);
+      hoverCardEl.innerHTML = buildEntryDetailHtml(entry, 'hover');
       positionHoverCard(anchor);
       hoverCardEl.classList.add('show');
     }
