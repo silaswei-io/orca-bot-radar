@@ -1125,7 +1125,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.8.3</span>
+            <span id="setCurrentVer">v2.9.0</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1206,7 +1206,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.8.3</span>
+      <span id="footerTime">v2.9.0</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1281,7 +1281,7 @@
     function workerDisplayName(e) {
       if (!e) return '';
       const base = shortNameOf(e.name);
-      if (e.isBot) return base;
+      if (e.isBot && !e.isDispatchedWorker) return base;
       const proj = String(e.project || '').trim();
       if (!proj || proj === '工作区' || proj === 'Bots') return base;
       if (!base || base === proj) return proj;
@@ -1719,6 +1719,8 @@
 
       if (e.delegatedFrom) {
         lines.push(`派发：${shortNameOf(e.delegatedFrom)} → ${botShort}`);
+      } else if (e.delegatedFromSessionId && e.isBot && !e.isDispatchedWorker) {
+        lines.push(`派发：同 Bot 子会话（${botShort}）`);
       }
       const titleTxt = resolveHumanTitle(e);
       if (titleTxt) lines.push(`任务：${titleTxt}`);
@@ -1764,7 +1766,7 @@
 
     function renderChatItem(e, isDelegatedChild = false, groupCloseKeys = null, descendants = []) {
       hoverEntryMap.set(e.key, e);
-      const isWorker = !e.isBot;
+      const isWorker = Boolean(e.isDispatchedWorker || !e.isBot);
       const sessionKind = isWorker ? 'worker' : (isDelegatedChild ? 'call-bot' : (e.isHome ? 'home' : 'temp'));
       const ctxTag = renderContextTag(e, false);
 
@@ -1859,6 +1861,8 @@
       const subInfoParts = [];
       if (e.delegatedFrom) {
         subInfoParts.push(`来自 ${shortNameOf(e.delegatedFrom)}`);
+      } else if (e.delegatedFromSessionId && e.isBot && !isWorker) {
+        subInfoParts.push('同 Bot 子会话');
       }
       if ((e.turnCount || 0) > 1) {
         const totalMs = (e.totalActiveDurationMs || 0) + (isActivelyWorking(e) && resolveDurationMs(e) ? resolveDurationMs(e) : 0);
@@ -2426,7 +2430,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.8.3';
+      const curVer = u?.currentVersion || snap?.version || '2.9.0';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2659,9 +2663,10 @@
           const res = await rpc('focus', {
             key: next.key,
             workspaceId: next.workspaceId,
-            terminalId: next.isBot ? null : next.terminalId,
+            terminalId: (next.isBot && !next.isDispatchedWorker) ? null : next.terminalId,
             sessionId: next.sessionId,
             botName: next.botName,
+            isDispatchedWorker: Boolean(next.isDispatchedWorker),
           });
           if (res && res.ok === false) {
             disarmFocusReopenGuard();
@@ -2864,9 +2869,10 @@
         const res = await rpc('focus', {
           key,
           workspaceId: liveEntry?.workspaceId || target.getAttribute('data-ws') || '',
-          terminalId: liveEntry ? (liveEntry.isBot ? null : liveEntry.terminalId) : (target.getAttribute('data-term') || null),
+          terminalId: liveEntry ? ((liveEntry.isBot && !liveEntry.isDispatchedWorker) ? null : liveEntry.terminalId) : (target.getAttribute('data-term') || null),
           sessionId: liveEntry?.sessionId || target.getAttribute('data-sid') || null,
           botName: liveEntry?.botName || target.getAttribute('data-bot') || null,
+          isDispatchedWorker: Boolean(liveEntry?.isDispatchedWorker),
         });
         if (res && res.ok === false) {
           disarmFocusReopenGuard();
@@ -2984,11 +2990,13 @@
         const isInt = node.bucket === 'interrupted';
         const cls = isWork ? ' active-working' : (isWait ? ' waiting-parent' : '');
         const indentPx = 10 + Math.min(depth, 3) * 12;
-        const kind = !node.isBot ? 'worker' : (depth > 0 ? 'call-bot' : (node.isHome ? 'home' : 'temp'));
+        const kind = (node.isDispatchedWorker || !node.isBot) ? 'worker' : (depth > 0 ? 'call-bot' : (node.isHome ? 'home' : 'temp'));
         const dur = resolveDurationMs(node);
         const doneAt = resolveCompletedAt(node);
         const subParts = [];
-        if (depth > 0 && parentShort) subParts.push(`由 ${parentShort} 分配`);
+        if (depth > 0 && parentShort) {
+          subParts.push(parentShort === shortNameOf(node.name) ? '由同 Bot 分配' : `由 ${parentShort} 分配`);
+        }
         if (isInt && node.interruptReason) {
           subParts.push(`⚠ ${node.interruptReason}`);
         } else if (isWork) {
@@ -3066,7 +3074,10 @@
     }
 
     function buildEntryDetailHtml(e, mode = 'inline') {
-      const kindText = !e.isBot ? 'Worker 子会话' : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : '临时会话'));
+      const isWorker = Boolean(e.isDispatchedWorker || !e.isBot);
+      const kindText = isWorker
+        ? 'Worker 子会话'
+        : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : (e.delegatedFromSessionId ? '同 Bot 子会话' : '临时会话')));
       const isCompletedCard = e.bucket === 'just_done' || e.bucket === 'closable';
       const isFreshDone = e.bucket === 'just_done' && !isJustDoneAged(e);
       const doneAt = resolveCompletedAt(e);
@@ -3079,7 +3090,9 @@
       const actorName = workerDisplayName(e);
       const routeHtml = e.delegatedFrom
         ? `<div class="hover-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(actorName)}</div>`
-        : '';
+        : (e.delegatedFromSessionId && e.isBot && !isWorker
+          ? `<div class="hover-route">派发来源：同 Bot 子会话（${esc(actorName)}）</div>`
+          : '');
       const displayTitle = resolveHumanTitle(e);
       const humanHtml =
         e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle
