@@ -172,6 +172,7 @@ interface OpenAgentItem {
   state?: string | null;
   worktreeId?: string | null;
   workspace?: string | null;
+  repo?: string | null;
   paneKey?: string | null;
   title?: string | null;
   lastAssistantMessage?: string | null;
@@ -566,6 +567,22 @@ function cleanSnippet(text: string | null | undefined, maxLen = 360): string {
   return `${compact.slice(0, maxLen - 1)}…`;
 }
 
+function normalizeFsPath(p: string | null | undefined): string {
+  if (!p) return '';
+  let s = p.trim();
+  while (s.length > 1 && (s.endsWith('/') || s.endsWith('\\'))) {
+    s = s.slice(0, -1);
+  }
+  return s;
+}
+
+function extractWorktreePath(worktreeId: string | null | undefined): string {
+  if (!worktreeId) return '';
+  const idx = worktreeId.indexOf('::');
+  if (idx === -1) return '';
+  return normalizeFsPath(worktreeId.slice(idx + 2));
+}
+
 function looksLikeBotHome(path: string, project?: string | null, botHome?: boolean): boolean {
   if (botHome === true) return true;
   const norm = (path || '').replace(/\\/g, '/');
@@ -647,7 +664,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer2: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.8.2';
+  const PLUGIN_VERSION = '2.8.3';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1560,7 +1577,8 @@ export default function activate(orca: OrcaWorkerApi) {
     const botNamesSet = new Set<string>();
 
     for (const wt of psResult.items) {
-      if (wt.path) psByPath.set(wt.path, wt);
+      const normWtPath = normalizeFsPath(wt.path);
+      if (normWtPath) psByPath.set(normWtPath, wt);
       if (wt.worktreeId) psById.set(wt.worktreeId, wt);
       if (wt.botHome && wt.bot) botNamesSet.add(wt.bot);
       const ownerName = wt.bot || wt.displayName || '';
@@ -1574,8 +1592,15 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     const wsList = wsResult.workspaces || [];
+    const wsById = new Map<string, (typeof wsList)[number]>();
+    const wsByPath = new Map<string, (typeof wsList)[number]>();
+    const wsByPsWorktreeId = new Map<string, (typeof wsList)[number]>();
     for (const w of wsList) {
-      const ps = psByPath.get(w.path) || psById.get(w.id);
+      wsById.set(w.id, w);
+      const normWPath = normalizeFsPath(w.path);
+      if (normWPath) wsByPath.set(normWPath, w);
+      const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
+      if (ps?.worktreeId) wsByPsWorktreeId.set(ps.worktreeId, w);
       if (looksLikeBotHome(w.path, w.project, ps?.botHome)) {
         botNamesSet.add(ps?.bot || w.name);
       }
@@ -1591,10 +1616,11 @@ export default function activate(orca: OrcaWorkerApi) {
     ]);
 
     const activeWorkspaces = wsList.filter((w) => {
-      const ps = psByPath.get(w.path) || psById.get(w.id);
+      const normWPath = normalizeFsPath(w.path);
+      const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
       const st = w.status?.state;
-      return isBot || st === 'working' || st === 'permission' || st === 'done' || w.status?.unread;
+      return isBot || Boolean(ps?.agents?.length) || st === 'working' || st === 'permission' || st === 'done' || w.status?.unread;
     });
 
     const agentsByWorkspace = new Map<
@@ -1622,10 +1648,13 @@ export default function activate(orca: OrcaWorkerApi) {
     );
 
     const entries: RadarEntry[] = [];
+    const globalSeenSessions = new Set<string>();
     const now = Date.now();
 
     for (const w of wsList) {
-      const ps = psByPath.get(w.path) || psById.get(w.id);
+      const normWPath = normalizeFsPath(w.path);
+      const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
+      const wPath = normWPath || normalizeFsPath(ps?.path);
       const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
       const displayName = isBot
         ? (ps?.bot || ps?.displayName || w.name || 'Bot')
@@ -1644,7 +1673,7 @@ export default function activate(orca: OrcaWorkerApi) {
 
       for (const pa of psAgents) {
         const sid = pa.orcaSessionId ? pa.orcaSessionId.toLowerCase() : null;
-        if (sid && seenSessions.has(sid)) continue;
+        if (sid && (seenSessions.has(sid) || globalSeenSessions.has(sid))) continue;
 
         const chatMeta = sid ? chatMetaMap.get(sid) : undefined;
         // Skip chats already closed in Orca or no longer open in `orca agent list`
@@ -1665,7 +1694,10 @@ export default function activate(orca: OrcaWorkerApi) {
 
         const key = `${w.id}::${sid || pa.paneKey || 'ps'}`;
         if (seenKeys.has(key)) continue;
-        if (sid) seenSessions.add(sid);
+        if (sid) {
+          seenSessions.add(sid);
+          globalSeenSessions.add(sid);
+        }
         seenKeys.add(key);
 
         const openAg = sid ? openAgentsMap?.get(sid) : undefined;
@@ -1789,10 +1821,14 @@ export default function activate(orca: OrcaWorkerApi) {
       if (seenKeys.size === 0 && !openAgentsMap) {
         for (const ag of hostAgents) {
           const sid = ag.sessionId ? ag.sessionId.toLowerCase() : null;
-          if (sid && seenSessions.has(sid)) continue;
+          if (sid && (seenSessions.has(sid) || globalSeenSessions.has(sid))) continue;
           const title = ag.task?.title || (ag.title && ag.title !== displayName ? ag.title : '主对话');
           const key = `${w.id}::${sid || ag.terminalId || title}`;
           if (seenKeys.has(key)) continue;
+          if (sid) {
+            seenSessions.add(sid);
+            globalSeenSessions.add(sid);
+          }
           seenKeys.add(key);
 
           const updatedAt = Math.max(ag.stateStartedAt || 0, w.status?.lastActivityAt || 0);
@@ -1838,15 +1874,27 @@ export default function activate(orca: OrcaWorkerApi) {
       // Catch any still-open sessions from `orca agent list` that weren't in `worktree ps` (e.g. >7d old or other worktrees)
       if (openAgentsMap) {
         for (const [sid, oa] of openAgentsMap.entries()) {
-          if (seenSessions.has(sid)) continue;
-          if (oa.worktreeId !== w.id && oa.workspace !== displayName) continue;
+          if (seenSessions.has(sid) || globalSeenSessions.has(sid)) continue;
+          const oaPath = extractWorktreePath(oa.worktreeId);
+          // Strict workspace matching: NEVER match non-Bot Git worktrees by non-unique branch/display name (e.g. "main")!
+          const matchesWorkspace =
+            (Boolean(oa.worktreeId) && oa.worktreeId === w.id) ||
+            (Boolean(oa.worktreeId) && Boolean(ps?.worktreeId) && oa.worktreeId === ps?.worktreeId) ||
+            (Boolean(oaPath) && Boolean(wPath) && oaPath === wPath) ||
+            (isBot && !oa.worktreeId && oa.workspace === displayName);
+          if (!matchesWorkspace) continue;
           const chatMeta = chatMetaMap.get(sid);
           if (chatMeta?.closed) continue;
 
           const key = `${w.id}::${sid}`;
           if (seenKeys.has(key)) continue;
           seenSessions.add(sid);
+          globalSeenSessions.add(sid);
           seenKeys.add(key);
+
+          const matchHost = hostAgents.find((ag) => Boolean(ag.sessionId && ag.sessionId.toLowerCase() === sid));
+          const matchEv = wsLiveEvents.find((ev) => Boolean(ev.sessionId && ev.sessionId.toLowerCase() === sid));
+          const terminalId = isBot ? null : (matchHost?.terminalId || matchEv?.terminalId || null);
 
           const rawState = (oa.state || 'done').toLowerCase();
           const isHome = Boolean(chatMeta?.home);
@@ -1899,15 +1947,15 @@ export default function activate(orca: OrcaWorkerApi) {
           entries.push({
             key,
             workspaceId: w.id,
-            terminalId: null,
+            terminalId,
             sessionId: oa.orcaSessionId || sid,
             name: displayName,
             botName,
             project: projectName,
             isBot,
             isHome,
-            canDirectClose: false,
-            agentType: oa.agent || null,
+            canDirectClose: Boolean(!isBot && terminalId),
+            agentType: matchHost?.agent || oa.agent || null,
             title: cleanTitle,
             bucket,
             rawState,
@@ -1921,7 +1969,7 @@ export default function activate(orca: OrcaWorkerApi) {
             delegatedFromSessionId: fallbackFromUuid,
             delegationLabel: extractPromptSubject(chatMeta?.lastAsked),
             updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || w.status?.lastActivityAt || 0,
-            stateStartedAt: oa.updatedAt || chatMeta?.lastActivityAt || 0,
+            stateStartedAt: matchHost?.stateStartedAt || matchEv?.stateStartedAt || oa.updatedAt || chatMeta?.lastActivityAt || 0,
           });
         }
       }
@@ -1960,14 +2008,37 @@ export default function activate(orca: OrcaWorkerApi) {
 
     // Reconcile against `orca agent list`: ensure ZERO open sessions are missed even if workspace.list truncated them
     if (openAgentsMap) {
-      const coveredSids = new Set(entries.map((e) => (e.sessionId || '').toLowerCase()).filter(Boolean));
+      const coveredSids = new Set<string>(globalSeenSessions);
+      for (const e of entries) {
+        if (e.sessionId) coveredSids.add(e.sessionId.toLowerCase());
+      }
       for (const [sid, oa] of openAgentsMap.entries()) {
         if (coveredSids.has(sid)) continue;
         const chatMeta = chatMetaMap.get(sid);
         if (chatMeta?.closed) continue;
-        const wsId = oa.worktreeId || '';
-        const name = oa.workspace || '工作区';
-        const isBot = botNamesSet.has(name);
+        const oaPath = extractWorktreePath(oa.worktreeId);
+        const matchedWs =
+          (oa.worktreeId ? wsById.get(oa.worktreeId) : undefined) ||
+          (oa.worktreeId ? wsByPsWorktreeId.get(oa.worktreeId) : undefined) ||
+          (oaPath ? wsByPath.get(oaPath) : undefined);
+        const matchedPs =
+          (oaPath ? psByPath.get(oaPath) : undefined) ||
+          (oa.worktreeId ? psById.get(oa.worktreeId) : undefined);
+        const wsId = matchedWs?.id || oa.worktreeId || '';
+        const isBot = matchedWs
+          ? looksLikeBotHome(matchedWs.path, matchedWs.project, matchedPs?.botHome)
+          : Boolean(matchedPs?.botHome || (oa.workspace && botNamesSet.has(oa.workspace)));
+        const name = isBot
+          ? (matchedPs?.bot || matchedPs?.displayName || matchedWs?.name || oa.workspace || 'Bot')
+          : (matchedWs?.name || matchedWs?.branch || matchedPs?.displayName || oa.workspace || '工作区');
+        const projectName = matchedWs?.project || matchedPs?.repo || oa.repo || (isBot ? 'Bots' : '工作区');
+        const matchedHostAgents = matchedWs ? (agentsByWorkspace.get(matchedWs.id) || []) : [];
+        const matchHost = matchedHostAgents.find((ag) => Boolean(ag.sessionId && ag.sessionId.toLowerCase() === sid));
+        const terminalId = isBot ? null : (matchHost?.terminalId || null);
+
+        coveredSids.add(sid);
+        globalSeenSessions.add(sid);
+
         const isHome = Boolean(chatMeta?.home);
         const rawState = (oa.state || 'done').toLowerCase();
         const rawLastMsg = oa.lastAssistantMessage || chatMeta?.lastSaid || null;
@@ -2017,15 +2088,15 @@ export default function activate(orca: OrcaWorkerApi) {
         entries.push({
           key: `${wsId || 'open'}::${sid}`,
           workspaceId: wsId,
-          terminalId: null,
+          terminalId,
           sessionId: oa.orcaSessionId || sid,
           name,
-          botName: isBot ? name : null,
-          project: isBot ? 'Bots' : '工作区',
+          botName: isBot ? name : (matchedPs?.bot || null),
+          project: projectName,
           isBot,
           isHome,
-          canDirectClose: false,
-          agentType: oa.agent || null,
+          canDirectClose: Boolean(!isBot && terminalId),
+          agentType: matchHost?.agent || oa.agent || null,
           title: cleanTitle,
           bucket,
           rawState,
@@ -2039,7 +2110,7 @@ export default function activate(orca: OrcaWorkerApi) {
           delegatedFromSessionId: fallbackFromUuid,
           delegationLabel: extractPromptSubject(chatMeta?.lastAsked),
           updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || now,
-          stateStartedAt: oa.updatedAt || now,
+          stateStartedAt: matchHost?.stateStartedAt || oa.updatedAt || now,
         });
       }
     }
@@ -2047,7 +2118,8 @@ export default function activate(orca: OrcaWorkerApi) {
     // Merge official Orca Bot Items (`needs_you`, `waiting`, `in_progress`) BEFORE dismissed/waitingOnChildren filtering
     const botWorkspaceInfo = new Map<string, { wsId: string; project: string }>();
     for (const w of wsList) {
-      const ps = psByPath.get(w.path) || psById.get(w.id);
+      const normWPath = normalizeFsPath(w.path);
+      const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       if (looksLikeBotHome(w.path, w.project, ps?.botHome)) {
         const bName = ps?.bot || ps?.displayName || w.name || 'Bot';
         botWorkspaceInfo.set(bName, { wsId: w.id, project: w.project || ps?.repo || 'Bots' });
@@ -2200,7 +2272,8 @@ export default function activate(orca: OrcaWorkerApi) {
 
     // Ensure every permanent Bot still has a home_idle anchor if all its side chats were dismissed
     for (const w of wsList) {
-      const ps = psByPath.get(w.path) || psById.get(w.id);
+      const normWPath = normalizeFsPath(w.path);
+      const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
       if (isBot && !entries.some((e) => e.workspaceId === w.id)) {
         const displayName = ps?.bot || ps?.displayName || w.name || 'Bot';
@@ -2757,7 +2830,11 @@ export default function activate(orca: OrcaWorkerApi) {
       }
       if (!focused && bin && !workspaceId.startsWith('folder:')) {
         try {
-          await execFileAsync(bin, ['worktree', 'activate', '--worktree', workspaceId, '--json'], { timeout: 4500 });
+          const activateSelector =
+            workspaceId.includes('::') && !workspaceId.startsWith('id:') && !workspaceId.startsWith('identity:')
+              ? `id:${workspaceId}`
+              : workspaceId;
+          await execFileAsync(bin, ['worktree', 'activate', '--worktree', activateSelector, '--json'], { timeout: 4500 });
           focused = true;
         } catch (err) {
           lastError = err instanceof Error ? err.message : String(err);

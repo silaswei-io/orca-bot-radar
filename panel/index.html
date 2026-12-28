@@ -350,6 +350,9 @@
       background: rgba(148, 163, 184, 0.16);
       max-width: 110px;
     }
+    .inline-bot-prefix.worker {
+      max-width: 152px;
+    }
 
     .item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
     .item-title { font-size: 12px; font-weight: 500; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
@@ -1122,7 +1125,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.8.2</span>
+            <span id="setCurrentVer">v2.8.3</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1203,7 +1206,7 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.8.2</span>
+      <span id="footerTime">v2.8.3</span>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1273,6 +1276,16 @@
 
     function shortNameOf(name) {
       return String(name || '').replace(/^MacMini-/i, '').trim();
+    }
+
+    function workerDisplayName(e) {
+      if (!e) return '';
+      const base = shortNameOf(e.name);
+      if (e.isBot) return base;
+      const proj = String(e.project || '').trim();
+      if (!proj || proj === '工作区' || proj === 'Bots') return base;
+      if (!base || base === proj) return proj;
+      return `${proj} · ${base}`;
     }
 
     function fmtRelative(ts) {
@@ -1381,6 +1394,7 @@
       if (!q) return true;
       return (
         (e.name || '').toLowerCase().includes(q) ||
+        (e.project || '').toLowerCase().includes(q) ||
         (e.title || '').toLowerCase().includes(q) ||
         (e.lastHumanPrompt || '').toLowerCase().includes(q) ||
         (e.lastMessage || '').toLowerCase().includes(q) ||
@@ -1691,7 +1705,7 @@
     function buildNativeTextSummary(e, descendants = []) {
       if (!e) return '';
       const lines = [];
-      const botShort = shortNameOf(e.name);
+      const botShort = workerDisplayName(e);
       const statusText = bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e);
       const ctxText = e.justCompacted
         ? '已压缩'
@@ -1737,7 +1751,7 @@
           const dStatus = bucketLabel(d.bucket, d.rawState, d.waitingOnChildren, d.itemStatus, d);
           const dDur = resolveDurationMs(d);
           const dCtx = d.justCompacted ? '已压缩' : (d.contextTokens ? fmtTokens(d.contextTokens) : '');
-          const dParts = [`  └ ${shortNameOf(d.name)}`, dStatus];
+          const dParts = [`  └ ${workerDisplayName(d)}`, dStatus];
           if (dDur !== null) dParts.push(isActivelyWorking(d) ? `已跑 ${fmtDuration(dDur)}` : `耗时 ${fmtDuration(dDur)}`);
           if (dCtx) dParts.push(dCtx);
           if (d.toolName && isActivelyWorking(d)) dParts.push(d.toolName);
@@ -1772,20 +1786,20 @@
         if (urgentKids.length > 0) {
           subbarHtml = `<button type="button" class="card-subbar urgent${expCls}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${esc(barTip)}"><span class="card-subbar-left">⚠ ${urgentKids.length} 个子任务待处理</span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         } else if (activeKids.length > 0) {
-          const leadName = shortNameOf(activeKids[0].name);
+          const leadName = workerDisplayName(activeKids[0]);
           const leadText = activeKids.length > 1 ? `${leadName} 等 ${activeKids.length} 个工作中` : `${leadName} 工作中`;
           subbarHtml = `<button type="button" class="card-subbar live${expCls}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${esc(barTip)}"><span class="card-subbar-left"><span class="dot radar"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(leadText)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         } else {
-          const firstChild = shortNameOf(descendants[0].name);
+          const firstChild = workerDisplayName(descendants[0]);
           const summaryTxt = descendants.length === 1 ? `↳ 子任务：${firstChild}` : `↳ ${firstChild} 等 ${descendants.length} 个子任务`;
           subbarHtml = `<button type="button" class="card-subbar${expCls}" data-action="toggleExpand" data-key="${esc(e.key)}" title="${esc(barTip)}"><span class="card-subbar-left" style="overflow:hidden;text-overflow:ellipsis">${esc(summaryTxt)}</span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         }
       }
 
-      const botShort = shortNameOf(e.name);
+      const actorLabel = workerDisplayName(e);
       const isRootCard = !isDelegatedChild;
-      const inlinePrefix = botShort
-        ? `<span class="inline-bot-prefix${isRootCard ? ' root' : ''}">${esc(botShort)}</span>`
+      const inlinePrefix = actorLabel
+        ? `<span class="inline-bot-prefix${isRootCard ? ' root' : ''}${isWorker ? ' worker' : ''}" title="${esc(actorLabel)}">${esc(actorLabel)}</span>`
         : '';
       const displayTitle = resolveHumanTitle(e);
       const rawBody =
@@ -2412,7 +2426,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.8.2';
+      const curVer = u?.currentVersion || snap?.version || '2.8.3';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2998,7 +3012,7 @@
               <div class="hover-tree-left">
                 ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : '<span class="kind-badge home" style="border-color:var(--accent-blue-border);color:var(--accent-blue)">父</span>'}
                 ${svgKindBadge(kind)}
-                <span class="hover-tree-name">${esc(shortNameOf(node.name))}</span>
+                <span class="hover-tree-name" title="${esc(workerDisplayName(node))}">${esc(workerDisplayName(node))}</span>
               </div>
               <div class="hover-tree-right">
                 <span class="badge ${esc(badgeClassFor(node))}" style="padding:1px 6px;font-size:9.5px"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
@@ -3062,8 +3076,9 @@
         : isWaitingParent(e)
           ? '等待回流'
           : fmtRelative(doneAt || e.updatedAt);
+      const actorName = workerDisplayName(e);
       const routeHtml = e.delegatedFrom
-        ? `<div class="hover-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(shortNameOf(e.name))}</div>`
+        ? `<div class="hover-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(actorName)}</div>`
         : '';
       const displayTitle = resolveHumanTitle(e);
       const humanHtml =
@@ -3096,7 +3111,7 @@
           </div>
           <div class="hover-head">
             <div class="hover-head-left">
-              <span class="hover-bot">${esc(shortNameOf(e.name))}</span>
+              <span class="hover-bot">${esc(actorName)}</span>
               <span>· ${kindText}</span>
               <span>· ${esc(headTimeText)}</span>
             </div>
@@ -3108,7 +3123,7 @@
         headBlock = `
           <div class="hover-head">
             <div class="hover-head-left">
-              <span class="hover-bot">${esc(shortNameOf(e.name))}</span>
+              <span class="hover-bot">${esc(actorName)}</span>
               <span>· ${kindText}</span>
               <span>· ${esc(headTimeText)}</span>
             </div>
