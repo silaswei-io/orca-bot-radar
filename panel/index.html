@@ -519,8 +519,13 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: 72vh;
+      max-height: 82vh;
       overflow-y: auto;
+    }
+    .hover-card .hover-tree-list {
+      max-height: none;
+      overflow-y: visible;
+      padding-right: 0;
     }
     .hover-card.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
     .hover-card.state-just-done {
@@ -1716,7 +1721,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.13.0</span>
+            <span id="setCurrentVer">v2.13.1</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1797,7 +1802,7 @@
 
     <div class="footer">
       <span id="footerInfo">主会话 · 子会话监测中</span>
-      <span id="footerTime">v2.13.0</span>
+      <span id="footerTime">v2.13.1</span>
     </div>
   </div>
   <div id="batchConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
@@ -3335,7 +3340,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.13.0';
+      const curVer = u?.currentVersion || snap?.version || '2.13.1';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -4044,27 +4049,47 @@
     function positionHoverCard(anchor) {
       const rect = anchor.getBoundingClientRect();
       const vh = window.innerHeight;
-      const gap = 5;
+      const gap = 6;
       const pad = 10;
       const spaceBelow = Math.max(0, vh - rect.bottom - gap - pad);
       const spaceAbove = Math.max(0, rect.top - gap - pad);
-      const capMax = Math.round(vh * 0.72);
+      const capMax = Math.max(260, Math.min(vh - pad * 2, Math.round(vh * 0.80)));
+      const minComfortH = Math.min(capMax, Math.max(360, Math.round(vh * 0.62)));
 
       hoverCardEl.style.top = '0px';
       hoverCardEl.style.bottom = 'auto';
       hoverCardEl.style.maxHeight = `${capMax}px`;
-      const naturalH = hoverCardEl.offsetHeight || 200;
+      const naturalH = hoverCardEl.scrollHeight || hoverCardEl.offsetHeight || 240;
+      const desiredH = Math.min(capMax, naturalH);
 
-      const placeBelow = spaceBelow >= naturalH || spaceBelow >= spaceAbove;
-      if (placeBelow) {
-        const maxH = Math.max(150, Math.min(capMax, Math.floor(spaceBelow)));
+      const preferBelow = spaceBelow >= desiredH || spaceBelow >= spaceAbove;
+      const bestSideSpace = preferBelow ? spaceBelow : spaceAbove;
+
+      if (bestSideSpace >= Math.min(desiredH, minComfortH)) {
+        // Plenty of room on the preferred side without overlapping the hovered card
+        const maxH = Math.min(capMax, Math.floor(bestSideSpace));
+        const actualH = Math.min(desiredH, maxH);
         hoverCardEl.style.maxHeight = `${maxH}px`;
-        hoverCardEl.style.top = `${Math.round(rect.bottom + gap)}px`;
+        if (preferBelow) {
+          hoverCardEl.style.top = `${Math.round(rect.bottom + gap)}px`;
+        } else {
+          hoverCardEl.style.top = `${Math.max(pad, Math.round(rect.top - actualH - gap))}px`;
+        }
       } else {
-        const maxH = Math.max(150, Math.min(capMax, Math.floor(spaceAbove)));
+        // Card sits near vertical middle (e.g. below expanded Home Dock):
+        // guarantee a roomy popover (up to minComfortH / desiredH) instead of crushing it into a tiny slit
+        const maxH = Math.min(capMax, Math.max(bestSideSpace, minComfortH));
+        const actualH = Math.min(desiredH, maxH);
         hoverCardEl.style.maxHeight = `${maxH}px`;
-        const actualH = Math.min(naturalH, maxH);
-        hoverCardEl.style.top = `${Math.max(pad, Math.round(rect.top - actualH - gap))}px`;
+        if (preferBelow) {
+          const idealTop = Math.round(rect.bottom + gap);
+          const clampedTop = Math.max(pad, Math.min(idealTop, vh - pad - actualH));
+          hoverCardEl.style.top = `${clampedTop}px`;
+        } else {
+          const idealTop = Math.round(rect.top - actualH - gap);
+          const clampedTop = Math.max(pad, Math.min(idealTop, vh - pad - actualH));
+          hoverCardEl.style.top = `${clampedTop}px`;
+        }
       }
     }
 
