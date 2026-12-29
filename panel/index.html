@@ -1813,14 +1813,26 @@
 
       const ops = [];
       const closeShortcut = state.snapshot?.platform === 'darwin' ? '⌘W' : 'Ctrl+W';
+      const closeTipFor = (item) => {
+        const st = item.closeStrategy;
+        if (st === 'bot_chat_native') return '通过 Orca 原生接口静默关闭该 Bot 支线对话（无需抢焦点，保留历史）';
+        if (st === 'worker_release_native') return '通过 Orca 原生 worker-release 释放该已完成 Worker 标签';
+        if (st === 'terminal_native') return '按精确终端句柄直接关闭该终端标签';
+        if (st === 'worktree_chat_gui') return `校验该 Git 工作区仅此单标签后精确关闭（${closeShortcut}，含关后二次核验）`;
+        if (st === 'manual_only') return `该工作区含多个标签，Orca 暂未提供单标签关闭 API；点击跳转后按 ${closeShortcut} 手动关闭`;
+        return item.canDirectClose ? '通过 Orca 原生接口直接关闭' : `精确聚焦并关闭该标签（${closeShortcut}）`;
+      };
       if (e.bucket === 'interrupted') {
         const isClosing = state.closingKeys.has(e.key);
         const isRetrying = state.retryingKeys.has(e.key);
         ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} title="向该异常中断的会话发送续跑指令" data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
         ops.push(`<button class="mini-btn" title="忽略本次异常提示（不发消息、不关会话）" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
         if (!e.isHome) {
-          const closeTip = e.canDirectClose ? '精确关闭该终端标签' : `精确聚焦并关闭该左侧支线对话（${closeShortcut}，4 道门禁防误关）`;
-          ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} title="${closeTip}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中...' : '关闭'}</button>`);
+          if (e.closeStrategy === 'manual_only') {
+            ops.push(`<button class="mini-btn" title="${esc(closeTipFor(e))}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭 →</button>`);
+          } else {
+            ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} title="${esc(closeTipFor(e))}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中...' : '关闭'}</button>`);
+          }
         }
       } else if (e.bucket === 'needs_you') {
         ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
@@ -1833,14 +1845,14 @@
       } else if (e.bucket === 'closable' && !e.isHome) {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
-          ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键精准关闭整组已完成对话与左侧标签（共 ${groupCloseKeys.length} 条，4 道门禁防误关）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
+          ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键原生静默关闭整组已完成对话与子任务（共 ${groupCloseKeys.length} 条）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
         } else {
           const isClosing = state.closingKeys.has(e.key);
           const disabledAttr = isClosing ? ' disabled style="opacity:0.5;cursor:default"' : '';
-          if (e.canDirectClose) {
-            ops.push(`<button class="mini-btn danger"${disabledAttr} title="按精确终端句柄关闭该已完成标签" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="1">${isClosing ? '关闭中...' : '关闭'}</button>`);
+          if (e.closeStrategy === 'manual_only') {
+            ops.push(`<button class="mini-btn" title="${esc(closeTipFor(e))}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭 →</button>`);
           } else {
-            ops.push(`<button class="mini-btn danger"${disabledAttr} title="精确聚焦并关闭该左侧支线标签（${closeShortcut}，校验通过才发快捷键）" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="0">${isClosing ? '关闭中...' : '关闭'}</button>`);
+            ops.push(`<button class="mini-btn danger"${disabledAttr} title="${esc(closeTipFor(e))}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中...' : '关闭'}</button>`);
           }
         }
       }
@@ -2430,7 +2442,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.9.0';
+      const curVer = u?.currentVersion || snap?.version || '2.10.0';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2718,7 +2730,7 @@
           return;
         }
         const keys = state.query.trim() ? (state.matchedClosableKeys || []) : [];
-        showToast('已启动后台批量关闭（含关后校验与自动重试），请稍候勿切窗口...');
+        showToast('已启动后台批量关闭（优先走 Orca 原生静默关闭）...');
         await rpc('closeAllClosable', keys.length > 0 ? { keys } : {});
         return;
       }
@@ -3496,11 +3508,16 @@
         state.batchProgress = { running: false, current: 0, total: 0, title: '' };
         render();
         if (res?.permissionError) {
-          showToast('需要 macOS 辅助功能权限：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
+          showToast('需要 macOS 辅助功能权限才能关闭独立工作区标签：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
         } else {
           const total = (res?.closedTabs || 0) + (res?.closedChats || 0);
-          const extra = res?.failedCount > 0 ? `，另有 ${res.failedCount} 条需手动关` : '';
-          showToast(res?.cancelled ? `已中止，本次共关闭 ${total} 条${extra}` : `批量关闭完成：共关闭 ${total} 条${extra}`);
+          const extras = [];
+          if ((res?.manualSkippedCount || 0) > 0) extras.push(`${res.manualSkippedCount} 条多标签工作区需手动关`);
+          if ((res?.failedCount || 0) > 0) {
+            extras.push(res?.lastErrorSummary ? `${res.failedCount} 条未关闭（${res.lastErrorSummary}）` : `${res.failedCount} 条未关闭`);
+          }
+          const extraStr = extras.length > 0 ? `，${extras.join('；')}` : '';
+          showToast(res?.cancelled ? `已中止，本次共关闭 ${total} 条${extraStr}` : `批量关闭完成：共关闭 ${total} 条${extraStr}`);
         }
       });
     }

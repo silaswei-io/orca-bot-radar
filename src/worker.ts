@@ -13,6 +13,13 @@ const RUNNING_PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..
 export type BucketKind = 'interrupted' | 'needs_you' | 'working' | 'just_done' | 'closable' | 'home_idle';
 export type ContextLevel = 'ok' | 'warn' | 'high' | 'critical';
 export type SessionOriginKind = 'dispatched_worker' | 'bot_mail' | 'human' | 'unknown';
+export type CloseStrategy =
+  | 'bot_chat_native'
+  | 'worker_release_native'
+  | 'terminal_native'
+  | 'worktree_chat_gui'
+  | 'manual_only'
+  | 'none';
 
 export interface SessionBirthEnvelope {
   kind: SessionOriginKind;
@@ -25,6 +32,8 @@ export interface SessionLineage {
   dispatchId: string | null;
   dispatchTerminalHandle: string | null;
   activeDispatch: boolean;
+  canWorkerRelease: boolean;
+  workerReleaseState: string | null;
   activeHomeDelegatorSid: string | null;
 }
 
@@ -32,6 +41,31 @@ export interface AuthoritativeLineageResult {
   dbAvailable: boolean;
   bySession: Map<string, SessionLineage>;
   pendingParentSids: Set<string>;
+}
+
+export interface AuthoritativeOpenTabRecord {
+  sessionId: string;
+  tabId: string | null;
+  position: number;
+  workspaceId: string;
+  workspaceKind: string;
+  provider: string | null;
+  conversationName: string | null;
+  updatedAt: number;
+  lastTurnState: string | null;
+  lastTurnOutcome: string | null;
+  lastTurnAt: number | null;
+  lastPrompt: string | null;
+  lastReply: string | null;
+  claimStatus: string | null;
+  inTabBar: boolean;
+}
+
+export interface AuthoritativeOpenTabsResult {
+  dbAvailable: boolean;
+  tabsBySid: Map<string, AuthoritativeOpenTabRecord>;
+  liveBgBySid: Map<string, AuthoritativeOpenTabRecord>;
+  tabCountByWorkspace: Map<string, number>;
 }
 
 export interface RadarEntry {
@@ -43,8 +77,14 @@ export interface RadarEntry {
   botName: string | null;
   project: string;
   isBot: boolean;
+  isBotFolder?: boolean;
   isDispatchedWorker?: boolean;
   originKind?: SessionOriginKind;
+  dispatchId?: string | null;
+  canWorkerRelease?: boolean;
+  inTabBar?: boolean;
+  worktreeTabCount?: number;
+  closeStrategy?: CloseStrategy;
   isHome: boolean;
   canDirectClose: boolean;
   agentType: string | null;
@@ -750,7 +790,7 @@ export async function resolveAuthoritativeLineage(options: {
 
   // Layer 1 queries: orchestration.db + bot-items.sqlite (read-only)
   const orchDbExists = existsSync(resolveOrcaDbPath('orchestration.db', dbDir));
-  const [runsRows, dispatchRows, messageRows, dockRows, itemLinkRows] = orchDbExists
+  const [runsRows, dispatchRows, workerResRows, messageRows, dockRows, itemLinkRows] = orchDbExists
     ? await Promise.all([
         queryOrcaSqliteRows(
           'orchestration.db',
@@ -774,6 +814,12 @@ export async function resolveAuthoritativeLineage(options: {
            FROM dispatch_contexts dc
            LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
            ORDER BY dc.created_at ASC, dc.rowid ASC`,
+          dbDir
+        ),
+        queryOrcaSqliteRows(
+          'orchestration.db',
+          `SELECT owner_dispatch_id, origin_dispatch_id, terminal_handle, pane_key, ownership_state, release_state, retained_reason
+           FROM worker_terminal_resources`,
           dbDir
         ),
         queryOrcaSqliteRows(
@@ -804,7 +850,7 @@ export async function resolveAuthoritativeLineage(options: {
           dbDir
         ),
       ])
-    : [null, null, null, null, null];
+    : [null, null, null, null, null, null];
 
   const dbAvailable = Boolean(orchDbExists && (runsRows !== null || dispatchRows !== null || messageRows !== null));
 
@@ -1086,6 +1132,25 @@ export async function resolveAuthoritativeLineage(options: {
     }
   }
 
+  // Index worker_terminal_resources by dispatch_id, terminal_handle, and pane session UUID
+  const workerResByDispatchId = new Map<string, { ownerDispatchId: string; canRelease: boolean; releaseState: string }>();
+  const workerResByHandle = new Map<string, { ownerDispatchId: string; canRelease: boolean; releaseState: string }>();
+  const workerResBySid = new Map<string, { ownerDispatchId: string; canRelease: boolean; releaseState: string }>();
+  for (const wr of workerResRows || []) {
+    const ownerDid = typeof wr.owner_dispatch_id === 'string' ? wr.owner_dispatch_id.trim() : '';
+    const originDid = typeof wr.origin_dispatch_id === 'string' ? wr.origin_dispatch_id.trim() : '';
+    const termHandle = typeof wr.terminal_handle === 'string' ? wr.terminal_handle.trim() : '';
+    const ownership = typeof wr.ownership_state === 'string' ? wr.ownership_state.trim().toLowerCase() : '';
+    const relState = typeof wr.release_state === 'string' ? wr.release_state.trim().toLowerCase() : '';
+    const canRelease = Boolean(ownerDid) && ownership === 'owned' && relState !== 'released';
+    const rec = { ownerDispatchId: ownerDid || originDid, canRelease, releaseState: relState || 'unknown' };
+    if (ownerDid) workerResByDispatchId.set(ownerDid, rec);
+    if (originDid && !workerResByDispatchId.has(originDid)) workerResByDispatchId.set(originDid, rec);
+    if (termHandle) workerResByHandle.set(termHandle, rec);
+    const paneSid = extractSessionUuid(typeof wr.pane_key === 'string' ? wr.pane_key : null);
+    if (paneSid) workerResBySid.set(paneSid, rec);
+  }
+
   // Merge Layer 1 + Layer 2 into a single authoritative map
   const allSids = new Set<string>(cleanIds);
   for (const sid of workerInfoBySid.keys()) allSids.add(sid);
@@ -1096,6 +1161,10 @@ export async function resolveAuthoritativeLineage(options: {
     const b2 = birthBySid.get(sid) || { kind: 'unknown' as SessionOriginKind, parentSid: null };
     const mailParent = earliestMailParentByChild.get(sid) || dockDelegationParentByChild.get(sid) || null;
     const activeInbound = activeInboundDelegatorByTarget.get(sid) || null;
+    const wrInfo =
+      (w1?.dispatchId ? workerResByDispatchId.get(w1.dispatchId) : undefined) ||
+      (w1?.dispatchTerminalHandle ? workerResByHandle.get(w1.dispatchTerminalHandle) : undefined) ||
+      workerResBySid.get(sid);
 
     if (w1) {
       // Layer 1 dispatch_contexts is authoritative even when worker runs inside a Bot's folder
@@ -1106,9 +1175,11 @@ export async function resolveAuthoritativeLineage(options: {
       bySession.set(sid, {
         originKind: 'dispatched_worker',
         parentSessionId: parentSid && parentSid !== sid ? parentSid : null,
-        dispatchId: w1.dispatchId,
+        dispatchId: wrInfo?.ownerDispatchId || w1.dispatchId,
         dispatchTerminalHandle: w1.dispatchTerminalHandle,
         activeDispatch: w1.activeDispatch,
+        canWorkerRelease: Boolean(wrInfo?.canRelease && !w1.activeDispatch),
+        workerReleaseState: wrInfo?.releaseState || null,
         activeHomeDelegatorSid: null,
       });
     } else if (b2.kind === 'dispatched_worker') {
@@ -1116,9 +1187,11 @@ export async function resolveAuthoritativeLineage(options: {
       bySession.set(sid, {
         originKind: 'dispatched_worker',
         parentSessionId: parentSid && parentSid !== sid ? parentSid : null,
-        dispatchId: null,
+        dispatchId: wrInfo?.ownerDispatchId || null,
         dispatchTerminalHandle: null,
         activeDispatch: false,
+        canWorkerRelease: Boolean(wrInfo?.canRelease),
+        workerReleaseState: wrInfo?.releaseState || null,
         activeHomeDelegatorSid: null,
       });
     } else if (b2.kind === 'bot_mail') {
@@ -1129,6 +1202,8 @@ export async function resolveAuthoritativeLineage(options: {
         dispatchId: null,
         dispatchTerminalHandle: null,
         activeDispatch: false,
+        canWorkerRelease: false,
+        workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
       });
     } else if (b2.kind === 'human') {
@@ -1138,6 +1213,8 @@ export async function resolveAuthoritativeLineage(options: {
         dispatchId: null,
         dispatchTerminalHandle: null,
         activeDispatch: false,
+        canWorkerRelease: false,
+        workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
       });
     } else {
@@ -1148,6 +1225,8 @@ export async function resolveAuthoritativeLineage(options: {
         dispatchId: null,
         dispatchTerminalHandle: null,
         activeDispatch: false,
+        canWorkerRelease: false,
+        workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
       });
     }
@@ -1158,6 +1237,298 @@ export async function resolveAuthoritativeLineage(options: {
     bySession,
     pendingParentSids,
   };
+}
+
+function normalizeWorkspaceIdKey(wsId: string | null | undefined): string {
+  if (!wsId || typeof wsId !== 'string') return '';
+  const trimmed = wsId.trim();
+  const idx = trimmed.indexOf('::');
+  if (idx === -1) return trimmed;
+  return `${trimmed.slice(0, idx + 2)}${normalizeFsPath(trimmed.slice(idx + 2))}`;
+}
+
+export async function fetchAuthoritativeOpenTabs(dbDir?: string): Promise<AuthoritativeOpenTabsResult> {
+  const empty: AuthoritativeOpenTabsResult = {
+    dbAvailable: false,
+    tabsBySid: new Map(),
+    liveBgBySid: new Map(),
+    tabCountByWorkspace: new Map(),
+  };
+  if (!existsSync(resolveOrcaDbPath('agent-session-domain.db', dbDir))) {
+    return empty;
+  }
+
+  const tabsSql = `
+    SELECT t.tab_id AS tab_id,
+           t.session_id AS session_id,
+           t.position AS position,
+           json_extract(r.record_json, '$.location.workspaceId') AS workspace_id,
+           json_extract(r.record_json, '$.location.workspaceKind') AS workspace_kind,
+           json_extract(r.record_json, '$.provider') AS provider,
+           json_extract(r.record_json, '$.conversationName') AS conversation_name,
+           CAST(json_extract(r.record_json, '$.updatedAt') AS INTEGER) AS updated_at,
+           json_extract(r.record_json, '$.lastTurn.state') AS last_turn_state,
+           json_extract(r.record_json, '$.lastTurn.outcome') AS last_turn_outcome,
+           CAST(json_extract(r.record_json, '$.lastTurn.at') AS INTEGER) AS last_turn_at,
+           substr(json_extract(r.record_json, '$.lastTurn.prompt'), 1, 400) AS last_prompt,
+           substr(json_extract(r.record_json, '$.lastTurn.reply'), 1, 400) AS last_reply,
+           json_extract(r.record_json, '$.lease.claimStatus') AS claim_status
+    FROM agent_session_tabs t
+    LEFT JOIN agent_session_records r ON r.session_id = t.session_id
+    ORDER BY t.position ASC
+  `;
+  const bgSql = `
+    SELECT b.session_id AS session_id,
+           json_extract(r.record_json, '$.location.workspaceId') AS workspace_id,
+           json_extract(r.record_json, '$.location.workspaceKind') AS workspace_kind,
+           json_extract(r.record_json, '$.provider') AS provider,
+           json_extract(r.record_json, '$.conversationName') AS conversation_name,
+           CAST(json_extract(r.record_json, '$.updatedAt') AS INTEGER) AS updated_at,
+           json_extract(r.record_json, '$.lastTurn.state') AS last_turn_state,
+           json_extract(r.record_json, '$.lastTurn.outcome') AS last_turn_outcome,
+           CAST(json_extract(r.record_json, '$.lastTurn.at') AS INTEGER) AS last_turn_at,
+           substr(json_extract(r.record_json, '$.lastTurn.prompt'), 1, 400) AS last_prompt,
+           substr(json_extract(r.record_json, '$.lastTurn.reply'), 1, 400) AS last_reply,
+           json_extract(r.record_json, '$.lease.claimStatus') AS claim_status
+    FROM agent_session_background b
+    JOIN agent_session_records r ON r.session_id = b.session_id
+    WHERE json_extract(r.record_json, '$.lease.claimStatus') = 'live'
+       OR json_extract(r.record_json, '$.lastTurn.state') = 'open'
+  `;
+
+  const [tabRows, bgRows] = await Promise.all([
+    queryOrcaSessionDbRows(tabsSql, dbDir),
+    queryOrcaSessionDbRows(bgSql, dbDir),
+  ]);
+  if (tabRows === null && bgRows === null) return empty;
+
+  const tabsBySid = new Map<string, AuthoritativeOpenTabRecord>();
+  const liveBgBySid = new Map<string, AuthoritativeOpenTabRecord>();
+  const tabCountByWorkspace = new Map<string, number>();
+
+  const toRecord = (row: Record<string, unknown>, inTabBar: boolean): AuthoritativeOpenTabRecord | null => {
+    const sid = normalizeSessionUuid(typeof row.session_id === 'string' ? row.session_id : null);
+    if (!sid) return null;
+    const wsId = normalizeWorkspaceIdKey(typeof row.workspace_id === 'string' ? row.workspace_id : '');
+    const updatedRaw = Number(row.updated_at);
+    const turnAtRaw = Number(row.last_turn_at);
+    return {
+      sessionId: sid,
+      tabId: typeof row.tab_id === 'string' ? row.tab_id : null,
+      position: Number(row.position) || 0,
+      workspaceId: wsId,
+      workspaceKind: typeof row.workspace_kind === 'string' ? row.workspace_kind : '',
+      provider: typeof row.provider === 'string' ? row.provider : null,
+      conversationName: typeof row.conversation_name === 'string' ? row.conversation_name : null,
+      updatedAt: Number.isFinite(updatedRaw) && updatedRaw > 0 ? updatedRaw : 0,
+      lastTurnState: typeof row.last_turn_state === 'string' ? row.last_turn_state : null,
+      lastTurnOutcome: typeof row.last_turn_outcome === 'string' ? row.last_turn_outcome : null,
+      lastTurnAt: Number.isFinite(turnAtRaw) && turnAtRaw > 0 ? turnAtRaw : null,
+      lastPrompt: typeof row.last_prompt === 'string' ? row.last_prompt : null,
+      lastReply: typeof row.last_reply === 'string' ? row.last_reply : null,
+      claimStatus: typeof row.claim_status === 'string' ? row.claim_status : null,
+      inTabBar,
+    };
+  };
+
+  for (const row of tabRows || []) {
+    const rec = toRecord(row, true);
+    if (!rec) continue;
+    tabsBySid.set(rec.sessionId, rec);
+    if (rec.workspaceId) {
+      tabCountByWorkspace.set(rec.workspaceId, (tabCountByWorkspace.get(rec.workspaceId) || 0) + 1);
+    }
+  }
+  for (const row of bgRows || []) {
+    const rec = toRecord(row, false);
+    if (!rec || tabsBySid.has(rec.sessionId)) continue;
+    liveBgBySid.set(rec.sessionId, rec);
+  }
+
+  return {
+    dbAvailable: true,
+    tabsBySid,
+    liveBgBySid,
+    tabCountByWorkspace,
+  };
+}
+
+export function isLivePtyTerminalHandle(handle: string | null | undefined): boolean {
+  if (!handle || typeof handle !== 'string') return false;
+  const h = handle.trim();
+  if (!h) return false;
+  // Orchestration structured worker handles (`structworker_...`, `dispatch:...`) are NOT PTY terminals
+  if (isWorkerOrchestrationHandle(h)) return false;
+  return true;
+}
+
+export function resolveEntryCloseStrategy(params: {
+  isHome: boolean;
+  isBotFolder: boolean;
+  isBot: boolean;
+  isDispatchedWorker: boolean;
+  bucket: BucketKind;
+  waitingOnChildren: boolean;
+  itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
+  sessionId: string | null;
+  botName: string | null;
+  inBotChats: boolean;
+  dispatchId: string | null;
+  canWorkerRelease: boolean;
+  livePtyTerminalId: string | null;
+  inTabBar: boolean;
+  worktreeTabCount: number;
+  worktreePtyCount: number;
+}): CloseStrategy {
+  if (
+    params.isHome ||
+    params.waitingOnChildren ||
+    params.itemStatus === 'needs_you' ||
+    params.itemStatus === 'waiting' ||
+    (params.bucket !== 'closable' && params.bucket !== 'interrupted')
+  ) {
+    return 'none';
+  }
+  // 1. Supervised worker with coordinator-owned releasable resource -> native `orca orchestration worker-release`
+  if (params.canWorkerRelease && params.dispatchId) {
+    return 'worker_release_native';
+  }
+  // 2. Live PTY terminal session -> native `orca terminal close --terminal <id> --tab`
+  if (isLivePtyTerminalHandle(params.livePtyTerminalId)) {
+    return 'terminal_native';
+  }
+  // 3. Bot-folder chat (Bot side chat, OR Bot-folder worker registered in `orca bot chats`) -> native `orca bot chats close`
+  if (
+    params.isBotFolder &&
+    params.sessionId &&
+    params.botName &&
+    (!params.isDispatchedWorker || params.inBotChats)
+  ) {
+    return 'bot_chat_native';
+  }
+  // 4. Git-worktree / non-Bot standalone Chat tab (NEVER call `orca bot chats open/close`!)
+  if (!params.isBotFolder && params.sessionId && params.inTabBar) {
+    if (params.worktreeTabCount === 1 && params.worktreePtyCount === 0) {
+      return 'worktree_chat_gui';
+    }
+    return 'manual_only';
+  }
+  if (params.isBotFolder && params.sessionId && params.botName) {
+    return 'bot_chat_native';
+  }
+  return 'manual_only';
+}
+
+export function isViewingRefusalReason(reason: string | null | undefined): boolean {
+  if (!reason) return false;
+  return /(looking at|someone is viewing|currently viewing|currently open in|active tab)/i.test(reason);
+}
+
+export function translateBotChatCloseReason(reason: string | null | undefined): string {
+  const r = (reason || '').trim();
+  if (!r) return 'Orca 保护策略阻止关闭该对话';
+  if (/home chat/i.test(r)) return '这是 Bot 主入口（Home Chat），不可关闭';
+  if (/asking from/i.test(r)) return '当前正从该对话发起请求，不可关闭';
+  if (isViewingRefusalReason(r)) return '当前正停留在该对话标签中，请先切到其他标签再关闭';
+  if (/working|running|in progress|waits? for/i.test(r)) return '该对话仍在运行或等待回复，已禁止关闭';
+  if (/open items?|item/i.test(r)) return '该对话关联未完成的待办/Item，请先结束 Item 后再关闭';
+  if (/worker/i.test(r)) return '该对话仍有运行中或未释放的 Worker，暂不可关闭';
+  if (/unread mail|mail/i.test(r)) return '该对话仍有未读的跨 Bot 消息，暂不可关闭';
+  if (/automation/i.test(r)) return '该对话绑定了 Orca 自动化任务，不可关闭';
+  if (/slack|linear|github|another app|external/i.test(r)) return '该对话绑定了外部应用会话，不可关闭';
+  if (/group/i.test(r)) return '群聊会话不可通过此处关闭';
+  if (/teammate/i.test(r)) return '其他成员的会话不可关闭';
+  if (/has no chat|not found/i.test(r)) return '该对话不属于该 Bot 的聊天列表（可能已归档或属于独立工作区）';
+  return r;
+}
+
+export function parseBotChatsCloseOutput(
+  stdout: string,
+  requestedSids: string[]
+): {
+  ok: boolean;
+  closedIds: Set<string>;
+  refused: Map<string, string>;
+  viewingRefusedIds: Set<string>;
+  errorMessage?: string;
+} {
+  const closedIds = new Set<string>();
+  const refused = new Map<string, string>();
+  const viewingRefusedIds = new Set<string>();
+  try {
+    const parsed = JSON.parse(stdout) as {
+      ok?: boolean;
+      result?: {
+        chats?: Array<{
+          chatId?: string;
+          id?: string;
+          status?: string;
+          reason?: string | null;
+        }>;
+      };
+      error?: { code?: string; message?: string };
+    };
+    if (!parsed?.ok) {
+      return {
+        ok: false,
+        closedIds,
+        refused,
+        viewingRefusedIds,
+        errorMessage: parsed?.error?.message || 'orca bot chats close 返回失败',
+      };
+    }
+    const rows = Array.isArray(parsed.result?.chats) ? parsed.result.chats : [];
+    for (const row of rows) {
+      const sid = normalizeSessionUuid(row.chatId || row.id || null);
+      if (!sid) continue;
+      const st = (row.status || '').trim().toLowerCase();
+      if (st === 'closed' || st === 'already_closed' || st === 'already-closed' || st === 'ok') {
+        closedIds.add(sid);
+      } else {
+        const reason = typeof row.reason === 'string' ? row.reason : '';
+        refused.set(sid, reason);
+        if (isViewingRefusalReason(reason)) {
+          viewingRefusedIds.add(sid);
+        }
+      }
+    }
+    // If Orca returned ok: true with an empty rows array, treat none as closed unless confirmed
+    if (rows.length === 0 && requestedSids.length > 0) {
+      for (const sid of requestedSids) {
+        const norm = normalizeSessionUuid(sid);
+        if (norm) refused.set(norm, 'Orca 未返回关闭确认');
+      }
+    }
+    return { ok: true, closedIds, refused, viewingRefusedIds };
+  } catch (err) {
+    return {
+      ok: false,
+      closedIds,
+      refused,
+      viewingRefusedIds,
+      errorMessage: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let nextIdx = 0;
+  const workerCount = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (true) {
+        const i = nextIdx++;
+        if (i >= items.length) break;
+        results[i] = await fn(items[i]);
+      }
+    })
+  );
+  return results;
 }
 
 function extractPromptSubject(prompt: string | null | undefined): string {
@@ -1182,9 +1553,10 @@ export default function activate(orca: OrcaWorkerApi) {
   const lastNotifyAt = new Map<string, number>();
   const DISMISSED_STORAGE_KEY = 'botRadar.dismissed.v1';
   const IGNORED_ALERTS_STORAGE_KEY = 'botRadar.ignoredAlerts.v1';
-  const DISMISSED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+  const IGNORED_TTL_MS = 14 * 24 * 60 * 60 * 1000;
+  const RECENT_CLOSE_GUARD_MS = 8 * 1000;
   let justCompletedMap: Record<string, number> = {};
-  let dismissedMap: Record<string, number> = {};
+  const recentClosedAt = new Map<string, number>();
   let ignoredAlertsMap: Record<string, number> = {};
   const latestBotHomeChatIds = new Map<string, string>();
   const originBirthCache = new Map<string, { envelope: SessionBirthEnvelope; fetchedAt: number }>();
@@ -1207,7 +1579,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer2: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.9.0';
+  const PLUGIN_VERSION = '2.10.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1856,29 +2228,37 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
-  async function loadDismissed(): Promise<void> {
+  async function purgeLegacyDismissed(): Promise<void> {
     try {
-      const saved = await orca.storage.get(DISMISSED_STORAGE_KEY);
-      if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
-        dismissedMap = saved as Record<string, number>;
-      }
+      await orca.storage.delete(DISMISSED_STORAGE_KEY);
     } catch {
-      dismissedMap = {};
+      try {
+        await orca.storage.set(DISMISSED_STORAGE_KEY, {});
+      } catch {
+        // ignore
+      }
     }
   }
 
-  async function saveDismissed(): Promise<void> {
-    const cutoff = Date.now() - DISMISSED_TTL_MS;
-    const pruned: Record<string, number> = {};
-    for (const [k, ts] of Object.entries(dismissedMap)) {
-      if (typeof ts === 'number' && ts >= cutoff) pruned[k] = ts;
+  function markRecentlyClosed(key: string | null | undefined, sid?: string | null): void {
+    const nowTs = Date.now();
+    if (key) recentClosedAt.set(key, nowTs);
+    const normSid = normalizeSessionUuid(sid);
+    if (normSid) recentClosedAt.set(`sid:${normSid}`, nowTs);
+  }
+
+  function isRecentlyClosed(key: string, sid: string | null | undefined, updatedAt: number, nowTs: number): boolean {
+    const normSid = normalizeSessionUuid(sid);
+    const tsKey = recentClosedAt.get(key) || 0;
+    const tsSid = normSid ? (recentClosedAt.get(`sid:${normSid}`) || 0) : 0;
+    const closedAt = Math.max(tsKey, tsSid);
+    if (!closedAt) return false;
+    if (nowTs - closedAt > RECENT_CLOSE_GUARD_MS || updatedAt > closedAt + 1000) {
+      if (tsKey) recentClosedAt.delete(key);
+      if (normSid && tsSid) recentClosedAt.delete(`sid:${normSid}`);
+      return false;
     }
-    dismissedMap = pruned;
-    try {
-      await orca.storage.set(DISMISSED_STORAGE_KEY, pruned);
-    } catch {
-      // ignore
-    }
+    return true;
   }
 
   async function loadIgnoredAlerts(): Promise<void> {
@@ -1893,7 +2273,7 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   async function saveIgnoredAlerts(): Promise<void> {
-    const cutoff = Date.now() - DISMISSED_TTL_MS;
+    const cutoff = Date.now() - IGNORED_TTL_MS;
     const pruned: Record<string, number> = {};
     for (const [k, ts] of Object.entries(ignoredAlertsMap)) {
       if (typeof ts === 'number' && ts >= cutoff) pruned[k] = ts;
@@ -2037,13 +2417,14 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function doRefresh(forceItems = false): Promise<RadarSnapshot> {
     const settings = await readSettings();
-    const [wsResult, psResult, openAgentsMap] = await Promise.all([
+    const [wsResult, psResult, openAgentsMap, openTabsResult] = await Promise.all([
       orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({
         workspaces: [],
         truncated: false,
       })),
       fetchWorktreePs(settings.orcaCliPath),
       fetchOpenAgents(settings.orcaCliPath),
+      fetchAuthoritativeOpenTabs(),
     ]);
 
     const psByPath = new Map<string, PsWorktree>();
@@ -2083,7 +2464,14 @@ export default function activate(orca: OrcaWorkerApi) {
 
     // Fetch exact Bot chat metadata & open Bot Items in parallel
     const botNamesArr = Array.from(botNamesSet);
-    const openSidsSet = openAgentsMap ? new Set(openAgentsMap.keys()) : null;
+    const openSidsSet =
+      openAgentsMap || openTabsResult.dbAvailable
+        ? new Set<string>([
+            ...(openAgentsMap ? openAgentsMap.keys() : []),
+            ...openTabsResult.tabsBySid.keys(),
+            ...openTabsResult.liveBgBySid.keys(),
+          ])
+        : null;
     const [chatMetaMap, botItemsByBot] = await Promise.all([
       fetchBotChatsMeta(settings.orcaCliPath, botNamesArr),
       fetchBotItems(settings.orcaCliPath, botNamesArr, forceItems),
@@ -2094,7 +2482,22 @@ export default function activate(orca: OrcaWorkerApi) {
       const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
       const st = w.status?.state;
-      return isBot || Boolean(ps?.agents?.length) || st === 'working' || st === 'permission' || st === 'done' || w.status?.unread;
+      const normWId = normalizeWorkspaceIdKey(w.id);
+      const normPsId = normalizeWorkspaceIdKey(ps?.worktreeId);
+      const hasOpenTab =
+        (normWId && (openTabsResult.tabCountByWorkspace.get(normWId) || 0) > 0) ||
+        (normPsId && (openTabsResult.tabCountByWorkspace.get(normPsId) || 0) > 0);
+      return (
+        isBot ||
+        hasOpenTab ||
+        Boolean(ps?.agents?.length) ||
+        Boolean(w.status?.terminalCount && w.status.terminalCount > 0) ||
+        st === 'working' ||
+        st === 'permission' ||
+        st === 'done' ||
+        st === 'active' ||
+        w.status?.unread
+      );
     });
 
     const agentsByWorkspace = new Map<
@@ -2110,21 +2513,22 @@ export default function activate(orca: OrcaWorkerApi) {
       }[]
     >();
 
-    await Promise.all(
-      activeWorkspaces.slice(0, 25).map(async (w) => {
-        try {
-          const res = await orca.host.call('agents.list', { workspaceId: w.id });
-          if (res?.agents?.length) agentsByWorkspace.set(w.id, res.agents);
-        } catch {
-          // ignore
-        }
-      })
-    );
+    // Query ALL active workspaces with bounded concurrency (zero arbitrary 25-workspace truncation)
+    await mapWithConcurrency(activeWorkspaces, 8, async (w) => {
+      try {
+        const res = await orca.host.call('agents.list', { workspaceId: w.id });
+        if (res?.agents?.length) agentsByWorkspace.set(w.id, res.agents);
+      } catch {
+        // ignore
+      }
+    });
 
     const entries: RadarEntry[] = [];
     const globalSeenSessions = new Set<string>();
     const rawHostTerminalByKey = new Map<string, string>();
     const fallbackParentBySid = new Map<string, string>();
+    const ptyCountByWorkspace = new Map<string, number>();
+    const botFolderWorkspaceIds = new Set<string>();
     const now = Date.now();
 
     for (const w of wsList) {
@@ -2132,6 +2536,7 @@ export default function activate(orca: OrcaWorkerApi) {
       const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       const wPath = normWPath || normalizeFsPath(ps?.path);
       const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
+      if (isBot) botFolderWorkspaceIds.add(w.id);
       const displayName = isBot
         ? (ps?.bot || ps?.displayName || w.name || 'Bot')
         : (w.name || w.branch || ps?.displayName || '工作区');
@@ -2139,22 +2544,33 @@ export default function activate(orca: OrcaWorkerApi) {
       const projectName = w.project || ps?.repo || (isBot ? 'Bots' : '工作区');
 
       const hostAgents = agentsByWorkspace.get(w.id) || [];
+      const livePtyCount = hostAgents.filter((ag) => isLivePtyTerminalHandle(ag.terminalId)).length;
+      ptyCountByWorkspace.set(w.id, livePtyCount);
       const psAgents = ps?.agents || [];
       const wsLiveEvents = Array.from(liveEvents.values()).filter(
         (ev) => ev.workspaceListId === w.id || ev.workspaceId === w.id
       );
+      const normWId = normalizeWorkspaceIdKey(w.id);
+      const normPsId = normalizeWorkspaceIdKey(ps?.worktreeId);
+      const wsMatchesTabRec = (rec: AuthoritativeOpenTabRecord): boolean => {
+        if (!rec.workspaceId) return false;
+        return rec.workspaceId === normWId || (Boolean(normPsId) && rec.workspaceId === normPsId);
+      };
 
       const seenSessions = new Set<string>();
       const seenKeys = new Set<string>();
+      const seenTerminals = new Set<string>();
 
       for (const pa of psAgents) {
         const sid = pa.orcaSessionId ? pa.orcaSessionId.toLowerCase() : null;
         if (sid && (seenSessions.has(sid) || globalSeenSessions.has(sid))) continue;
 
         const chatMeta = sid ? chatMetaMap.get(sid) : undefined;
-        // Skip chats already closed in Orca or no longer open in `orca agent list`
-        if (chatMeta?.closed) continue;
-        if (sid && openAgentsMap && !openAgentsMap.has(sid)) continue;
+        const tabRec = sid ? (openTabsResult.tabsBySid.get(sid) || openTabsResult.liveBgBySid.get(sid)) : undefined;
+        const isLiveInTabDb = Boolean(tabRec && wsMatchesTabRec(tabRec));
+        // Never hide a genuinely open tab due to stale cached `chatMeta.closed`
+        if (chatMeta?.closed && !isLiveInTabDb) continue;
+        if (sid && openAgentsMap && !openAgentsMap.has(sid) && !isLiveInTabDb) continue;
 
         // Strict sessionId match when sid is known (never hijack a sibling/child terminal by shared taskTitle!)
         const matchHost = hostAgents.find((ag) =>
@@ -2177,13 +2593,16 @@ export default function activate(orca: OrcaWorkerApi) {
         seenKeys.add(key);
 
         const openAg = sid ? openAgentsMap?.get(sid) : undefined;
-        const psState = (openAg?.state || pa.state || 'done').toLowerCase();
+        const tabState = tabRec?.lastTurnState === 'open' ? 'working' : 'done';
+        const psState = (openAg?.state || pa.state || tabState || 'done').toLowerCase();
         // Use strictly per-session timestamps to prevent one active chat from polluting sibling chats' updatedAt
         const sessionUpdated = Math.max(
           openAg?.updatedAt || 0,
           pa.updatedAt || 0,
           pa.lastActivityAt || 0,
-          chatMeta?.lastActivityAt || 0
+          chatMeta?.lastActivityAt || 0,
+          tabRec?.lastTurnAt || 0,
+          tabRec?.updatedAt || 0
         );
         const psUpdated = sessionUpdated || ps?.lastActivityAt || w.status?.lastActivityAt || 0;
         // Trust live `orca agent list` state as ground truth; only let a brand-new push event (<2.5s) override it
@@ -2198,23 +2617,25 @@ export default function activate(orca: OrcaWorkerApi) {
 
         // Do not let transient 2.5s push event receivedAt inflate updatedAt (which causes items to jump and snap back)
         const updatedAt = Math.max(psUpdated, matchHost?.stateStartedAt || 0);
-        const isHome = Boolean(chatMeta?.home);
-        const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(pa.prompt, pa.parentPaneKey) : null;
+        const isHome = Boolean(chatMeta?.home || (isBot && tabRec?.conversationName === 'Home'));
+        const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(pa.prompt || tabRec?.lastPrompt, pa.parentPaneKey) : null;
         if (sid && fallbackHintUuid && fallbackHintUuid !== sid && !fallbackParentBySid.has(sid)) {
           fallbackParentBySid.set(sid, fallbackHintUuid);
         }
-        const delegationLabel = extractPromptSubject(pa.prompt);
+        const delegationLabel = extractPromptSubject(pa.prompt || tabRec?.lastPrompt);
 
         const openTitle = openAg?.title && openAg.title !== displayName ? openAg.title : '';
+        const tabTitle = tabRec?.conversationName && tabRec.conversationName !== 'Home' ? tabRec.conversationName : '';
         const rawTitle =
           (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
           openTitle ||
+          tabTitle ||
           pa.taskTitle ||
           delegationLabel ||
           (isHome ? 'Home 主入口' : displayName);
 
-        const outcome = (useFreshEv ? freshEv?.outcome : null) || pa.mainAgent?.outcome || null;
-        const rawLastMsg = pa.lastAssistantMessage || chatMeta?.lastSaid || null;
+        const outcome = (useFreshEv ? freshEv?.outcome : null) || pa.mainAgent?.outcome || tabRec?.lastTurnOutcome || null;
+        const rawLastMsg = pa.lastAssistantMessage || chatMeta?.lastSaid || tabRec?.lastReply || null;
         const lastMsg = cleanSnippet(rawLastMsg);
         const interruptReason = detectInterruptReason({
           rawState,
@@ -2222,7 +2643,7 @@ export default function activate(orca: OrcaWorkerApi) {
           interrupted: Boolean(pa.interrupted),
           lastMessage: lastMsg,
           rawLastMessage: rawLastMsg,
-          prompt: pa.prompt || chatMeta?.lastAsked,
+          prompt: pa.prompt || chatMeta?.lastAsked || tabRec?.lastPrompt,
           isHome,
         });
 
@@ -2240,9 +2661,12 @@ export default function activate(orca: OrcaWorkerApi) {
         }
 
         const rawHostTerm = matchHost?.terminalId || matchEv?.terminalId || null;
-        if (rawHostTerm) rawHostTerminalByKey.set(key, rawHostTerm);
+        if (rawHostTerm && isLivePtyTerminalHandle(rawHostTerm)) {
+          rawHostTerminalByKey.set(key, rawHostTerm);
+          seenTerminals.add(rawHostTerm);
+        }
         // Bot chats always focus via exact `orca bot chats open chat:<sid> --bot <name> --focus`; dispatched workers are resolved in the authoritative lineage pass
-        const terminalId = isBot ? null : rawHostTerm;
+        const terminalId = isBot ? null : (rawHostTerm && isLivePtyTerminalHandle(rawHostTerm) ? rawHostTerm : null);
         entries.push({
           key,
           workspaceId: w.id,
@@ -2252,9 +2676,11 @@ export default function activate(orca: OrcaWorkerApi) {
           botName,
           project: projectName,
           isBot,
+          isBotFolder: isBot,
           isHome,
-          canDirectClose: Boolean(!isBot && rawHostTerm),
-          agentType: matchHost?.agent || pa.agentType || null,
+          inTabBar: Boolean(sid && openTabsResult.tabsBySid.has(sid)),
+          canDirectClose: Boolean(!isBot && terminalId),
+          agentType: matchHost?.agent || pa.agentType || tabRec?.provider || null,
           title: rawTitle,
           bucket,
           rawState,
@@ -2272,61 +2698,6 @@ export default function activate(orca: OrcaWorkerApi) {
         });
       }
 
-      // Fallback ONLY when `orca agent list` CLI is unavailable AND psAgents yielded nothing
-      // (When openAgentsMap is available, seenKeys.size === 0 means the last open chat was genuinely closed — never resurrect it from hostAgents!)
-      if (seenKeys.size === 0 && !openAgentsMap) {
-        for (const ag of hostAgents) {
-          const sid = ag.sessionId ? ag.sessionId.toLowerCase() : null;
-          if (sid && (seenSessions.has(sid) || globalSeenSessions.has(sid))) continue;
-          const title = ag.task?.title || (ag.title && ag.title !== displayName ? ag.title : '主对话');
-          const key = `${w.id}::${sid || ag.terminalId || title}`;
-          if (seenKeys.has(key)) continue;
-          if (sid) {
-            seenSessions.add(sid);
-            globalSeenSessions.add(sid);
-          }
-          seenKeys.add(key);
-
-          const updatedAt = Math.max(ag.stateStartedAt || 0, w.status?.lastActivityAt || 0);
-          const bucket: BucketKind =
-            ag.state === 'blocked' || ag.state === 'waiting'
-              ? 'needs_you'
-              : ag.state === 'working'
-                ? 'working'
-                : isBot
-                  ? 'home_idle'
-                  : 'closable';
-
-          entries.push({
-            key,
-            workspaceId: w.id,
-            terminalId: isBot ? null : (ag.terminalId || null),
-            sessionId: ag.sessionId || null,
-            name: displayName,
-            botName,
-            project: projectName,
-            isBot,
-            isHome: isBot,
-            canDirectClose: Boolean(!isBot && ag.terminalId),
-            agentType: ag.agent || null,
-            title,
-            bucket,
-            rawState: ag.state,
-            outcome: null,
-            interruptReason: null,
-            justCompletedAt: justCompletedMap[key] || null,
-            waitingOnChildren: false,
-            toolName: null,
-            lastMessage: '',
-            delegatedFrom: !isBot && botName && botName !== displayName ? botName : null,
-            delegatedFromSessionId: null,
-            delegationLabel: '',
-            updatedAt: updatedAt || now,
-            stateStartedAt: ag.stateStartedAt || updatedAt || now,
-          });
-        }
-      }
-
       // Catch any still-open sessions from `orca agent list` that weren't in `worktree ps` (e.g. >7d old or other worktrees)
       if (openAgentsMap) {
         for (const [sid, oa] of openAgentsMap.entries()) {
@@ -2340,7 +2711,8 @@ export default function activate(orca: OrcaWorkerApi) {
             (isBot && !oa.worktreeId && oa.workspace === displayName);
           if (!matchesWorkspace) continue;
           const chatMeta = chatMetaMap.get(sid);
-          if (chatMeta?.closed) continue;
+          const tabRec = openTabsResult.tabsBySid.get(sid) || openTabsResult.liveBgBySid.get(sid);
+          if (chatMeta?.closed && !tabRec?.inTabBar) continue;
 
           const key = `${w.id}::${sid}`;
           if (seenKeys.has(key)) continue;
@@ -2351,27 +2723,31 @@ export default function activate(orca: OrcaWorkerApi) {
           const matchHost = hostAgents.find((ag) => Boolean(ag.sessionId && ag.sessionId.toLowerCase() === sid));
           const matchEv = wsLiveEvents.find((ev) => Boolean(ev.sessionId && ev.sessionId.toLowerCase() === sid));
           const rawHostTerm = matchHost?.terminalId || matchEv?.terminalId || null;
-          if (rawHostTerm) rawHostTerminalByKey.set(key, rawHostTerm);
-          const terminalId = isBot ? null : rawHostTerm;
+          if (rawHostTerm && isLivePtyTerminalHandle(rawHostTerm)) {
+            rawHostTerminalByKey.set(key, rawHostTerm);
+            seenTerminals.add(rawHostTerm);
+          }
+          const terminalId = isBot ? null : (rawHostTerm && isLivePtyTerminalHandle(rawHostTerm) ? rawHostTerm : null);
 
           const rawState = (oa.state || 'done').toLowerCase();
-          const isHome = Boolean(chatMeta?.home);
-          const rawLastMsg = oa.lastAssistantMessage || chatMeta?.lastSaid || null;
+          const isHome = Boolean(chatMeta?.home || (isBot && tabRec?.conversationName === 'Home'));
+          const rawLastMsg = oa.lastAssistantMessage || chatMeta?.lastSaid || tabRec?.lastReply || null;
           const lastMsg = cleanSnippet(rawLastMsg);
           const interruptReason = detectInterruptReason({
             rawState,
-            outcome: null,
+            outcome: tabRec?.lastTurnOutcome || null,
             interrupted: false,
             lastMessage: lastMsg,
             rawLastMessage: rawLastMsg,
-            prompt: chatMeta?.lastAsked,
+            prompt: chatMeta?.lastAsked || tabRec?.lastPrompt,
             isHome,
           });
           const rawTitle =
             (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
             (oa.title && oa.title !== displayName ? oa.title : '') ||
+            (tabRec?.conversationName && tabRec.conversationName !== 'Home' ? tabRec.conversationName : '') ||
             (isHome ? 'Home 主入口' : displayName);
-          const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(chatMeta?.lastAsked) : null;
+          const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(chatMeta?.lastAsked || tabRec?.lastPrompt) : null;
           if (fallbackHintUuid && fallbackHintUuid !== sid && !fallbackParentBySid.has(sid)) {
             fallbackParentBySid.set(sid, fallbackHintUuid);
           }
@@ -2396,13 +2772,15 @@ export default function activate(orca: OrcaWorkerApi) {
             botName,
             project: projectName,
             isBot,
+            isBotFolder: isBot,
             isHome,
-            canDirectClose: Boolean(!isBot && rawHostTerm),
-            agentType: matchHost?.agent || oa.agent || null,
+            inTabBar: Boolean(openTabsResult.tabsBySid.has(sid)),
+            canDirectClose: Boolean(!isBot && terminalId),
+            agentType: matchHost?.agent || oa.agent || tabRec?.provider || null,
             title: rawTitle,
             bucket,
             rawState,
-            outcome: null,
+            outcome: tabRec?.lastTurnOutcome || null,
             interruptReason,
             justCompletedAt: justCompletedMap[key] || null,
             waitingOnChildren: false,
@@ -2410,14 +2788,186 @@ export default function activate(orca: OrcaWorkerApi) {
             lastMessage: lastMsg,
             delegatedFrom: null,
             delegatedFromSessionId: null,
-            delegationLabel: extractPromptSubject(chatMeta?.lastAsked),
-            updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || w.status?.lastActivityAt || 0,
+            delegationLabel: extractPromptSubject(chatMeta?.lastAsked || tabRec?.lastPrompt),
+            updatedAt: oa.updatedAt || chatMeta?.lastActivityAt || tabRec?.lastTurnAt || tabRec?.updatedAt || w.status?.lastActivityAt || 0,
             stateStartedAt: matchHost?.stateStartedAt || matchEv?.stateStartedAt || oa.updatedAt || chatMeta?.lastActivityAt || 0,
           });
         }
       }
 
-      // Guarantee every permanent Bot has a home_idle anchor so all 8 Bots stay visible
+      // Authoritative open-tab & live-background reconciliation from agent-session-domain.db:
+      // catches sleeping worktree open tabs & live background chats even when `orca agent list` omits them!
+      if (openTabsResult.dbAvailable) {
+        const candidateRecs = [
+          ...openTabsResult.tabsBySid.values(),
+          ...openTabsResult.liveBgBySid.values(),
+        ];
+        for (const rec of candidateRecs) {
+          if (!wsMatchesTabRec(rec)) continue;
+          const sid = rec.sessionId;
+          if (seenSessions.has(sid) || globalSeenSessions.has(sid)) continue;
+          const chatMeta = chatMetaMap.get(sid);
+          if (chatMeta?.closed && !rec.inTabBar) continue;
+
+          const key = `${w.id}::${sid}`;
+          if (seenKeys.has(key)) continue;
+          seenSessions.add(sid);
+          globalSeenSessions.add(sid);
+          seenKeys.add(key);
+
+          const matchHost = hostAgents.find((ag) => Boolean(ag.sessionId && ag.sessionId.toLowerCase() === sid));
+          const matchEv = wsLiveEvents.find((ev) => Boolean(ev.sessionId && ev.sessionId.toLowerCase() === sid));
+          const rawHostTerm = matchHost?.terminalId || matchEv?.terminalId || null;
+          if (rawHostTerm && isLivePtyTerminalHandle(rawHostTerm)) {
+            rawHostTerminalByKey.set(key, rawHostTerm);
+            seenTerminals.add(rawHostTerm);
+          }
+          const terminalId = isBot ? null : (rawHostTerm && isLivePtyTerminalHandle(rawHostTerm) ? rawHostTerm : null);
+
+          const isHome = Boolean(chatMeta?.home || (isBot && rec.conversationName === 'Home'));
+          const freshEv = matchEv && (now - matchEv.receivedAt) < 2500 ? matchEv : null;
+          let rawState = rec.lastTurnState === 'open' ? 'working' : 'done';
+          if (freshEv) rawState = freshEv.state;
+          else if (matchHost) rawState = matchHost.state;
+
+          const rawLastMsg = chatMeta?.lastSaid || rec.lastReply || null;
+          const lastMsg = cleanSnippet(rawLastMsg);
+          const outcome = (freshEv ? freshEv.outcome : null) || rec.lastTurnOutcome || null;
+          const interruptReason = detectInterruptReason({
+            rawState,
+            outcome,
+            interrupted: false,
+            lastMessage: lastMsg,
+            rawLastMessage: rawLastMsg,
+            prompt: chatMeta?.lastAsked || rec.lastPrompt,
+            isHome,
+          });
+          const rawTitle =
+            (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
+            (rec.conversationName && rec.conversationName !== 'Home' ? rec.conversationName : '') ||
+            extractPromptSubject(chatMeta?.lastAsked || rec.lastPrompt) ||
+            (isHome ? 'Home 主入口' : displayName);
+          const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(chatMeta?.lastAsked || rec.lastPrompt) : null;
+          if (fallbackHintUuid && fallbackHintUuid !== sid && !fallbackParentBySid.has(sid)) {
+            fallbackParentBySid.set(sid, fallbackHintUuid);
+          }
+
+          const bucket: BucketKind =
+            rawState === 'blocked' || rawState === 'waiting' || rawState === 'permission'
+              ? 'needs_you'
+              : rawState === 'working' || rawState === 'running'
+                ? 'working'
+                : interruptReason
+                  ? 'interrupted'
+                  : isHome
+                    ? 'home_idle'
+                    : 'closable';
+
+          const updatedAt = Math.max(
+            chatMeta?.lastActivityAt || 0,
+            rec.lastTurnAt || 0,
+            rec.updatedAt || 0,
+            matchHost?.stateStartedAt || 0,
+            w.status?.lastActivityAt || 0
+          );
+
+          entries.push({
+            key,
+            workspaceId: w.id,
+            terminalId,
+            sessionId: sid,
+            name: displayName,
+            botName,
+            project: projectName,
+            isBot,
+            isBotFolder: isBot,
+            isHome,
+            inTabBar: rec.inTabBar,
+            canDirectClose: Boolean(!isBot && terminalId),
+            agentType: matchHost?.agent || rec.provider || null,
+            title: rawTitle,
+            bucket,
+            rawState,
+            outcome,
+            interruptReason,
+            justCompletedAt: justCompletedMap[key] || null,
+            waitingOnChildren: false,
+            toolName: null,
+            lastMessage: lastMsg,
+            delegatedFrom: null,
+            delegatedFromSessionId: null,
+            delegationLabel: extractPromptSubject(chatMeta?.lastAsked || rec.lastPrompt),
+            updatedAt: updatedAt || now,
+            stateStartedAt: matchHost?.stateStartedAt || matchEv?.stateStartedAt || updatedAt || now,
+          });
+        }
+      }
+
+      // Always reconcile live PTY terminal agents from `agents.list` (catches reopened sleeping CLI terminals before their next turn),
+      // and fall back to all hostAgents when both `orca agent list` and `agent-session-domain.db` are unavailable.
+      for (const ag of hostAgents) {
+        const sid = ag.sessionId ? ag.sessionId.toLowerCase() : null;
+        if (sid && (seenSessions.has(sid) || globalSeenSessions.has(sid))) continue;
+        const hasLivePty = isLivePtyTerminalHandle(ag.terminalId);
+        if (hasLivePty && ag.terminalId && seenTerminals.has(ag.terminalId)) continue;
+        // When openAgentsMap / tab DB are available, only pull in genuine live PTY terminals (never resurrect closed chat tabs!)
+        if ((openAgentsMap || openTabsResult.dbAvailable) && !hasLivePty) continue;
+
+        const title = ag.task?.title || (ag.title && ag.title !== displayName ? ag.title : '终端会话');
+        const key = `${w.id}::${sid || ag.terminalId || title}`;
+        if (seenKeys.has(key)) continue;
+        if (sid) {
+          seenSessions.add(sid);
+          globalSeenSessions.add(sid);
+        }
+        if (hasLivePty && ag.terminalId) {
+          rawHostTerminalByKey.set(key, ag.terminalId);
+          seenTerminals.add(ag.terminalId);
+        }
+        seenKeys.add(key);
+
+        const updatedAt = Math.max(ag.stateStartedAt || 0, w.status?.lastActivityAt || 0);
+        const bucket: BucketKind =
+          ag.state === 'blocked' || ag.state === 'waiting'
+            ? 'needs_you'
+            : ag.state === 'working'
+              ? 'working'
+              : isBot && !hasLivePty
+                ? 'home_idle'
+                : 'closable';
+
+        entries.push({
+          key,
+          workspaceId: w.id,
+          terminalId: hasLivePty ? (ag.terminalId || null) : null,
+          sessionId: ag.sessionId || null,
+          name: displayName,
+          botName,
+          project: projectName,
+          isBot: hasLivePty ? false : isBot,
+          isBotFolder: isBot,
+          isHome: isBot && !hasLivePty,
+          inTabBar: hasLivePty,
+          canDirectClose: Boolean(hasLivePty),
+          agentType: ag.agent || null,
+          title,
+          bucket,
+          rawState: ag.state,
+          outcome: null,
+          interruptReason: null,
+          justCompletedAt: justCompletedMap[key] || null,
+          waitingOnChildren: false,
+          toolName: null,
+          lastMessage: '',
+          delegatedFrom: !isBot && botName && botName !== displayName ? botName : null,
+          delegatedFromSessionId: null,
+          delegationLabel: '',
+          updatedAt: updatedAt || now,
+          stateStartedAt: ag.stateStartedAt || updatedAt || now,
+        });
+      }
+
+      // Guarantee every permanent Bot has a home_idle anchor so all Bots stay visible
       if (isBot && !entries.some((e) => e.workspaceId === w.id)) {
         entries.push({
           key: `${w.id}::home`,
@@ -2428,7 +2978,9 @@ export default function activate(orca: OrcaWorkerApi) {
           botName,
           project: projectName,
           isBot: true,
+          isBotFolder: true,
           isHome: true,
+          inTabBar: false,
           canDirectClose: false,
           agentType: null,
           title: 'Home 主入口',
@@ -2479,8 +3031,9 @@ export default function activate(orca: OrcaWorkerApi) {
         const matchHost = matchedHostAgents.find((ag) => Boolean(ag.sessionId && ag.sessionId.toLowerCase() === sid));
         const key = `${wsId || 'open'}::${sid}`;
         const rawHostTerm = matchHost?.terminalId || null;
-        if (rawHostTerm) rawHostTerminalByKey.set(key, rawHostTerm);
-        const terminalId = isBot ? null : rawHostTerm;
+        const livePtyTerm = rawHostTerm && isLivePtyTerminalHandle(rawHostTerm) ? rawHostTerm : null;
+        if (livePtyTerm) rawHostTerminalByKey.set(key, livePtyTerm);
+        const terminalId = isBot ? null : livePtyTerm;
 
         coveredSids.add(sid);
         globalSeenSessions.add(sid);
@@ -2525,8 +3078,10 @@ export default function activate(orca: OrcaWorkerApi) {
           botName: isBot ? name : (matchedPs?.bot || null),
           project: projectName,
           isBot,
+          isBotFolder: isBot || botFolderWorkspaceIds.has(wsId),
           isHome,
-          canDirectClose: Boolean(!isBot && rawHostTerm),
+          inTabBar: Boolean(openTabsResult.tabsBySid.has(sid)),
+          canDirectClose: Boolean(!isBot && livePtyTerm),
           agentType: matchHost?.agent || oa.agent || null,
           title: rawTitle,
           bucket,
@@ -2678,25 +3233,19 @@ export default function activate(orca: OrcaWorkerApi) {
       await saveIgnoredAlerts();
     }
 
-    // Filter out sessions already closed/dismissed by the user when Orca's `agent list` still retains them in memory;
-    // automatically un-dismiss if the session receives new activity or resumes working/needs_you.
-    let dismissedChanged = false;
+    // Short in-memory anti-flicker guard (8s) ONLY right after a verified native/GUI close while Orca flushes SQLite WAL.
+    // Never maintain a persistent multi-day blacklist that hides genuinely open Orca tabs!
     const activeEntries: RadarEntry[] = [];
     for (const e of entries) {
-      const dismissedAt = dismissedMap[e.key];
-      if (!e.isHome && typeof dismissedAt === 'number') {
-        const hasNewActivity = e.updatedAt > dismissedAt + 1000 || e.bucket === 'working' || e.bucket === 'needs_you';
-        if (hasNewActivity) {
-          delete dismissedMap[e.key];
-          dismissedChanged = true;
-          activeEntries.push(e);
-        }
+      if (
+        !e.isHome &&
+        e.bucket !== 'working' &&
+        e.bucket !== 'needs_you' &&
+        isRecentlyClosed(e.key, e.sessionId, e.updatedAt, now)
+      ) {
         continue;
       }
       activeEntries.push(e);
-    }
-    if (dismissedChanged) {
-      await saveDismissed();
     }
     entries.length = 0;
     entries.push(...activeEntries);
@@ -2727,23 +3276,32 @@ export default function activate(orca: OrcaWorkerApi) {
       const cleanSid = normalizeSessionUuid(e.sessionId);
       const lin = cleanSid ? lineageResult.bySession.get(cleanSid) : undefined;
       const rawHostTerm = rawHostTerminalByKey.get(e.key) || null;
+      const livePtyTerm = rawHostTerm && isLivePtyTerminalHandle(rawHostTerm) ? rawHostTerm : null;
+      const isBotFolder = Boolean(e.isBotFolder ?? (e.isBot || botFolderWorkspaceIds.has(e.workspaceId)));
+      e.isBotFolder = isBotFolder;
+      e.inTabBar = Boolean(cleanSid && openTabsResult.tabsBySid.has(cleanSid)) || Boolean(e.inTabBar);
       if (lin?.originKind === 'dispatched_worker') {
         e.originKind = 'dispatched_worker';
         e.isDispatchedWorker = true;
         e.isBot = false;
         e.isHome = false;
-        e.terminalId = rawHostTerm || lin.dispatchTerminalHandle || null;
-        e.canDirectClose = Boolean(rawHostTerm);
+        e.dispatchId = lin.dispatchId || null;
+        e.canWorkerRelease = Boolean(lin.canWorkerRelease && lin.dispatchId);
+        // Keep `terminalId` for focus (`structworker_...` or `term_...`), while close strategy strictly checks `livePtyTerm` vs `canWorkerRelease`
+        e.terminalId = livePtyTerm || lin.dispatchTerminalHandle || null;
+        e.canDirectClose = Boolean(livePtyTerm || e.canWorkerRelease);
         if (e.bucket === 'home_idle') e.bucket = 'closable';
       } else {
         e.originKind = lin?.originKind || 'unknown';
         e.isDispatchedWorker = false;
+        e.dispatchId = null;
+        e.canWorkerRelease = false;
         if (e.isBot) {
           e.terminalId = null;
           e.canDirectClose = false;
         } else {
-          e.terminalId = rawHostTerm;
-          e.canDirectClose = Boolean(rawHostTerm);
+          e.terminalId = livePtyTerm;
+          e.canDirectClose = Boolean(livePtyTerm);
         }
       }
     }
@@ -2923,6 +3481,47 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     await maybeNotify(entries, settings);
+
+    // Finalize authoritative closeStrategy & worktreeTabCount AFTER all bucket/waitingOnChildren/maybeNotify transitions
+    for (const e of entries) {
+      const cleanSid = normalizeSessionUuid(e.sessionId);
+      const normWsId = normalizeWorkspaceIdKey(e.workspaceId);
+      const psMatch = wsById.get(e.workspaceId) ? psByPath.get(normalizeFsPath(wsById.get(e.workspaceId)?.path)) : undefined;
+      const normPsWsId = normalizeWorkspaceIdKey(psMatch?.worktreeId);
+      const tabCount = Math.max(
+        normWsId ? (openTabsResult.tabCountByWorkspace.get(normWsId) || 0) : 0,
+        normPsWsId ? (openTabsResult.tabCountByWorkspace.get(normPsWsId) || 0) : 0
+      );
+      const ptyCount = ptyCountByWorkspace.get(e.workspaceId) || 0;
+      const livePtyTerm = rawHostTerminalByKey.get(e.key) || null;
+      const inBotChats = Boolean(cleanSid && chatMetaMap.has(cleanSid));
+      const isBotFolder = Boolean(e.isBotFolder ?? (e.isBot || botFolderWorkspaceIds.has(e.workspaceId)));
+      e.isBotFolder = isBotFolder;
+      e.worktreeTabCount = tabCount;
+      const strategy = resolveEntryCloseStrategy({
+        isHome: e.isHome,
+        isBotFolder,
+        isBot: e.isBot,
+        isDispatchedWorker: Boolean(e.isDispatchedWorker),
+        bucket: e.bucket,
+        waitingOnChildren: e.waitingOnChildren,
+        itemStatus: e.itemStatus,
+        sessionId: cleanSid,
+        botName: e.botName,
+        inBotChats,
+        dispatchId: e.dispatchId || null,
+        canWorkerRelease: Boolean(e.canWorkerRelease),
+        livePtyTerminalId: livePtyTerm,
+        inTabBar: Boolean(e.inTabBar),
+        worktreeTabCount: tabCount,
+        worktreePtyCount: ptyCount,
+      });
+      e.closeStrategy = strategy;
+      e.canDirectClose =
+        strategy === 'bot_chat_native' ||
+        strategy === 'worker_release_native' ||
+        strategy === 'terminal_native';
+    }
 
     // Attach live context usage metrics (Antigravity / OpenCode / Codex) from Orca's local read-only session DB
     const sessionIdsForContext = entries
@@ -3441,39 +4040,289 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   /**
-   * 4-Gate Safe Native Bot Side-Chat Closer:
-   * Gate 1: Reject Home Chat / non-Bot / live working/waiting/blocked session (fresh `agent list` check).
-   * Gate 2: Officially focus EXACT session via `orca bot chats open chat:<sid> --bot <bot> --focus --json`
-   *         and strictly verify `ok === true && focused === true && sessionId === target`. NEVER fall back to `workspace.open`.
-   * Gate 3: Wait 260ms and send Cmd+W / Ctrl+W once. On Accessibility permission error, abort honestly.
-   * Gate 4: Return success only after shortcut succeeds; caller persists dismissedMap.
+   * Native Bot Chat Closer (Orca 1.4+):
+   * Uses official `orca bot chats close <chat-id>... --bot <botName> --json` (up to 100 IDs per call).
+   * Zero GUI focus hijacking, zero osascript/Cmd+W, zero macOS Accessibility permission required.
+   * If Orca refuses ONLY because the user is currently viewing that exact tab, switches focus to the Bot's
+   * Home Chat and retries `orca bot chats close` natively.
    */
-  async function closeSingleChatViaGui(
+  async function closeBotChatsNative(
     bin: string,
+    botName: string,
+    sessionIds: string[],
+    homeChatId?: string | null
+  ): Promise<{
+    closedIds: Set<string>;
+    refused: Map<string, string>;
+    unsupportedCommand: boolean;
+    error?: string;
+  }> {
+    const cleanSids = Array.from(
+      new Set(sessionIds.map((s) => normalizeSessionUuid(s)).filter((s): s is string => Boolean(s)))
+    );
+    const closedIds = new Set<string>();
+    const refused = new Map<string, string>();
+    if (!bin || !botName || cleanSids.length === 0) {
+      return { closedIds, refused, unsupportedCommand: false, error: '缺少 Bot 名称或会话 ID' };
+    }
+
+    const runChunk = async (chunk: string[]): Promise<{
+      parsed: ReturnType<typeof parseBotChatsCloseOutput> | null;
+      unsupported: boolean;
+      rawError?: string;
+    }> => {
+      const chatArgs = chunk.map((sid) => `chat:${sid}`);
+      try {
+        const { stdout } = await execFileAsync(
+          bin,
+          ['bot', 'chats', 'close', ...chatArgs, '--bot', botName, '--json'],
+          { timeout: 10000, maxBuffer: 4 * 1024 * 1024 }
+        );
+        return { parsed: parseBotChatsCloseOutput(stdout, chunk), unsupported: false };
+      } catch (err) {
+        const e = err as { stdout?: string; stderr?: string; message?: string };
+        const stdout = (e.stdout || '').trim();
+        const combined = `${stdout}\n${e.stderr || ''}\n${e.message || ''}`;
+        if (/unknown command|did you mean/i.test(combined)) {
+          return { parsed: null, unsupported: true, rawError: combined };
+        }
+        if (stdout.startsWith('{')) {
+          return { parsed: parseBotChatsCloseOutput(stdout, chunk), unsupported: false };
+        }
+        return { parsed: null, unsupported: false, rawError: e.stderr?.trim() || e.message || String(err) };
+      }
+    };
+
+    const viewingRetryIds: string[] = [];
+    for (let i = 0; i < cleanSids.length; i += 100) {
+      const chunk = cleanSids.slice(i, i + 100);
+      const res = await runChunk(chunk);
+      if (res.unsupported) {
+        return { closedIds, refused, unsupportedCommand: true, error: res.rawError };
+      }
+      if (!res.parsed) {
+        for (const sid of chunk) refused.set(sid, res.rawError || '执行 orca bot chats close 失败');
+        continue;
+      }
+      if (!res.parsed.ok && res.parsed.closedIds.size === 0 && res.parsed.refused.size === 0) {
+        for (const sid of chunk) refused.set(sid, res.parsed.errorMessage || '关闭失败');
+        continue;
+      }
+      for (const id of res.parsed.closedIds) closedIds.add(id);
+      for (const [id, reason] of res.parsed.refused.entries()) {
+        if (res.parsed.viewingRefusedIds.has(id)) {
+          viewingRetryIds.push(id);
+        } else {
+          refused.set(id, translateBotChatCloseReason(reason));
+        }
+      }
+    }
+
+    // If any chat was refused ONLY because the user is currently looking at it, shift focus to Home Chat and retry natively
+    if (viewingRetryIds.length > 0) {
+      const cleanHome = normalizeSessionUuid(homeChatId || latestBotHomeChatIds.get(botName) || null);
+      let shifted = false;
+      if (cleanHome) {
+        try {
+          await execFileAsync(
+            bin,
+            ['bot', 'chats', 'open', `chat:${cleanHome}`, '--bot', botName, '--focus', '--json'],
+            { timeout: 5000 }
+          );
+          await sleep(180);
+          shifted = true;
+        } catch {
+          shifted = false;
+        }
+      }
+      if (shifted) {
+        const retryRes = await runChunk(viewingRetryIds);
+        if (retryRes.parsed) {
+          for (const id of retryRes.parsed.closedIds) closedIds.add(id);
+          for (const [id, reason] of retryRes.parsed.refused.entries()) {
+            refused.set(id, translateBotChatCloseReason(reason));
+          }
+        } else {
+          for (const id of viewingRetryIds) refused.set(id, '当前正停留在该对话标签中，切走后再试');
+        }
+      } else {
+        for (const id of viewingRetryIds) {
+          refused.set(id, '当前正停留在该对话标签中，请先切到其他标签再关闭');
+        }
+      }
+    }
+
+    return { closedIds, refused, unsupportedCommand: false };
+  }
+
+  /**
+   * Native Supervised Worker Release:
+   * Calls `orca orchestration worker-release --dispatch <dispatchId> --json` and verifies tab closure.
+   */
+  async function releaseWorkerNative(
+    bin: string,
+    dispatchId: string,
+    sessionId?: string | null
+  ): Promise<{ ok: boolean; fallbackToWorktreeGui?: boolean; error?: string }> {
+    if (!bin || !dispatchId) return { ok: false, error: '缺少 dispatchId' };
+    try {
+      const { stdout } = await execFileAsync(
+        bin,
+        ['orchestration', 'worker-release', '--dispatch', dispatchId, '--json'],
+        { timeout: 8000 }
+      );
+      const parsed = JSON.parse(stdout) as {
+        ok?: boolean;
+        result?: {
+          releaseState?: string;
+          terminalState?: string;
+          action?: string;
+          reason?: string;
+        };
+        error?: { message?: string };
+      };
+      if (!parsed?.ok) {
+        return { ok: false, fallbackToWorktreeGui: true, error: parsed?.error?.message || 'worker-release 返回失败' };
+      }
+      const st = String(parsed.result?.releaseState || parsed.result?.terminalState || parsed.result?.action || '').toLowerCase();
+      if (st.includes('retained')) {
+        return { ok: false, fallbackToWorktreeGui: true, error: parsed.result?.reason || 'Orca 保留了该 Worker 标签' };
+      }
+      // Verify tab actually disappeared from agent_session_tabs (handles already_released historical tabs)
+      const cleanSid = normalizeSessionUuid(sessionId);
+      if (cleanSid) {
+        await sleep(220);
+        const tabsAfter = await fetchAuthoritativeOpenTabs();
+        if (tabsAfter.dbAvailable && tabsAfter.tabsBySid.has(cleanSid)) {
+          return { ok: false, fallbackToWorktreeGui: true };
+        }
+      }
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        fallbackToWorktreeGui: true,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
+  /**
+   * Verified 4-Gate Single-Tab Git-Worktree Chat Closer:
+   * Used ONLY for standalone / post-release Git-worktree Chat tabs (where Orca CLI has no chat close API).
+   * NEVER calls `orca bot chats open --bot <parentBot>`.
+   * Gate 1: Verify fresh state is idle AND this worktree has EXACTLY 1 open chat tab & 0 PTY terminals.
+   * Gate 2: `workspace.open` + `workspace.readContext` exact workspace verification.
+   * Gate 3: Release sidebar focus + send Cmd+W / Ctrl+W.
+   * Gate 4: Mandatory post-close verification against `agent_session_tabs` — never falsely reports success.
+   */
+  async function closeWorktreeChatViaGui(
     cliPath: string,
-    entry: { sessionId: string | null; botName: string | null; workspaceId: string; isBot?: boolean; isHome?: boolean; isDispatchedWorker?: boolean },
+    entry: { workspaceId: string; sessionId: string | null },
     options?: { skipSidebarToggle?: boolean }
   ): Promise<{ ok: boolean; permissionError?: boolean; error?: string }> {
-    const rawSid = (entry.sessionId || '').trim();
-    const cleanSid = rawSid.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim();
-    const sidLower = cleanSid.toLowerCase();
+    const cleanSid = normalizeSessionUuid(entry.sessionId);
+    const workspaceId = (entry.workspaceId || '').trim();
+    if (!cleanSid || !workspaceId) {
+      return { ok: false, error: '缺少工作区或会话 ID，无法安全关闭' };
+    }
+
+    // Gate 1: Live state + single-tab exclusivity verification
+    const [openNow, tabsBefore, wsAgentsRes] = await Promise.all([
+      fetchOpenAgents(cliPath),
+      fetchAuthoritativeOpenTabs(),
+      orca.host.call('agents.list', { workspaceId }).catch(() => ({ agents: [] })),
+    ]);
+    const live = openNow?.get(cleanSid);
+    const liveState = (live?.state || '').toLowerCase();
+    if (live && (liveState === 'working' || liveState === 'running' || liveState === 'blocked' || liveState === 'waiting' || liveState === 'permission')) {
+      return { ok: false, error: '该 Worker 已恢复进行中/待确认状态，已自动跳过防误关' };
+    }
+    const tabRec = tabsBefore.tabsBySid.get(cleanSid);
+    if (tabsBefore.dbAvailable && !tabRec) {
+      // Tab is already closed in Orca!
+      return { ok: true };
+    }
+    const normWsId = normalizeWorkspaceIdKey(tabRec?.workspaceId || workspaceId);
+    const wsTabCount = normWsId ? (tabsBefore.tabCountByWorkspace.get(normWsId) || 0) : 0;
+    const livePtyCount = (wsAgentsRes?.agents || []).filter((ag) => isLivePtyTerminalHandle(ag.terminalId)).length;
+    if (wsTabCount > 1 || livePtyCount > 0) {
+      return {
+        ok: false,
+        error: '该 Git 工作区包含多个打开标签，Orca 暂未提供单标签聚焦 API，为防误关请点击卡片进入后按 Cmd+W 关闭',
+      };
+    }
+
+    // Gate 2: Open exact Git worktree and verify focused workspace via `workspace.readContext`
+    try {
+      await orca.host.call('workspace.open', { workspaceId });
+      await sleep(220);
+      const ctx = await orca.host.call('workspace.readContext', undefined).catch(() => null);
+      if (ctx?.workspaceId && normalizeWorkspaceIdKey(ctx.workspaceId) !== normalizeWorkspaceIdKey(workspaceId)) {
+        return {
+          ok: false,
+          error: '工作区焦点校验未匹配目标 Git worktree，为防误关已中止',
+        };
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        error: `打开目标工作区失败（为防误关已中止）：${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+
+    // Gate 3: Release plugin iframe focus & send close tab shortcut once
+    if (!options?.skipSidebarToggle) {
+      await releasePluginFocusToMainWindow();
+    }
+    await sleep(200);
+    const keyRes = await sendCloseTabShortcutToOrca();
+    if (!keyRes.ok) {
+      const lower = (keyRes.error || '').toLowerCase();
+      const isPerm = lower.includes('1002') || lower.includes('assistive') || lower.includes('not allowed');
+      return { ok: false, permissionError: isPerm, error: keyRes.error };
+    }
+
+    // Gate 4: Mandatory post-close verification against authoritative `agent_session_tabs`
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await sleep(attempt === 0 ? 320 : 240);
+      const tabsAfter = await fetchAuthoritativeOpenTabs();
+      if (!tabsAfter.dbAvailable || !tabsAfter.tabsBySid.has(cleanSid)) {
+        return { ok: true };
+      }
+    }
+    return {
+      ok: false,
+      error: '快捷键已发送但 Orca 未关闭该工作区标签（请检查辅助功能权限，或点击卡片进入后按 Cmd+W）',
+    };
+  }
+
+  /**
+   * Legacy 4-Gate Safe Bot Side-Chat Closer (fallback ONLY for older Orca builds without `orca bot chats close`).
+   * Includes mandatory post-close verification against `agent_session_tabs`.
+   */
+  async function closeSingleChatViaGuiLegacy(
+    bin: string,
+    cliPath: string,
+    entry: { sessionId: string | null; botName: string | null; workspaceId: string; isBotFolder?: boolean; isHome?: boolean },
+    options?: { skipSidebarToggle?: boolean }
+  ): Promise<{ ok: boolean; permissionError?: boolean; error?: string }> {
+    const cleanSid = normalizeSessionUuid(entry.sessionId);
     const botName = (entry.botName || '').trim();
 
-    // Gate 1: Never touch Home Chat, non-Bot (except Bot-folder dispatched workers), or missing exact session target
-    if (entry.isHome || (entry.isBot === false && !entry.isDispatchedWorker) || !cleanSid || !botName) {
-      return { ok: false, error: '仅支持对具名 Bot 支线对话执行精确关闭（已跳过防误关）' };
+    if (entry.isHome || !entry.isBotFolder || !cleanSid || !botName) {
+      return { ok: false, error: '仅支持对 Bot 目录内的支线对话执行精确聚焦关闭（已跳过防误关）' };
     }
     const openNow = await fetchOpenAgents(cliPath);
-    const live = openNow?.get(sidLower);
+    const live = openNow?.get(cleanSid);
     const liveState = (live?.state || '').toLowerCase();
     if (live && (liveState === 'working' || liveState === 'running' || liveState === 'blocked' || liveState === 'waiting' || liveState === 'permission')) {
       return { ok: false, error: '该对话已恢复进行中/待确认状态，已自动跳过防误关' };
     }
-    // Gate 1b: Never close a chat linked to an active `needs_you` / `waiting` / live-worker `in_progress` Bot Item
     const freshItems = await fetchBotItems(cliPath, [botName], true);
     const botOpenItems = freshItems.get(botName) || [];
     const blockingItem = botOpenItems.find((it) => {
-      if ((it.chat?.id || '').toLowerCase() !== sidLower) return false;
+      if ((it.chat?.id || '').toLowerCase() !== cleanSid) return false;
       const kind = classifyBotItemForRadar(it).kind;
       return kind === 'needs_you' || kind === 'waiting' || kind === 'in_progress_active';
     });
@@ -3485,7 +4334,6 @@ export default function activate(orca: OrcaWorkerApi) {
       await releasePluginFocusToMainWindow();
     }
 
-    // Gate 2: Official exact tab focus — ZERO fallback to `workspace.open`
     try {
       const { stdout } = await execFileAsync(
         bin,
@@ -3498,7 +4346,7 @@ export default function activate(orca: OrcaWorkerApi) {
         error?: { message?: string };
       };
       const focusedId = (parsed?.result?.sessionId || parsed?.result?.chatId || '').toLowerCase();
-      if (!parsed?.ok || parsed?.result?.focused !== true || focusedId !== sidLower) {
+      if (!parsed?.ok || parsed?.result?.focused !== true || focusedId !== cleanSid) {
         return {
           ok: false,
           error: parsed?.error?.message || '精准聚焦校验未通过，为防误关已中止',
@@ -3511,7 +4359,6 @@ export default function activate(orca: OrcaWorkerApi) {
       };
     }
 
-    // Gate 3: Wait for Orca renderer focus to settle on that exact tab, then send close shortcut
     await sleep(260);
     const keyRes = await sendCloseTabShortcutToOrca();
     if (!keyRes.ok) {
@@ -3519,8 +4366,14 @@ export default function activate(orca: OrcaWorkerApi) {
       const isPerm = lower.includes('1002') || lower.includes('assistive') || lower.includes('not allowed');
       return { ok: false, permissionError: isPerm, error: keyRes.error };
     }
-    await sleep(220);
-    return { ok: true };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await sleep(attempt === 0 ? 300 : 220);
+      const tabsAfter = await fetchAuthoritativeOpenTabs();
+      if (!tabsAfter.dbAvailable || !tabsAfter.tabsBySid.has(cleanSid)) {
+        return { ok: true };
+      }
+    }
+    return { ok: false, error: '快捷键已发送但标签仍未关闭（请检查辅助功能权限或手动按 Cmd+W）' };
   }
 
   async function retrySingleSession(bin: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }> {
@@ -3754,63 +4607,98 @@ export default function activate(orca: OrcaWorkerApi) {
     if (batchRunning) {
       return { snapshot: latestSnapshot, closed: false, error: '当前有批量关闭任务正在进行中' };
     }
-    // Verify entry is still safely closable (or explicitly force-closing an interrupted chat)
+    // Re-evaluate fresh state before closing
     const fresh = await refreshNow(true);
     const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
+    if (!target) {
+      return { snapshot: fresh, closed: true };
+    }
     if (
-      target &&
-      (target.isHome ||
-        target.waitingOnChildren ||
-        target.itemStatus === 'needs_you' ||
-        target.itemStatus === 'waiting' ||
-        (target.bucket !== 'closable' && target.bucket !== 'interrupted'))
+      target.isHome ||
+      target.waitingOnChildren ||
+      target.itemStatus === 'needs_you' ||
+      target.itemStatus === 'waiting' ||
+      (target.bucket !== 'closable' && target.bucket !== 'interrupted')
     ) {
       return { snapshot: fresh, closed: false, error: '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）' };
     }
 
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    const strategy = target.closeStrategy || 'manual_only';
     let closed = false;
     let permissionError = false;
     let closeError: string | undefined;
+    let touchedGui = false;
 
-    if (p.canDirectClose && p.terminalId) {
-      closed = await closeTerminalOnly(p.terminalId);
-      if (closed && (target?.key || p.key)) {
-        dismissedMap[target?.key || p.key || ''] = Math.max(target?.updatedAt || 0, Date.now());
-        await saveDismissed();
+    if (strategy === 'worker_release_native' && bin && target.dispatchId) {
+      const rel = await releaseWorkerNative(bin, target.dispatchId, target.sessionId);
+      if (rel.ok) {
+        closed = true;
+      } else if (rel.fallbackToWorktreeGui && !target.isBotFolder && target.inTabBar) {
+        const guiRes = await closeWorktreeChatViaGui(s.orcaCliPath, {
+          workspaceId: target.workspaceId,
+          sessionId: target.sessionId,
+        });
+        touchedGui = true;
+        closed = guiRes.ok;
+        permissionError = Boolean(guiRes.permissionError);
+        closeError = guiRes.error;
+      } else {
+        closeError = rel.error || 'Worker 释放失败';
       }
-    } else if (target?.isBot || p.botName) {
-      const s = await readSettings();
-      const bin = resolveOrcaCli(s.orcaCliPath);
+    } else if (strategy === 'terminal_native' && target.terminalId && isLivePtyTerminalHandle(target.terminalId)) {
+      closed = await closeTerminalOnly(target.terminalId);
+      if (!closed) closeError = '关闭终端标签失败';
+    } else if (strategy === 'bot_chat_native') {
       if (!bin) {
         return { snapshot: fresh, closed: false, error: '未找到 orca CLI' };
       }
-      const res = await closeSingleChatViaGui(bin, s.orcaCliPath, {
-        sessionId: p.sessionId || target?.sessionId || null,
-        botName: p.botName || target?.botName || null,
-        workspaceId: p.workspaceId || target?.workspaceId || '',
-        isBot: target ? target.isBot : true,
-        isHome: target?.isHome,
-        isDispatchedWorker: target?.isDispatchedWorker,
-      });
-      closed = res.ok;
-      permissionError = Boolean(res.permissionError);
-      closeError = res.error;
-      if (closed && (target?.key || p.key)) {
-        dismissedMap[target?.key || p.key || ''] = Math.max(target?.updatedAt || 0, Date.now());
-        await saveDismissed();
+      const cleanSid = normalizeSessionUuid(target.sessionId);
+      const bName = (target.botName || '').trim();
+      if (!cleanSid || !bName) {
+        return { snapshot: fresh, closed: false, error: '缺少 Bot 名称或会话 ID' };
       }
-      await keepPanelOpen();
-    } else {
-      // Non-Bot session without terminalId: safely dismiss from workbench without blind Cmd+W
-      const dismissKey = target?.key || p.key || '';
-      if (dismissKey) {
-        dismissedMap[dismissKey] = Math.max(target?.updatedAt || 0, Date.now());
-        await saveDismissed();
+      const nativeRes = await closeBotChatsNative(bin, bName, [cleanSid], latestBotHomeChatIds.get(bName));
+      if (nativeRes.unsupportedCommand) {
+        // Fallback ONLY for legacy Orca builds lacking `orca bot chats close`
+        const legacyRes = await closeSingleChatViaGuiLegacy(bin, s.orcaCliPath, {
+          sessionId: cleanSid,
+          botName: bName,
+          workspaceId: target.workspaceId,
+          isBotFolder: target.isBotFolder,
+          isHome: target.isHome,
+        });
+        touchedGui = true;
+        closed = legacyRes.ok;
+        permissionError = Boolean(legacyRes.permissionError);
+        closeError = legacyRes.error;
+      } else if (nativeRes.closedIds.has(cleanSid)) {
         closed = true;
+      } else {
+        closeError = nativeRes.refused.get(cleanSid) || nativeRes.error || 'Orca 拒绝关闭该对话';
       }
+    } else if (strategy === 'worktree_chat_gui') {
+      const guiRes = await closeWorktreeChatViaGui(s.orcaCliPath, {
+        workspaceId: target.workspaceId,
+        sessionId: target.sessionId,
+      });
+      touchedGui = true;
+      closed = guiRes.ok;
+      permissionError = Boolean(guiRes.permissionError);
+      closeError = guiRes.error;
+    } else {
+      closeError = '该工作区含多个打开标签且 Orca 暂未提供单标签关闭 API，请点击卡片进入后按 Cmd+W 关闭';
     }
 
-    const snap = await refreshNow();
+    if (closed) {
+      markRecentlyClosed(target.key, target.sessionId);
+    }
+    if (touchedGui) {
+      await keepPanelOpen();
+    }
+
+    const snap = await refreshNow(true);
     return { snapshot: snap, closed, permissionError, error: closeError };
   });
 
@@ -3823,8 +4711,11 @@ export default function activate(orca: OrcaWorkerApi) {
     let closedTabs = 0;
     let closedChats = 0;
     let failedCount = 0;
+    let manualSkippedCount = 0;
     let permissionError = false;
     let cancelled = false;
+    let touchedGui = false;
+    let lastErrorSummary = '';
 
     try {
       const fresh = await refreshNow(true);
@@ -3841,68 +4732,159 @@ export default function activate(orca: OrcaWorkerApi) {
       const s = await readSettings();
       const bin = resolveOrcaCli(s.orcaCliPath);
       const total = targets.length;
-      const hasGuiTargets = targets.some((t) => !(t.canDirectClose && t.terminalId) && (t.isBot || t.isDispatchedWorker) && t.sessionId && t.botName);
-      if (hasGuiTargets) {
-        await releasePluginFocusToMainWindow();
+      let doneSoFar = 0;
+
+      // Phase 1: Native batch `orca bot chats close` grouped by Bot (instant, zero focus hijack, zero Cmd+W)
+      const botNativeByBot = new Map<string, RadarEntry[]>();
+      const nonBotTargets: RadarEntry[] = [];
+      for (const t of targets) {
+        if (t.closeStrategy === 'bot_chat_native' && t.botName && t.sessionId) {
+          const arr = botNativeByBot.get(t.botName) || [];
+          arr.push(t);
+          botNativeByBot.set(t.botName, arr);
+        } else {
+          nonBotTargets.push(t);
+        }
       }
 
-      for (let i = 0; i < total; i++) {
+      const legacyFallbackTargets: RadarEntry[] = [];
+      for (const [bName, botEntries] of botNativeByBot.entries()) {
         if (disposed || batchCancelRequested) {
           cancelled = true;
           break;
         }
-        const t = targets[i];
-        orca.panels.post('batchProgress', { running: true, current: i + 1, total, title: t.title });
+        orca.panels.post('batchProgress', {
+          running: true,
+          current: Math.min(total, doneSoFar + 1),
+          total,
+          title: `${bName} (${botEntries.length} 条)`,
+        });
+        if (!bin) {
+          failedCount += botEntries.length;
+          doneSoFar += botEntries.length;
+          continue;
+        }
+        const sids = botEntries
+          .map((e) => normalizeSessionUuid(e.sessionId))
+          .filter((id): id is string => Boolean(id));
+        const res = await closeBotChatsNative(bin, bName, sids, latestBotHomeChatIds.get(bName));
+        if (res.unsupportedCommand) {
+          legacyFallbackTargets.push(...botEntries);
+          continue;
+        }
+        for (const e of botEntries) {
+          const sid = normalizeSessionUuid(e.sessionId);
+          if (sid && res.closedIds.has(sid)) {
+            closedChats++;
+            markRecentlyClosed(e.key, e.sessionId);
+          } else {
+            failedCount++;
+            if (sid && res.refused.has(sid) && !lastErrorSummary) {
+              lastErrorSummary = res.refused.get(sid) || '';
+            }
+          }
+          doneSoFar++;
+        }
+      }
 
-        if (t.canDirectClose && t.terminalId) {
+      // Phase 2: Native `worker-release` & `terminal close` (zero GUI focus hijack)
+      const guiTargets: RadarEntry[] = [...legacyFallbackTargets];
+      for (const t of nonBotTargets) {
+        if (disposed || batchCancelRequested) {
+          cancelled = true;
+          break;
+        }
+        if (t.closeStrategy === 'worker_release_native' && bin && t.dispatchId) {
+          orca.panels.post('batchProgress', { running: true, current: ++doneSoFar, total, title: t.title });
+          const rel = await releaseWorkerNative(bin, t.dispatchId, t.sessionId);
+          if (rel.ok) {
+            closedTabs++;
+            markRecentlyClosed(t.key, t.sessionId);
+          } else if (rel.fallbackToWorktreeGui && !t.isBotFolder && t.inTabBar) {
+            doneSoFar--;
+            guiTargets.push(t);
+          } else {
+            failedCount++;
+            if (rel.error && !lastErrorSummary) lastErrorSummary = rel.error;
+          }
+        } else if (t.closeStrategy === 'terminal_native' && t.terminalId && isLivePtyTerminalHandle(t.terminalId)) {
+          orca.panels.post('batchProgress', { running: true, current: ++doneSoFar, total, title: t.title });
           if (await closeTerminalOnly(t.terminalId)) {
             closedTabs++;
-            dismissedMap[t.key] = Math.max(t.updatedAt || 0, Date.now());
+            markRecentlyClosed(t.key, t.sessionId);
           } else {
             failedCount++;
           }
-        } else if (bin && (t.isBot || t.isDispatchedWorker) && t.sessionId && t.botName) {
-          const res = await closeSingleChatViaGui(
-            bin,
-            s.orcaCliPath,
-            {
-              sessionId: t.sessionId,
-              botName: t.botName,
-              workspaceId: t.workspaceId,
-              isBot: t.isBot,
-              isHome: t.isHome,
-              isDispatchedWorker: t.isDispatchedWorker,
-            },
-            { skipSidebarToggle: true }
-          );
+        } else if (t.closeStrategy === 'worktree_chat_gui') {
+          guiTargets.push(t);
+        } else {
+          // `manual_only` (multi-tab Git worktree Chat): never risk blind Cmd+W
+          doneSoFar++;
+          manualSkippedCount++;
+        }
+      }
+
+      // Phase 3: Verified GUI close ONLY for remaining single-tab Git-worktree chats (or legacy Orca fallback)
+      if (!cancelled && guiTargets.length > 0) {
+        await releasePluginFocusToMainWindow();
+        touchedGui = true;
+        for (const t of guiTargets) {
+          if (disposed || batchCancelRequested) {
+            cancelled = true;
+            break;
+          }
+          orca.panels.post('batchProgress', { running: true, current: Math.min(total, ++doneSoFar), total, title: t.title });
+          const res =
+            t.isBotFolder && bin
+              ? await closeSingleChatViaGuiLegacy(
+                  bin,
+                  s.orcaCliPath,
+                  {
+                    sessionId: t.sessionId,
+                    botName: t.botName,
+                    workspaceId: t.workspaceId,
+                    isBotFolder: t.isBotFolder,
+                    isHome: t.isHome,
+                  },
+                  { skipSidebarToggle: true }
+                )
+              : await closeWorktreeChatViaGui(
+                  s.orcaCliPath,
+                  {
+                    workspaceId: t.workspaceId,
+                    sessionId: t.sessionId,
+                  },
+                  { skipSidebarToggle: true }
+                );
           if (res.permissionError) {
             permissionError = true;
+            failedCount++;
             break;
           }
           if (res.ok) {
             closedChats++;
-            dismissedMap[t.key] = Math.max(t.updatedAt || 0, Date.now());
+            markRecentlyClosed(t.key, t.sessionId);
           } else {
             failedCount++;
+            if (res.error && !lastErrorSummary) lastErrorSummary = res.error;
           }
-        } else {
-          // Non-Bot without terminal handle: dismiss from workbench safely
-          dismissedMap[t.key] = Math.max(t.updatedAt || 0, Date.now());
-          closedChats++;
         }
       }
-      await saveDismissed();
     } finally {
       batchRunning = false;
       batchCancelRequested = false;
       orca.panels.post('batchProgress', { running: false, current: 0, total: 0, title: '' });
-      await keepPanelOpen();
-      const snap = await refreshNow();
+      if (touchedGui) {
+        await keepPanelOpen();
+      }
+      const snap = await refreshNow(true);
       orca.panels.post('batchDone', {
         snapshot: snap,
         closedTabs,
         closedChats,
         failedCount,
+        manualSkippedCount,
+        lastErrorSummary,
         permissionError,
         cancelled,
       });
@@ -3982,8 +4964,8 @@ export default function activate(orca: OrcaWorkerApi) {
     const p = (payload || {}) as { scope?: 'dismissed' | 'ignored' | 'all' };
     const scope = p.scope || 'all';
     if (scope === 'dismissed' || scope === 'all') {
-      dismissedMap = {};
-      await saveDismissed();
+      recentClosedAt.clear();
+      await purgeLegacyDismissed();
     }
     if (scope === 'ignored' || scope === 'all') {
       ignoredAlertsMap = {};
@@ -4383,20 +5365,67 @@ export default function activate(orca: OrcaWorkerApi) {
   });
 
   orca.commands.register('botRadar.clearRead', async () => {
-    const targets = latestSnapshot.entries.filter((e) => e.bucket === 'closable' && e.canDirectClose && e.terminalId);
-    let closedTabs = 0;
+    const fresh = await refreshNow(true);
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    const targets = fresh.entries.filter(
+      (e) =>
+        e.bucket === 'closable' &&
+        !e.isHome &&
+        !e.waitingOnChildren &&
+        e.itemStatus !== 'needs_you' &&
+        e.itemStatus !== 'waiting'
+    );
+    let closedCount = 0;
+
+    // 1. Native Bot chats batch close
+    const byBot = new Map<string, RadarEntry[]>();
     for (const t of targets) {
-      if (t.terminalId && await closeTerminalOnly(t.terminalId)) closedTabs++;
+      if (t.closeStrategy === 'bot_chat_native' && t.botName && t.sessionId) {
+        const arr = byBot.get(t.botName) || [];
+        arr.push(t);
+        byBot.set(t.botName, arr);
+      }
     }
-    await refreshNow();
-    return closedTabs > 0
-      ? `已直接关闭 ${closedTabs} 个已完成终端标签`
-      : '当前没有可直接关闭的终端标签（Bot 原生对话需在左侧栏手动关闭）';
+    if (bin) {
+      for (const [bName, list] of byBot.entries()) {
+        const sids = list.map((x) => normalizeSessionUuid(x.sessionId)).filter((id): id is string => Boolean(id));
+        const res = await closeBotChatsNative(bin, bName, sids, latestBotHomeChatIds.get(bName));
+        for (const x of list) {
+          const sid = normalizeSessionUuid(x.sessionId);
+          if (sid && res.closedIds.has(sid)) {
+            closedCount++;
+            markRecentlyClosed(x.key, x.sessionId);
+          }
+        }
+      }
+    }
+
+    // 2. Native worker-release & terminal close
+    for (const t of targets) {
+      if (t.closeStrategy === 'worker_release_native' && bin && t.dispatchId) {
+        const rel = await releaseWorkerNative(bin, t.dispatchId, t.sessionId);
+        if (rel.ok) {
+          closedCount++;
+          markRecentlyClosed(t.key, t.sessionId);
+        }
+      } else if (t.closeStrategy === 'terminal_native' && t.terminalId && isLivePtyTerminalHandle(t.terminalId)) {
+        if (await closeTerminalOnly(t.terminalId)) {
+          closedCount++;
+          markRecentlyClosed(t.key, t.sessionId);
+        }
+      }
+    }
+
+    await refreshNow(true);
+    return closedCount > 0
+      ? `已原生关闭 ${closedCount} 条已完成对话/标签`
+      : '当前没有可原生关闭的已完成会话';
   });
 
   void (async () => {
     await loadJustCompleted();
-    await loadDismissed();
+    await purgeLegacyDismissed();
     await loadIgnoredAlerts();
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
