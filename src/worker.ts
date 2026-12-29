@@ -18,6 +18,7 @@ export type CloseStrategy =
   | 'worker_release_native'
   | 'terminal_native'
   | 'worktree_chat_gui'
+  | 'home_reset_native'
   | 'manual_only'
   | 'none';
 
@@ -86,6 +87,7 @@ export interface RadarEntry {
   worktreeTabCount?: number;
   closeStrategy?: CloseStrategy;
   isHome: boolean;
+  hasHomeContext?: boolean;
   canDirectClose: boolean;
   agentType: string | null;
   title: string;
@@ -141,6 +143,7 @@ export interface RadarSnapshot {
     waiting: number;
     closable: number;
     closableDirect: number;
+    closableHomes: number;
     justCompleted: number;
     homeIdle: number;
     totalBots: number;
@@ -1364,6 +1367,7 @@ export function isLivePtyTerminalHandle(handle: string | null | undefined): bool
 
 export function resolveEntryCloseStrategy(params: {
   isHome: boolean;
+  hasHomeContext?: boolean;
   isBotFolder: boolean;
   isBot: boolean;
   isDispatchedWorker: boolean;
@@ -1381,12 +1385,24 @@ export function resolveEntryCloseStrategy(params: {
   worktreePtyCount: number;
 }): CloseStrategy {
   if (
-    params.isHome ||
     params.waitingOnChildren ||
     params.itemStatus === 'needs_you' ||
-    params.itemStatus === 'waiting' ||
-    (params.bucket !== 'closable' && params.bucket !== 'interrupted')
+    params.itemStatus === 'waiting'
   ) {
+    return 'none';
+  }
+  if (params.isHome) {
+    if (
+      params.isBot &&
+      params.botName &&
+      params.hasHomeContext &&
+      (params.bucket === 'closable' || params.bucket === 'home_idle' || params.bucket === 'interrupted')
+    ) {
+      return 'home_reset_native';
+    }
+    return 'none';
+  }
+  if (params.bucket !== 'closable' && params.bucket !== 'interrupted') {
     return 'none';
   }
   // 1. Supervised worker with coordinator-owned releasable resource -> native `orca orchestration worker-release`
@@ -1581,7 +1597,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.10.1';
+  const PLUGIN_VERSION = '2.11.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1592,6 +1608,7 @@ export default function activate(orca: OrcaWorkerApi) {
       waiting: 0,
       closable: 0,
       closableDirect: 0,
+      closableHomes: 0,
       justCompleted: 0,
       homeIdle: 0,
       totalBots: 0,
@@ -2391,11 +2408,11 @@ export default function activate(orca: OrcaWorkerApi) {
     } else if (justCompleted > 0) {
       text = working > 0 ? `${justCompleted} ${doneLabel} · ${working} 工作中` : `${justCompleted} ${doneLabel}`;
     } else if (working > 0) {
-      text = closable > 0 ? `${working} 工作中 · ${closable} 可关闭` : `${working} 工作中`;
+      text = closable > 0 ? `${working} 工作中 · ${closable} 可清理` : `${working} 工作中`;
     } else if (waiting > 0) {
       text = `${waiting} 等待回流`;
     } else if (closable > 0) {
-      text = `${closable} 可关闭`;
+      text = `${closable} 可清理`;
     }
 
     const ctxTip =
@@ -2403,7 +2420,7 @@ export default function activate(orca: OrcaWorkerApi) {
         ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
         : '';
     const waitTip = waiting > 0 ? ` | 等待回流: ${waiting}` : '';
-    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip} | 未读完成: ${justCompleted} | 可关闭: ${closable}${ctxTip}（点击刷新）`;
+    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip} | 未读完成: ${justCompleted} | 可清理: ${closable}${ctxTip}（点击刷新）`;
     const sbKey = `${text}|${tooltip}`;
     if (sbKey === lastStatusBarKey) return;
     lastStatusBarKey = sbKey;
@@ -3484,47 +3501,6 @@ export default function activate(orca: OrcaWorkerApi) {
 
     await maybeNotify(entries, settings);
 
-    // Finalize authoritative closeStrategy & worktreeTabCount AFTER all bucket/waitingOnChildren/maybeNotify transitions
-    for (const e of entries) {
-      const cleanSid = normalizeSessionUuid(e.sessionId);
-      const normWsId = normalizeWorkspaceIdKey(e.workspaceId);
-      const psMatch = wsById.get(e.workspaceId) ? psByPath.get(normalizeFsPath(wsById.get(e.workspaceId)?.path)) : undefined;
-      const normPsWsId = normalizeWorkspaceIdKey(psMatch?.worktreeId);
-      const tabCount = Math.max(
-        normWsId ? (openTabsResult.tabCountByWorkspace.get(normWsId) || 0) : 0,
-        normPsWsId ? (openTabsResult.tabCountByWorkspace.get(normPsWsId) || 0) : 0
-      );
-      const ptyCount = ptyCountByWorkspace.get(e.workspaceId) || 0;
-      const livePtyTerm = rawHostTerminalByKey.get(e.key) || null;
-      const inBotChats = Boolean(cleanSid && chatMetaMap.has(cleanSid));
-      const isBotFolder = Boolean(e.isBotFolder ?? (e.isBot || botFolderWorkspaceIds.has(e.workspaceId)));
-      e.isBotFolder = isBotFolder;
-      e.worktreeTabCount = tabCount;
-      const strategy = resolveEntryCloseStrategy({
-        isHome: e.isHome,
-        isBotFolder,
-        isBot: e.isBot,
-        isDispatchedWorker: Boolean(e.isDispatchedWorker),
-        bucket: e.bucket,
-        waitingOnChildren: e.waitingOnChildren,
-        itemStatus: e.itemStatus,
-        sessionId: cleanSid,
-        botName: e.botName,
-        inBotChats,
-        dispatchId: e.dispatchId || null,
-        canWorkerRelease: Boolean(e.canWorkerRelease),
-        livePtyTerminalId: livePtyTerm,
-        inTabBar: Boolean(e.inTabBar),
-        worktreeTabCount: tabCount,
-        worktreePtyCount: ptyCount,
-      });
-      e.closeStrategy = strategy;
-      e.canDirectClose =
-        strategy === 'bot_chat_native' ||
-        strategy === 'worker_release_native' ||
-        strategy === 'terminal_native';
-    }
-
     // Attach live context usage metrics (Antigravity / OpenCode / Codex) from Orca's local read-only session DB
     const sessionIdsForContext = entries
       .map((e) => e.sessionId)
@@ -3597,6 +3573,67 @@ export default function activate(orca: OrcaWorkerApi) {
       if (e.contextLevel === 'high' || e.contextLevel === 'critical') {
         heavyContextCount++;
       }
+
+      // Promote non-empty idle Home Chats into `closable` (`可清空`) so marking a Home Chat read enters the cleanup queue,
+      // while 0-turn / 0-token fresh Home Chats stay cleanly in `home_idle` (bottom collapsed drawer).
+      if (e.isBot && e.isHome) {
+        const hasHomeCtx = Boolean(
+          (typeof e.turnCount === 'number' && e.turnCount > 0) ||
+          (typeof e.contextTokens === 'number' && e.contextTokens > 0) ||
+          (e.lastMessage && e.lastMessage.trim().length > 0)
+        );
+        e.hasHomeContext = hasHomeCtx;
+        if (
+          e.bucket === 'home_idle' &&
+          hasHomeCtx &&
+          !e.waitingOnChildren &&
+          e.itemStatus !== 'needs_you' &&
+          e.itemStatus !== 'waiting'
+        ) {
+          e.bucket = 'closable';
+        }
+      } else {
+        e.hasHomeContext = false;
+      }
+
+      // Finalize authoritative closeStrategy & worktreeTabCount AFTER all bucket/context/home transitions
+      const normWsId = normalizeWorkspaceIdKey(e.workspaceId);
+      const psMatch = wsById.get(e.workspaceId) ? psByPath.get(normalizeFsPath(wsById.get(e.workspaceId)?.path)) : undefined;
+      const normPsWsId = normalizeWorkspaceIdKey(psMatch?.worktreeId);
+      const tabCount = Math.max(
+        normWsId ? (openTabsResult.tabCountByWorkspace.get(normWsId) || 0) : 0,
+        normPsWsId ? (openTabsResult.tabCountByWorkspace.get(normPsWsId) || 0) : 0
+      );
+      const ptyCount = ptyCountByWorkspace.get(e.workspaceId) || 0;
+      const livePtyTerm = rawHostTerminalByKey.get(e.key) || null;
+      const inBotChats = Boolean(cleanSid && chatMetaMap.has(cleanSid));
+      const isBotFolder = Boolean(e.isBotFolder ?? (e.isBot || botFolderWorkspaceIds.has(e.workspaceId)));
+      e.isBotFolder = isBotFolder;
+      e.worktreeTabCount = tabCount;
+      const strategy = resolveEntryCloseStrategy({
+        isHome: e.isHome,
+        hasHomeContext: Boolean(e.hasHomeContext),
+        isBotFolder,
+        isBot: e.isBot,
+        isDispatchedWorker: Boolean(e.isDispatchedWorker),
+        bucket: e.bucket,
+        waitingOnChildren: e.waitingOnChildren,
+        itemStatus: e.itemStatus,
+        sessionId: cleanSid || null,
+        botName: e.botName,
+        inBotChats,
+        dispatchId: e.dispatchId || null,
+        canWorkerRelease: Boolean(e.canWorkerRelease),
+        livePtyTerminalId: livePtyTerm,
+        inTabBar: Boolean(e.inTabBar),
+        worktreeTabCount: tabCount,
+        worktreePtyCount: ptyCount,
+      });
+      e.closeStrategy = strategy;
+      e.canDirectClose =
+        strategy === 'bot_chat_native' ||
+        strategy === 'worker_release_native' ||
+        strategy === 'terminal_native';
     }
 
     // Final deterministic sort AFTER DB turn timestamps anchor `updatedAt`
@@ -3640,6 +3677,7 @@ export default function activate(orca: OrcaWorkerApi) {
         waiting: waitingParentCount,
         closable: closableEntries.length,
         closableDirect: closableEntries.filter((e) => e.canDirectClose).length,
+        closableHomes: closableEntries.filter((e) => e.isHome).length,
         justCompleted: entries.filter((e) => e.bucket === 'just_done').length,
         homeIdle: entries.filter((e) => e.bucket === 'home_idle').length,
         totalBots: botWorkspaceIds.size,
@@ -4837,10 +4875,12 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function runBatchCloseBackground(
     keyFilter: Set<string> | null,
-    callerPanelId?: string | null
+    callerPanelId?: string | null,
+    includeHomeBots?: string[] | null
   ): Promise<void> {
     let closedTabs = 0;
     let closedChats = 0;
+    let resetHomesCount = 0;
     let failedCount = 0;
     let manualSkippedCount = 0;
     let permissionError = false;
@@ -4851,19 +4891,42 @@ export default function activate(orca: OrcaWorkerApi) {
 
     try {
       const fresh = await refreshNow(true);
-      const targets = fresh.entries.filter(
-        (e) =>
-          e.bucket === 'closable' &&
-          !e.isHome &&
-          !e.waitingOnChildren &&
-          e.itemStatus !== 'needs_you' &&
-          e.itemStatus !== 'waiting' &&
-          (!keyFilter || keyFilter.has(e.key))
+      const targets =
+        keyFilter && keyFilter.size === 0
+          ? []
+          : fresh.entries.filter(
+              (e) =>
+                e.bucket === 'closable' &&
+                !e.isHome &&
+                !e.waitingOnChildren &&
+                e.itemStatus !== 'needs_you' &&
+                e.itemStatus !== 'waiting' &&
+                (!keyFilter || keyFilter.has(e.key))
+            );
+
+      const requestedHomeBots = Array.from(
+        new Set((includeHomeBots || []).map((b) => String(b || '').trim()).filter(Boolean))
       );
+      const eligibleHomeBots = requestedHomeBots.filter((bName) => {
+        const homeEntry = fresh.entries.find(
+          (e) => e.isBot && e.isHome && (e.botName === bName || e.name === bName)
+        );
+        if (!homeEntry) return false;
+        if (
+          homeEntry.bucket === 'working' ||
+          homeEntry.bucket === 'needs_you' ||
+          homeEntry.waitingOnChildren ||
+          homeEntry.itemStatus === 'needs_you' ||
+          homeEntry.itemStatus === 'waiting'
+        ) {
+          return false;
+        }
+        return Boolean(homeEntry.hasHomeContext);
+      });
 
       const s = await readSettings();
       const bin = resolveOrcaCli(s.orcaCliPath);
-      const total = targets.length;
+      const total = targets.length + eligibleHomeBots.length;
       let doneSoFar = 0;
 
       // Phase 1: Native batch `orca bot chats close` CONCURRENTLY across all Bots (instant, zero focus hijack)
@@ -4925,6 +4988,42 @@ export default function activate(orca: OrcaWorkerApi) {
             current: Math.min(total, doneSoFar),
             total,
             title: `${bName} 已处理`,
+          });
+        });
+      }
+
+      // Phase 1b: Optional concurrent Bot Home Chat reset (`orca bot new-chat`) when explicitly opted-in via confirm modal
+      if (eligibleHomeBots.length > 0 && !disposed && !batchCancelRequested) {
+        orca.panels.post('batchProgress', {
+          running: true,
+          current: Math.min(total, doneSoFar + 1),
+          total,
+          title: `并行清空 ${eligibleHomeBots.length} 个主会话...`,
+        });
+        await mapWithConcurrency(eligibleHomeBots, 6, async (bName) => {
+          if (disposed || batchCancelRequested) {
+            cancelled = true;
+            return;
+          }
+          if (!bin) {
+            failedCount++;
+            doneSoFar++;
+            return;
+          }
+          const res = await resetBotHomeChatNative(bin, bName);
+          if (res.ok) {
+            resetHomesCount++;
+            focusShifted = true;
+          } else {
+            failedCount++;
+            if (res.error && !lastErrorSummary) lastErrorSummary = res.error;
+          }
+          doneSoFar++;
+          orca.panels.post('batchProgress', {
+            running: true,
+            current: Math.min(total, doneSoFar),
+            total,
+            title: `${bName} 主会话已清空`,
           });
         });
       }
@@ -5046,6 +5145,7 @@ export default function activate(orca: OrcaWorkerApi) {
         snapshot: snap,
         closedTabs,
         closedChats,
+        resetHomesCount,
         failedCount,
         manualSkippedCount,
         lastErrorSummary,
@@ -5059,12 +5159,13 @@ export default function activate(orca: OrcaWorkerApi) {
     if (batchRunning) {
       return { started: false, alreadyRunning: true };
     }
-    const p = (payload || {}) as { keys?: string[] };
-    const keyFilter = Array.isArray(p.keys) && p.keys.length > 0 ? new Set(p.keys) : null;
+    const p = (payload || {}) as { keys?: string[]; includeHomeBots?: string[] };
+    const keyFilter = Array.isArray(p.keys) ? new Set(p.keys) : null;
+    const includeHomeBots = Array.isArray(p.includeHomeBots) ? p.includeHomeBots : [];
     batchRunning = true;
     batchCancelRequested = false;
     // Run asynchronously so Orca's 30s RPC timeout never interrupts large batches
-    void runBatchCloseBackground(keyFilter, context?.panel?.id || null);
+    void runBatchCloseBackground(keyFilter, context?.panel?.id || null, includeHomeBots);
     return { started: true };
   });
 

@@ -878,6 +878,7 @@
     .badge.just_done { background: rgba(34, 197, 94, 0.16); color: #16a34a; }
     .badge.just_done.aged { background: rgba(20, 184, 166, 0.14); color: #14b8a6; }
     .badge.closable { background: var(--info-bg); color: var(--info); }
+    .badge.closable-home { background: rgba(139, 92, 246, 0.14); color: #8b5cf6; }
     .badge.home_idle { background: rgba(156, 163, 175, 0.14); color: var(--muted); }
     .dot { width: 5.5px; height: 5.5px; border-radius: 50%; background: currentColor; display: inline-block; }
     .dot.pulse { animation: pulse 1.5s ease-in-out infinite; }
@@ -1040,6 +1041,121 @@
     }
 
     .footer { flex-shrink: 0; font-size: 10.5px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
+
+    /* Batch Clean Confirmation Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(15, 23, 42, 0.42);
+      backdrop-filter: blur(3px);
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
+      padding: 14px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .modal-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--fg);
+    }
+    .modal-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+    }
+    .modal-section.disabled { opacity: 0.52; }
+    .modal-check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fg);
+      line-height: 1.35;
+    }
+    .modal-check-row input[type="checkbox"] {
+      margin-top: 2px;
+      accent-color: var(--accent-blue);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .modal-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+      line-height: 1.4;
+      padding-left: 21px;
+    }
+    .modal-bot-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      padding-left: 21px;
+      margin-top: 2px;
+    }
+    .bot-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--fg);
+      font-size: 10.5px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.14s, background 0.14s, color 0.14s;
+    }
+    .bot-chip.selected {
+      border-color: rgba(139, 92, 246, 0.55);
+      background: rgba(139, 92, 246, 0.14);
+      color: #8b5cf6;
+      font-weight: 600;
+    }
+    .bot-chip-ctx {
+      font-size: 9.5px;
+      opacity: 0.78;
+      font-variant-numeric: tabular-nums;
+    }
+    .modal-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-top: 2px;
+    }
+    .set-btn.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+      font-weight: 600;
+    }
+    .set-btn.danger:hover:not(:disabled) { opacity: 0.92; }
   </style>
 </head>
 <body>
@@ -1066,7 +1182,7 @@
     </div>
 
     <div class="kpi-grid">
-      <button class="kpi all selected" data-filter="all" title="查看全部活跃与可关闭会话（默认收起）">
+      <button class="kpi all selected" data-filter="all" title="查看全部活跃与可清理会话">
         <span id="kpiAll" class="kpi-num">0</span>
         <span class="kpi-label">全部</span>
       </button>
@@ -1086,9 +1202,9 @@
         <span id="kpiJustDone" class="kpi-num">0</span>
         <span class="kpi-label">新完成</span>
       </button>
-      <button class="kpi closable" data-filter="closable">
+      <button class="kpi closable" data-filter="closable" title="已完成的可关闭支线/Worker，以及带上下文可清空重开的闲置主会话">
         <span id="kpiClosable" class="kpi-num">0</span>
-        <span class="kpi-label">可关闭</span>
+        <span class="kpi-label">可清理</span>
       </button>
     </div>
 
@@ -1103,7 +1219,7 @@
           <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
           <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
           <button id="btnAckAllDone" class="batch-retry-btn" title="将所有未读完成提醒标记为已读">全部已读</button>
-          <button id="btnBatchClose" class="batch-btn" title="自动聚焦并批量关闭所有可安全关闭的对话/标签">批量关闭 (0)</button>
+          <button id="btnBatchClose" class="batch-btn" title="打开二级确认框：批量关闭支线/Worker，可选同时清空闲置主会话">批量清理 (0)</button>
         </div>
         <div id="treeContent" style="display:flex;flex-direction:column;gap:8px;padding-bottom:4px">
           <div class="empty">正在扫描所有 Bot 对话状态...</div>
@@ -1125,7 +1241,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.9.0</span>
+            <span id="setCurrentVer">v2.11.0</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1206,7 +1322,34 @@
 
     <div class="footer">
       <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.9.0</span>
+      <span id="footerTime">v2.11.0</span>
+    </div>
+  </div>
+  <div id="batchConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <span id="batchModalTitle" class="modal-title">确认批量清理</span>
+        <button id="btnCloseBatchModal" class="mini-btn" type="button" title="取消">✕</button>
+      </div>
+      <div id="modalSideSection" class="modal-section">
+        <label class="modal-check-row">
+          <input id="chkCleanSide" type="checkbox" checked />
+          <span id="modalSideTitle">关闭已完成支线与 Worker（0 条）</span>
+        </label>
+        <div id="modalSideSub" class="modal-sub">通过 Orca 原生接口并发静默关闭，不丢失对话历史</div>
+      </div>
+      <div id="modalHomeSection" class="modal-section">
+        <label class="modal-check-row">
+          <input id="chkCleanHomes" type="checkbox" />
+          <span id="modalHomeTitle">同时清空有上下文的闲置主会话（0 个）</span>
+        </label>
+        <div class="modal-sub">保留 SOUL 与 MEMORY，旧主会话归档到历史，原地换出 0 上下文全新主会话</div>
+        <div id="modalHomeBotChips" class="modal-bot-chips"></div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelBatchModal" class="set-btn" type="button">取消</button>
+        <button id="btnConfirmBatchModal" class="set-btn danger" type="button">确认清理</button>
+      </div>
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
@@ -1224,6 +1367,13 @@
       resettingHomeKeys: new Set(),
       confirmResetHomeKey: null,
       confirmResetHomeTimer: null,
+      batchModalOpen: false,
+      batchModalSideKeys: [],
+      batchModalSideSelected: true,
+      batchModalHomeEntries: [],
+      batchModalSelectedHomes: new Set(),
+      matchedClosableSideKeys: [],
+      matchedClosableHomeEntries: [],
       batchRetrying: false,
       refreshing: false,
       checkingUpdate: false,
@@ -1410,6 +1560,7 @@
       if (e && isActivelyWorking(e)) return 'working active-working';
       if (e && isWaitingParent(e)) return 'working waiting-parent';
       if (e && isJustDoneAged(e)) return 'just_done aged';
+      if (e && b === 'closable' && e.isHome) return 'closable-home';
       return b;
     }
 
@@ -1610,7 +1761,7 @@
         }
         return '刚完成';
       }
-      if (bucket === 'closable') return '可关闭';
+      if (bucket === 'closable') return entry?.isHome ? '可清空' : '可关闭';
       return '主入口';
     }
 
@@ -1841,10 +1992,10 @@
         ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
-        ops.push(`<button class="mini-btn" title="标为已读后将进入可关闭列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
-      } else if (e.bucket === 'home_idle' && e.isHome && Array.isArray(groupCloseKeys) && groupCloseKeys.length > 0) {
+        ops.push(`<button class="mini-btn" title="标为已读后将进入可清理列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+      } else if ((e.bucket === 'home_idle' || e.bucket === 'closable') && e.isHome && Array.isArray(groupCloseKeys) && groupCloseKeys.length > 0) {
         const disabledAttr = state.batchProgress.running ? ' disabled' : '';
-        ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键关闭该主对话名下已完成的 ${groupCloseKeys.length} 条支线子任务（不关闭主对话）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关子任务 (${groupCloseKeys.length})</button>`);
+        ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键关闭该主对话名下已完成的 ${groupCloseKeys.length} 条支线子任务（不清空主对话）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关子任务 (${groupCloseKeys.length})</button>`);
       } else if (e.bucket === 'closable' && !e.isHome) {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
@@ -2121,11 +2272,11 @@
                 groupCloseKeys = [...closableDescKeys, entry.key];
               }
             }
-          } else if (entry.bucket === 'home_idle') {
+          } else if (entry.bucket === 'home_idle' || entry.bucket === 'closable') {
             const allDescClosable = allDesc.every(
               (n) =>
                 (n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') ||
-                (n.isHome && n.bucket === 'home_idle')
+                (n.isHome && (n.bucket === 'home_idle' || n.bucket === 'closable'))
             );
             if (allDescClosable) {
               const closableDescKeys = allDesc.filter((d) => !d.isHome && d.bucket === 'closable').map((d) => d.key);
@@ -2242,7 +2393,7 @@
       if (!showAllClosable && closableWorkItems.length > displayedClosable.length) {
         workItemHtmlParts.push(`
           <button class="mini-btn" style="align-self:flex-start;margin-top:2px" data-action="toggleMoreClosable">
-            展开其余 ${closableWorkItems.length - displayedClosable.length} 条可关闭工作项 ▾
+            展开其余 ${closableWorkItems.length - displayedClosable.length} 条可清理工作项 ▾
           </button>
         `);
       }
@@ -2271,7 +2422,7 @@
                 : state.filterBucket === 'working'
                   ? '当前没有正在干活或等待回流的任务'
                   : state.filterBucket === 'closable'
-                    ? '很干净！没有可关闭的闲置工作项 ✨'
+                    ? '很干净！没有待清理的支线或主会话 ✨'
                     : '全员空闲，工作台很干净 ✨';
         blocks.push(`<div class="empty">${emptyText}</div>`);
       }
@@ -2365,17 +2516,21 @@
       $('kpiClosable').textContent = String(c.closable || 0);
 
       const q = state.query.trim().toLowerCase();
-      const matchedClosableKeys = (snap.entries || [])
-        .filter((e) => e.bucket === 'closable' && matchesSearchQuery(e, q))
-        .map((e) => e.key);
-      state.matchedClosableKeys = matchedClosableKeys;
+      const matchedClosableEntries = (snap.entries || []).filter(
+        (e) => e.bucket === 'closable' && matchesSearchQuery(e, q)
+      );
+      const matchedClosableSideEntries = matchedClosableEntries.filter((e) => !e.isHome);
+      const matchedClosableHomeEntries = matchedClosableEntries.filter((e) => e.isHome && e.isBot && e.hasHomeContext);
+      state.matchedClosableKeys = matchedClosableSideEntries.map((e) => e.key);
+      state.matchedClosableSideKeys = matchedClosableSideEntries.map((e) => e.key);
+      state.matchedClosableHomeEntries = matchedClosableHomeEntries;
 
       const matchedInterruptedKeys = (snap.entries || [])
         .filter((e) => e.bucket === 'interrupted' && matchesSearchQuery(e, q))
         .map((e) => e.key);
       state.matchedInterruptedKeys = matchedInterruptedKeys;
 
-      const closableCount = matchedClosableKeys.length;
+      const closableCount = matchedClosableSideEntries.length + matchedClosableHomeEntries.length;
       const intCount = matchedInterruptedKeys.length;
       const heavyTotal = c.heavyContext || 0;
       const fTab = state.filterBucket;
@@ -2401,11 +2556,11 @@
       if (state.batchProgress.running) {
         batchBtn.textContent = `停止 (${state.batchProgress.current}/${state.batchProgress.total})`;
         batchBtn.disabled = false;
-        batchBtn.title = '点击立即中止批量关闭';
+        batchBtn.title = '点击立即中止批量清理';
       } else {
-        batchBtn.textContent = q ? `关闭筛选 (${closableCount})` : `批量关闭 (${closableCount})`;
+        batchBtn.textContent = q ? `清理筛选 (${closableCount})` : `批量清理 (${closableCount})`;
         batchBtn.disabled = !(closableCount > 0);
-        batchBtn.title = `自动聚焦并关闭 ${closableCount} 条可安全关闭的对话（异常中断项绝不会被批量关闭）`;
+        batchBtn.title = `打开二级确认框：批量关闭 ${matchedClosableSideEntries.length} 条支线/Worker，可选同时清空 ${matchedClosableHomeEntries.length} 个有上下文主会话`;
       }
       const ICON_BELL_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
       const ICON_BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg>';
@@ -2452,7 +2607,7 @@
       $('settingsShell').classList.toggle('open', isSettings);
 
       const heavyFooter = heavyTotal > 0 ? ` · ${heavyTotal} 重上下文` : '';
-      $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条可安全关闭${heavyFooter}`;
+      $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条待清理${heavyFooter}`;
       $('footerTime').textContent = snap.version ? `v${snap.version}` : '';
 
       if (isSettings) renderSettingsPanel(snap);
@@ -2476,7 +2631,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.10.1';
+      const curVer = u?.currentVersion || snap?.version || '2.11.0';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2615,9 +2770,100 @@
       render();
     }
 
+    function renderBatchConfirmModal() {
+      const modal = $('batchConfirmModal');
+      if (!modal) return;
+      modal.classList.toggle('open', Boolean(state.batchModalOpen));
+      if (!state.batchModalOpen) return;
+
+      const sideCount = state.batchModalSideKeys.length;
+      const homeList = state.batchModalHomeEntries || [];
+      const homeCount = homeList.length;
+      const selectedHomeCount = state.batchModalSelectedHomes.size;
+
+      const sideSec = $('modalSideSection');
+      const chkSide = $('chkCleanSide');
+      sideSec.classList.toggle('disabled', sideCount === 0);
+      chkSide.disabled = sideCount === 0;
+      chkSide.checked = sideCount > 0 && state.batchModalSideSelected;
+      $('modalSideTitle').textContent = `关闭已完成支线与 Worker（${sideCount} 条）`;
+      $('modalSideSub').textContent =
+        sideCount > 0
+          ? '优先走 Orca 原生接口并发静默关闭（多标签工作区会自动跳过防误关）'
+          : '当前没有待关闭的支线对话或 Worker';
+
+      const homeSec = $('modalHomeSection');
+      const chkHomes = $('chkCleanHomes');
+      homeSec.classList.toggle('disabled', homeCount === 0);
+      chkHomes.disabled = homeCount === 0;
+      chkHomes.checked = homeCount > 0 && selectedHomeCount === homeCount;
+      chkHomes.indeterminate = selectedHomeCount > 0 && selectedHomeCount < homeCount;
+      $('modalHomeTitle').textContent = `同时清空有上下文的闲置主会话（${homeCount} 个）`;
+
+      const chipsEl = $('modalHomeBotChips');
+      if (homeCount === 0) {
+        chipsEl.innerHTML = '<span style="font-size:10.5px;color:var(--muted)">所有 Bot 主会话均已干净（0 上下文）或正在运行中</span>';
+      } else {
+        chipsEl.innerHTML = homeList.map((e) => {
+          const bName = e.botName || e.name || '';
+          const sel = state.batchModalSelectedHomes.has(bName);
+          const ctxStr = typeof e.contextTokens === 'number' && e.contextTokens > 0 ? fmtTokens(e.contextTokens) : '';
+          return `<button type="button" class="bot-chip${sel ? ' selected' : ''}" data-action="toggleModalHomeBot" data-bot="${esc(bName)}"><span>${sel ? '✓' : '+'} ${esc(shortNameOf(bName))}</span>${ctxStr ? `<span class="bot-chip-ctx">${esc(ctxStr)}</span>` : ''}</button>`;
+        }).join('');
+      }
+
+      const totalSelected = (chkSide.checked ? sideCount : 0) + selectedHomeCount;
+      const confirmBtn = $('btnConfirmBatchModal');
+      confirmBtn.disabled = totalSelected === 0;
+      confirmBtn.textContent = totalSelected > 0 ? `确认清理（共 ${totalSelected} 项）` : '请先勾选清理项';
+    }
+
+    function openBatchConfirmModal() {
+      const sideKeys = [...(state.matchedClosableSideKeys || [])];
+      const homeEntries = [...(state.matchedClosableHomeEntries || [])];
+      state.batchModalSideKeys = sideKeys;
+      state.batchModalSideSelected = sideKeys.length > 0;
+      state.batchModalHomeEntries = homeEntries;
+      // Default UNCHECKED for Home Chat resets to prevent accidental clearing
+      state.batchModalSelectedHomes = new Set();
+      state.batchModalOpen = true;
+      hideHoverCard();
+      renderBatchConfirmModal();
+    }
+
+    function closeBatchConfirmModal() {
+      state.batchModalOpen = false;
+      renderBatchConfirmModal();
+    }
+
     document.addEventListener('click', async (ev) => {
-      const target = ev.target.closest('[data-action], [data-filter], #btnRefresh, #btnNotify, #btnSettings, #btnSettingsBack, #btnCheckUpdate, #btnRunUpdate, #btnSaveSettings, #btnResetSettings, #btnClearDismissed, #btnClearIgnored, #btnCopyApprove, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose');
+      if (ev.target && ev.target.id === 'batchConfirmModal') {
+        closeBatchConfirmModal();
+        return;
+      }
+      const target = ev.target.closest('[data-action], [data-filter], #btnRefresh, #btnNotify, #btnSettings, #btnSettingsBack, #btnCheckUpdate, #btnRunUpdate, #btnSaveSettings, #btnResetSettings, #btnClearDismissed, #btnClearIgnored, #btnCopyApprove, #btnAckAllDone, #btnNextNeeds, #btnBatchRetry, #btnBatchClose, #btnCloseBatchModal, #btnCancelBatchModal, #btnConfirmBatchModal');
       if (!target) return;
+
+      if (target.id === 'btnCloseBatchModal' || target.id === 'btnCancelBatchModal') {
+        closeBatchConfirmModal();
+        return;
+      }
+      if (target.id === 'btnConfirmBatchModal') {
+        const selectedKeys = state.batchModalSideSelected ? [...state.batchModalSideKeys] : [];
+        const selectedHomes = Array.from(state.batchModalSelectedHomes);
+        if (selectedKeys.length === 0 && selectedHomes.length === 0) return;
+        closeBatchConfirmModal();
+        armFocusReopenGuard(15000);
+        const parts = [];
+        if (selectedKeys.length > 0) parts.push(`关闭 ${selectedKeys.length} 条支线/Worker`);
+        if (selectedHomes.length > 0) parts.push(`清空 ${selectedHomes.length} 个主会话`);
+        showToast(`已启动后台并发清理（${parts.join(' + ')}）...`);
+        await rpc('closeAllClosable', {
+          keys: selectedKeys,
+          includeHomeBots: selectedHomes,
+        });
+        return;
+      }
 
       if (target.id === 'btnSettings') {
         if (state.view === 'settings') {
@@ -2760,13 +3006,10 @@
       if (target.id === 'btnBatchClose') {
         if (state.batchProgress.running) {
           await rpc('stopBatchClose');
-          showToast('已请求停止批量关闭...');
+          showToast('已请求停止批量清理...');
           return;
         }
-        const keys = state.query.trim() ? (state.matchedClosableKeys || []) : [];
-        armFocusReopenGuard(15000);
-        showToast('已启动后台并发批量关闭（优先走 Orca 原生静默关闭）...');
-        await rpc('closeAllClosable', keys.length > 0 ? { keys } : {});
+        openBatchConfirmModal();
         return;
       }
       if (target.id === 'btnNotify') {
@@ -2786,6 +3029,15 @@
       }
 
       const action = target.getAttribute('data-action');
+      if (action === 'toggleModalHomeBot') {
+        ev.stopPropagation();
+        const bName = target.getAttribute('data-bot') || '';
+        if (!bName) return;
+        if (state.batchModalSelectedHomes.has(bName)) state.batchModalSelectedHomes.delete(bName);
+        else state.batchModalSelectedHomes.add(bName);
+        renderBatchConfirmModal();
+        return;
+      }
       if (action === 'toggleMoreClosable') {
         ev.stopPropagation();
         state.showAllClosableItems = !state.showAllClosableItems;
@@ -2971,6 +3223,23 @@
     });
 
     $('searchInput').addEventListener('input', (ev) => { state.query = ev.target.value || ''; render(); });
+    $('chkCleanSide').addEventListener('change', (ev) => {
+      state.batchModalSideSelected = Boolean(ev.target.checked);
+      renderBatchConfirmModal();
+    });
+    $('chkCleanHomes').addEventListener('change', (ev) => {
+      if (ev.target.checked) {
+        state.batchModalSelectedHomes = new Set(
+          (state.batchModalHomeEntries || []).map((e) => e.botName || e.name || '').filter(Boolean)
+        );
+      } else {
+        state.batchModalSelectedHomes = new Set();
+      }
+      renderBatchConfirmModal();
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && state.batchModalOpen) closeBatchConfirmModal();
+    });
     $('settingsShell').addEventListener('input', () => { state.settingsFormDirty = true; });
     $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
 
@@ -3588,14 +3857,19 @@
         if (res?.permissionError) {
           showToast('需要 macOS 辅助功能权限才能关闭独立工作区标签：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
         } else {
-          const total = (res?.closedTabs || 0) + (res?.closedChats || 0);
+          const closedN = (res?.closedTabs || 0) + (res?.closedChats || 0);
+          const resetN = res?.resetHomesCount || 0;
+          const summaryParts = [];
+          if (closedN > 0) summaryParts.push(`关闭 ${closedN} 条支线/Worker`);
+          if (resetN > 0) summaryParts.push(`清空 ${resetN} 个主会话`);
+          const mainMsg = summaryParts.length > 0 ? summaryParts.join('，') : '共处理 0 条';
           const extras = [];
           if ((res?.manualSkippedCount || 0) > 0) extras.push(`${res.manualSkippedCount} 条多标签工作区需手动关`);
           if ((res?.failedCount || 0) > 0) {
-            extras.push(res?.lastErrorSummary ? `${res.failedCount} 条未关闭（${res.lastErrorSummary}）` : `${res.failedCount} 条未关闭`);
+            extras.push(res?.lastErrorSummary ? `${res.failedCount} 条未处理（${res.lastErrorSummary}）` : `${res.failedCount} 条未处理`);
           }
-          const extraStr = extras.length > 0 ? `，${extras.join('；')}` : '';
-          showToast(res?.cancelled ? `已中止，本次共关闭 ${total} 条${extraStr}` : `批量关闭完成：共关闭 ${total} 条${extraStr}`);
+          const extraStr = extras.length > 0 ? `；${extras.join('；')}` : '';
+          showToast(res?.cancelled ? `已中止：本次${mainMsg}${extraStr}` : `批量清理完成：${mainMsg}${extraStr}`);
         }
       });
     }
