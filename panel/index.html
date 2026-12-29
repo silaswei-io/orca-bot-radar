@@ -147,12 +147,12 @@
     .toast.show { display: block; }
 
     .tree-item.just-done {
-      border-color: rgba(34, 197, 94, 0.48);
-      background: rgba(34, 197, 94, 0.05);
+      border-left: 2px solid rgba(22, 163, 74, 0.55);
+      padding-left: 10px;
     }
     .tree-item.just-done.aged {
-      border-color: rgba(20, 184, 166, 0.36);
-      background: rgba(20, 184, 166, 0.035);
+      border-left: 2px solid rgba(20, 184, 166, 0.45);
+      padding-left: 10px;
     }
 
     /* Responsive Workspace Split (Wide >=560px: Left Detail/Subtask Pane + Right List; Narrow: In-place Accordion) */
@@ -337,30 +337,30 @@
     .tree-item.kind-call-bot { border-style: solid; background: var(--bg); }
     .tree-item.kind-worker { border-style: dashed; background: var(--bg); }
 
-    /* Urgent & Active Working states get unmistakable visual distinction */
-    .tree-item.interrupted { border-left: 3px solid var(--danger); padding-left: 11px; }
-    .tree-item.needs_you { border-left: 3px solid var(--warn); padding-left: 11px; }
+    /* Restrained Orca-native accents: pure neutral card surface + subtle 2px left hairline only where needed */
+    .tree-item.interrupted { border-left: 2px solid rgba(239, 68, 68, 0.7); padding-left: 10px; }
+    .tree-item.needs_you { border-left: 2px solid rgba(245, 158, 11, 0.72); padding-left: 10px; }
     .tree-item.waiting-parent {
-      border-left: 3px solid rgba(129, 140, 248, 0.65);
-      padding-left: 11px;
-      border-color: rgba(99, 102, 241, 0.34);
-      background: rgba(99, 102, 241, 0.04);
+      border-color: var(--border);
+      background: var(--card);
     }
     .tree-item.active-working {
-      border-color: rgba(34, 197, 94, 0.48);
-      border-left: 3px solid #22c55e;
-      padding-left: 11px;
-      background: linear-gradient(90deg, rgba(34, 197, 94, 0.1) 0%, rgba(34, 197, 94, 0.03) 55%, var(--card) 100%);
+      border-color: var(--border);
+      border-left: 2px solid rgba(22, 163, 74, 0.65);
+      padding-left: 10px;
+      background: var(--card);
     }
     .tree-item.active-working:hover {
-      border-color: rgba(34, 197, 94, 0.78);
+      border-color: var(--border);
+      border-left-color: rgba(22, 163, 74, 0.85);
+      background: var(--card-hover);
     }
     .working-scan-bar {
       position: absolute;
       top: 0;
       left: 0;
       right: 0;
-      height: 2px;
+      height: 1.5px;
       border-radius: 8px 8px 0 0;
       overflow: hidden;
       pointer-events: none;
@@ -369,9 +369,9 @@
       content: "";
       position: absolute;
       inset: 0;
-      width: 45%;
-      background: linear-gradient(90deg, transparent, rgba(34, 197, 94, 0.92), transparent);
-      animation: workingScan 1.9s ease-in-out infinite;
+      width: 42%;
+      background: linear-gradient(90deg, transparent, rgba(22, 163, 74, 0.45), transparent);
+      animation: workingScan 2.1s ease-in-out infinite;
     }
     @keyframes workingScan {
       0% { transform: translateX(-110%); }
@@ -427,22 +427,23 @@
       min-width: 0;
       flex: 1;
     }
-    .time-meta.live { color: #22c55e; font-weight: 600; }
-    .time-meta.waiting { color: #818cf8; }
+    .time-meta.live { color: var(--fg); font-weight: 500; }
+    .time-meta.waiting { color: var(--muted); }
     .tag {
       display: inline-flex; align-items: center;
       padding: 1px 6px; border-radius: 5px; font-size: 10px; line-height: 1.45;
-      background: rgba(148, 163, 184, 0.13); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      background: var(--orca-accent, rgba(148, 163, 184, 0.12)); color: var(--muted);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       max-width: 96px; flex-shrink: 0;
     }
-    .tag.ctx-ok { color: var(--muted); background: rgba(148, 163, 184, 0.12); font-variant-numeric: tabular-nums; }
-    .tag.ctx-warn { color: var(--accent-blue); background: var(--accent-blue-bg); font-variant-numeric: tabular-nums; }
-    .tag.ctx-high { color: var(--warn); background: var(--warn-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .tag.ctx-compacted { color: #16a34a; background: rgba(34, 197, 94, 0.14); font-weight: 600; }
+    .tag.ctx-ok { color: var(--muted); background: var(--orca-accent, rgba(148, 163, 184, 0.11)); font-variant-numeric: tabular-nums; }
+    .tag.ctx-warn { color: var(--accent-blue); background: rgba(37, 99, 235, 0.08); font-variant-numeric: tabular-nums; }
+    .tag.ctx-high { color: #d97706; background: rgba(245, 158, 11, 0.10); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tag.ctx-critical { color: #dc2626; background: rgba(239, 68, 68, 0.09); font-weight: 600; font-variant-numeric: tabular-nums; }
+    .tag.ctx-compacted { color: #16a34a; background: rgba(22, 163, 74, 0.09); font-weight: 600; }
     .item-ops { display: flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap; }
 
-    /* Dedicated fixed single-line subtask bar (only rendered on tasks with subtasks; never wraps) */
+    /* Dedicated fixed single-line subtask bar (neutral Orca surface, tiny dot carries status) */
     .card-subbar {
       appearance: none;
       width: 100%;
@@ -451,10 +452,10 @@
       height: 24px;
       border-radius: 6px;
       border: 1px solid var(--border);
-      background: rgba(148, 163, 184, 0.08);
+      background: var(--orca-accent, rgba(148, 163, 184, 0.08));
       color: var(--muted);
       font-size: 10.5px;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
       display: flex;
       align-items: center;
@@ -464,18 +465,19 @@
       white-space: nowrap;
       transition: background 0.14s, border-color 0.14s, color 0.14s;
     }
-    .card-subbar:hover { background: var(--card-hover); color: var(--fg); border-color: rgba(148, 163, 184, 0.45); }
-    .card-subbar.expanded { border-color: var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue); }
+    .card-subbar:hover { background: var(--card-hover); color: var(--fg); }
+    .card-subbar.expanded { border-color: var(--primary); background: var(--card); color: var(--fg); }
     .card-subbar.live {
-      color: #22c55e;
-      background: rgba(34, 197, 94, 0.11);
-      border-color: rgba(34, 197, 94, 0.36);
+      color: var(--fg);
+      background: var(--orca-accent, rgba(148, 163, 184, 0.08));
+      border-color: var(--border);
     }
-    .card-subbar.live:hover { background: rgba(34, 197, 94, 0.18); }
+    .card-subbar.live .dot.radar { color: #16a34a; }
+    .card-subbar.live:hover { background: var(--card-hover); }
     .card-subbar.urgent {
-      color: var(--warn);
-      background: var(--warn-bg);
-      border-color: rgba(245, 158, 11, 0.42);
+      color: #d97706;
+      background: rgba(245, 158, 11, 0.09);
+      border-color: rgba(245, 158, 11, 0.25);
     }
     .card-subbar-left {
       display: inline-flex;
@@ -637,24 +639,22 @@
       border-radius: 0 0 9px 9px;
     }
     .work-item-wrap.active-working .inline-drawer {
-      border-color: rgba(34, 197, 94, 0.45);
-      border-left: 3px solid #22c55e;
-      border-top: 1px dashed rgba(34, 197, 94, 0.32);
-      padding-left: 12px;
+      border-color: var(--border);
+      border-left: 2px solid rgba(22, 163, 74, 0.55);
+      border-top: 1px dashed var(--border);
+      padding-left: 11px;
     }
     .work-item-wrap.waiting-parent .inline-drawer {
-      border-color: rgba(99, 102, 241, 0.34);
-      border-left: 3px solid rgba(129, 140, 248, 0.65);
-      border-top: 1px dashed rgba(99, 102, 241, 0.28);
-      padding-left: 12px;
+      border-color: var(--border);
+      border-top: 1px dashed var(--border);
     }
     .work-item-wrap.interrupted .inline-drawer {
-      border-left: 3px solid var(--danger);
-      padding-left: 12px;
+      border-left: 2px solid rgba(239, 68, 68, 0.65);
+      padding-left: 11px;
     }
     .work-item-wrap.needs_you .inline-drawer {
-      border-left: 3px solid var(--warn);
-      padding-left: 12px;
+      border-left: 2px solid rgba(245, 158, 11, 0.65);
+      padding-left: 11px;
     }
     .hover-card > *,
     .inline-drawer > *,
@@ -732,14 +732,14 @@
       border-color: var(--accent-blue-border);
     }
     .hover-tree-node.active-working {
-      border-color: rgba(34, 197, 94, 0.55);
-      border-left: 3px solid #22c55e;
-      background: linear-gradient(90deg, rgba(34, 197, 94, 0.13) 0%, var(--card) 75%);
+      border-color: var(--border);
+      border-left: 2px solid rgba(22, 163, 74, 0.65);
+      background: var(--card);
     }
-    .hover-tree-node.active-working:hover { border-color: rgba(34, 197, 94, 0.85); }
+    .hover-tree-node.active-working:hover { border-color: var(--border); background: var(--card-hover); }
     .hover-tree-node.waiting-parent {
-      border-left: 3px solid rgba(129, 140, 248, 0.65);
-      border-color: rgba(99, 102, 241, 0.34);
+      border-color: var(--border);
+      background: var(--card);
     }
     .hover-tree-row1 {
       display: flex;
@@ -912,16 +912,18 @@
     .badge.needs_you { background: var(--warn-bg); color: var(--warn); }
     .badge.working { background: var(--ok-bg); color: var(--ok); }
     .badge.active-working {
-      background: rgba(34, 197, 94, 0.22);
-      color: #22c55e;
-      border: 1px solid rgba(34, 197, 94, 0.42);
-      font-weight: 700;
+      background: rgba(22, 163, 74, 0.10);
+      color: #16a34a;
+      border: none;
+      font-weight: 600;
     }
     .badge.waiting-parent {
-      background: rgba(99, 102, 241, 0.14);
-      color: #818cf8;
-      border: 1px solid rgba(99, 102, 241, 0.28);
+      background: var(--orca-accent, rgba(148, 163, 184, 0.12));
+      color: var(--muted);
+      border: none;
+      font-weight: 500;
     }
+    .badge.waiting-parent .dot { color: #6366f1; }
     .badge.just_done { background: rgba(34, 197, 94, 0.16); color: #16a34a; }
     .badge.just_done.aged { background: rgba(20, 184, 166, 0.14); color: #14b8a6; }
     .badge.closable { background: var(--info-bg); color: var(--info); }
@@ -1348,34 +1350,32 @@
     }
     .home-tile.search-dim { opacity: 0.38; }
     .home-tile.active-working {
-      border-left: 2.5px solid #22c55e;
-      padding-left: 7.5px;
-      border-color: rgba(34, 197, 94, 0.42);
-      background: linear-gradient(90deg, rgba(34, 197, 94, 0.1) 0%, var(--card) 72%);
+      border-color: var(--border);
+      border-left: 2px solid rgba(22, 163, 74, 0.65);
+      padding-left: 8px;
+      background: var(--card);
     }
     .home-tile.waiting-parent {
-      border-left: 2.5px solid #818cf8;
-      padding-left: 7.5px;
-      border-color: rgba(129, 140, 248, 0.38);
-      background: linear-gradient(90deg, rgba(129, 140, 248, 0.09) 0%, var(--card) 72%);
+      border-color: var(--border);
+      background: var(--card);
     }
     .home-tile.interrupted {
-      border-left: 2.5px solid var(--danger);
-      padding-left: 7.5px;
-      border-color: rgba(239, 68, 68, 0.48);
-      background: linear-gradient(90deg, rgba(239, 68, 68, 0.1) 0%, var(--card) 72%);
+      border-color: var(--border);
+      border-left: 2px solid rgba(239, 68, 68, 0.7);
+      padding-left: 8px;
+      background: var(--card);
     }
     .home-tile.needs_you {
-      border-left: 2.5px solid var(--warn);
-      padding-left: 7.5px;
-      border-color: rgba(245, 158, 11, 0.48);
-      background: linear-gradient(90deg, rgba(245, 158, 11, 0.1) 0%, var(--card) 72%);
+      border-color: var(--border);
+      border-left: 2px solid rgba(245, 158, 11, 0.72);
+      padding-left: 8px;
+      background: var(--card);
     }
     .home-tile.just_done {
-      border-left: 2.5px solid #16a34a;
-      padding-left: 7.5px;
-      border-color: rgba(34, 197, 94, 0.4);
-      background: linear-gradient(90deg, rgba(34, 197, 94, 0.08) 0%, var(--card) 72%);
+      border-color: var(--border);
+      border-left: 2px solid rgba(22, 163, 74, 0.55);
+      padding-left: 8px;
+      background: var(--card);
     }
     .home-tile-row1 {
       display: flex;
@@ -1711,7 +1711,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.13.2</span>
+            <span id="setCurrentVer">v2.13.3</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1792,7 +1792,7 @@
 
     <div class="footer">
       <span id="footerInfo">主会话 · 子会话监测中</span>
-      <span id="footerTime">v2.13.2</span>
+      <span id="footerTime">v2.13.3</span>
     </div>
   </div>
   <div id="batchConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
@@ -2521,7 +2521,7 @@
         }
       }
       if (e.toolName && isActivelyWorking(e)) {
-        metricTags.push(`<span class="tag" style="color:#22c55e;background:rgba(34,197,94,0.14)">⚙ ${esc(e.toolName)}</span>`);
+        metricTags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
       }
       if (ctxTag) metricTags.push(ctxTag);
 
@@ -3330,7 +3330,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.13.2';
+      const curVer = u?.currentVersion || snap?.version || '2.13.3';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
