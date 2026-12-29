@@ -28,6 +28,17 @@
     }
 
     * { box-sizing: border-box; }
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+    }
+    *::-webkit-scrollbar { width: 5px; height: 5px; }
+    *::-webkit-scrollbar-track { background: transparent; }
+    *::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.26);
+      border-radius: 999px;
+    }
+    *::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.44); }
     html, body {
       margin: 0;
       padding: 0;
@@ -45,69 +56,81 @@
       display: flex;
       flex-direction: column;
       height: 100vh;
-      padding: 12px 12px 10px;
-      gap: 9px;
+      padding: 10px 12px 9px;
+      gap: 8px;
     }
 
     /* Header */
     .header { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0; }
     .brand { display: flex; align-items: center; gap: 7px; min-width: 0; }
     .brand-icon {
-      width: 22px; height: 22px; border-radius: 6px;
+      width: 21px; height: 21px; border-radius: 6px;
       background: linear-gradient(135deg, #38bdf8, #2563eb);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 1px 4px rgba(37, 99, 235, 0.25);
       display: inline-flex; align-items: center; justify-content: center;
       flex-shrink: 0; color: #fff;
     }
-    .brand-title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-    /* Unified Button System */
+    .brand-title { font-size: 13px; font-weight: 650; letter-spacing: -0.1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
+    /* Unified Ghost Header Buttons */
     .icon-btn {
-      appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--muted);
-      border-radius: 7px; height: 28px; min-width: 28px; padding: 0 8px;
+      appearance: none; border: 1px solid transparent; background: transparent; color: var(--muted);
+      border-radius: 7px; height: 26px; min-width: 26px; padding: 0 6px;
       display: inline-flex; align-items: center; justify-content: center; gap: 4px;
       font-size: 11px; font-weight: 500; cursor: pointer;
       transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
     }
-    .icon-btn:hover { background: var(--card-hover); color: var(--fg); }
+    .icon-btn:hover { background: var(--card-hover); border-color: var(--border); color: var(--fg); }
     .icon-btn.active {
       border-color: var(--accent-blue-border);
       background: var(--accent-blue-bg);
       color: var(--accent-blue);
     }
-    .icon-btn.muted { opacity: 0.6; }
-    .icon-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+    .icon-btn.muted { opacity: 0.55; }
+    .icon-btn svg { width: 13.5px; height: 13.5px; flex-shrink: 0; }
 
-    /* KPI Strip (6 compact filter tabs — unified soft-active style, no harsh borders) */
-    .kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; flex-shrink: 0; }
+    /* KPI Segmented Track (Recessed 6-tab filter rail — tactile physical pill on active) */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 2px;
+      padding: 3px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.13);
+      background: rgba(148, 163, 184, 0.065);
+      box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+      flex-shrink: 0;
+    }
     .kpi {
       position: relative;
-      appearance: none; border: 1px solid var(--border); background: var(--card); color: var(--fg);
-      border-radius: 8px; padding: 7px 2px 6px; text-align: center; cursor: pointer;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-      transition: background 0.14s, border-color 0.14s;
+      appearance: none; border: 1px solid transparent; background: transparent; color: var(--fg);
+      border-radius: 6.5px; padding: 4px 2px 4px; text-align: center; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+      transition: background 0.14s, border-color 0.14s, box-shadow 0.14s, color 0.14s;
     }
-    .kpi:hover { background: var(--card-hover); }
+    .kpi:hover:not(.selected) { background: rgba(148, 163, 184, 0.09); }
     .kpi.selected {
-      background: var(--accent-blue-bg);
-      border-color: var(--accent-blue-border);
+      background: var(--card);
+      border-color: rgba(148, 163, 184, 0.22);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.06);
     }
-    .kpi.selected .kpi-label { color: var(--accent-blue); font-weight: 600; }
-    .kpi-num { font-size: 14px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: var(--muted); opacity: 0.5; }
+    .kpi.selected .kpi-label { color: var(--fg); font-weight: 600; }
+    .kpi-num { font-size: 13px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--muted); opacity: 0.46; }
     .kpi.has-items .kpi-num { opacity: 1; }
     .kpi.all.has-items .kpi-num { color: var(--fg); }
     .kpi.all.selected .kpi-num { color: var(--accent-blue); opacity: 1; }
-    .kpi-label { font-size: 10px; color: var(--muted); white-space: nowrap; }
+    .kpi-label { font-size: 9.5px; color: var(--muted); white-space: nowrap; letter-spacing: 0.1px; }
     .kpi.interrupted.has-items .kpi-num { color: var(--danger); }
     .kpi.needs.has-items .kpi-num { color: var(--warn); }
     .kpi.working.has-items .kpi-num { color: var(--ok); }
     .kpi.working.waiting-only.has-items .kpi-num { color: #d97706; }
     .kpi.just-done.has-items .kpi-num { color: #16a34a; }
     .kpi.closable.has-items .kpi-num { color: var(--info); }
-    /* Subtle 5px corner dot only for actionable unread/alert tabs when > 0 */
+    /* Subtle 4px corner dot only for actionable unread/alert tabs when > 0 */
     .kpi.interrupted.has-items::after,
     .kpi.needs.has-items::after,
     .kpi.just-done.has-items::after {
-      content: ""; position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%;
+      content: ""; position: absolute; top: 4px; right: 4px; width: 4px; height: 4px; border-radius: 50%;
     }
     .kpi.interrupted.has-items::after { background: var(--danger); }
     .kpi.needs.has-items::after { background: var(--warn); }
@@ -154,7 +177,7 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 13px 14px;
+      padding: 13px 13px 18px;
     }
     .side-inspector-bar {
       display: flex;
@@ -185,8 +208,8 @@
 
     /* Tree List View */
     .list-shell {
-      flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 9px;
-      overflow-y: auto; padding-right: 4px;
+      flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: 7px;
+      overflow-y: auto; padding-right: 3px;
     }
 
     @media (min-width: 560px) {
@@ -197,19 +220,43 @@
       }
       .side-inspector {
         display: flex;
-        width: clamp(256px, 44%, 368px);
+        width: clamp(264px, 44%, 376px);
         flex-shrink: 0;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
       }
       .inline-drawer { display: none !important; }
     }
 
     .toolbar { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    .search {
-      flex: 1; min-width: 0; height: 28px; border-radius: 7px;
-      border: 1px solid var(--border); background: var(--card); color: var(--fg);
-      padding: 0 9px; font-size: 12px; outline: none; transition: border-color 0.14s;
+    .search-wrap {
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
     }
-    .search:focus { border-color: var(--primary); }
+    .search-ico {
+      position: absolute;
+      left: 9px;
+      width: 12px;
+      height: 12px;
+      color: var(--muted);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+    .search {
+      width: 100%; height: 28px; border-radius: 8px;
+      border: 1px solid rgba(148, 163, 184, 0.16);
+      background: rgba(148, 163, 184, 0.06);
+      color: var(--fg);
+      padding: 0 9px 0 26px; font-size: 11.5px; outline: none;
+      transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
+    }
+    .search:focus {
+      border-color: var(--accent-blue-border);
+      background: var(--card);
+      box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+    }
     .batch-btn {
       appearance: none; height: 28px; padding: 0 9px; border-radius: 7px;
       border: 1px solid rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.09); color: var(--danger);
@@ -278,11 +325,12 @@
     }
 
     .tree-item {
-      position: relative; padding: 10px 12px; border-radius: 9px;
+      position: relative; padding: 9px 11px; border-radius: 9px;
       border: 1px solid var(--border); background: var(--card); cursor: pointer;
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
       transition: border-color 0.14s, background 0.14s, box-shadow 0.14s;
     }
-    .tree-item:hover { border-color: rgba(148, 163, 184, 0.55); background: var(--card-hover); }
+    .tree-item:hover { border-color: rgba(148, 163, 184, 0.42); background: var(--card-hover); }
     .tree-item.is-previewing {
       border-color: var(--accent-blue-border);
       box-shadow: 0 0 0 1px var(--accent-blue-border);
@@ -617,8 +665,8 @@
     .hover-tree-list > * {
       flex-shrink: 0;
     }
-    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; font-size: 11px; color: var(--muted); }
-    .hover-head-left { display: flex; align-items: center; gap: 5px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
+    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+    .hover-head-left { display: flex; align-items: center; gap: 5px; min-width: 110px; flex: 1 1 auto; overflow: hidden; white-space: nowrap; }
     .hover-head-left > span:not(.hover-bot) { flex-shrink: 0; white-space: nowrap; }
     .hover-bot { font-weight: 600; color: var(--fg); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .hover-route { font-size: 11px; color: var(--info); line-height: 1.45; word-break: break-word; overflow-wrap: anywhere; }
@@ -649,18 +697,15 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      flex-wrap: nowrap;
+      gap: 2px 8px;
+      flex-wrap: wrap;
       font-size: 10.5px;
       font-weight: 600;
       color: var(--muted);
       padding: 0 2px 2px;
-      white-space: nowrap;
     }
     .hover-tree-head > span:first-child {
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
     .hover-tree-hint { font-weight: 500; color: var(--accent-blue); opacity: 0.9; flex-shrink: 0; white-space: nowrap; }
     .hover-tree-list {
@@ -703,16 +748,16 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      flex-wrap: nowrap;
+      gap: 4px 6px;
+      flex-wrap: wrap;
       min-width: 0;
     }
     .hover-tree-left {
       display: flex;
       align-items: center;
       gap: 5px;
-      min-width: 0;
-      flex: 1;
+      min-width: 100px;
+      flex: 1 1 auto;
       overflow: hidden;
       font-size: 11.5px;
     }
@@ -746,19 +791,24 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      flex-wrap: nowrap;
+      gap: 3px 6px;
+      flex-wrap: wrap;
       font-size: 10.5px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
       min-width: 0;
     }
     .hover-tree-sub {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
       min-width: 0;
-      flex: 1;
+      flex: 1 1 auto;
+      line-height: 1.4;
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 2px 6px;
+    }
+    .hover-tree-sub-seg {
+      white-space: nowrap;
     }
     .hover-tree-tags {
       display: inline-flex;
@@ -807,8 +857,8 @@
     }
     .hover-timing-grid {
       display: grid;
-      grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.15fr) minmax(56px, 0.75fr);
-      gap: 8px;
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(48px, 0.7fr);
+      gap: 6px;
     }
     .hover-timing-cell {
       display: flex;
@@ -822,7 +872,7 @@
       line-height: 1.3;
     }
     .hover-timing-val {
-      font-size: 11px;
+      font-size: 10.5px;
       font-weight: 600;
       color: var(--fg);
       font-variant-numeric: tabular-nums;
@@ -838,9 +888,9 @@
       font-variant-numeric: tabular-nums;
       padding-top: 6px;
       border-top: 1px dashed var(--border);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.4;
+      white-space: normal;
+      overflow-wrap: anywhere;
     }
     .hover-timing-wait {
       font-size: 10.5px;
@@ -1156,6 +1206,405 @@
       font-weight: 600;
     }
     .set-btn.danger:hover:not(:disabled) { opacity: 0.92; }
+
+    /* Separated Home Chats Dock (Borderless Section + Tactile 2x3 Compact Cards) */
+    .home-dock {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 0 0 9px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .home-dock.collapsed { padding-bottom: 6px; }
+    .home-dock.hidden { display: none; }
+    .home-dock-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-height: 22px;
+      padding: 0 1px;
+    }
+    .home-dock-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+      flex-wrap: wrap;
+    }
+    .home-dock-toggle {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--fg);
+      padding: 0;
+      margin: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.15px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: opacity 0.14s;
+    }
+    .home-dock-toggle:hover { opacity: 0.8; }
+    .home-dock-toggle svg { width: 11.5px; height: 11.5px; flex-shrink: 0; color: var(--muted); }
+    .home-dock-count {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 15px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--muted);
+      font-size: 9.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .home-dock-pills {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+    }
+    .home-summary-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 9.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .home-summary-pill.danger { color: var(--danger); background: var(--danger-bg); }
+    .home-summary-pill.warn { color: var(--warn); background: var(--warn-bg); }
+    .home-summary-pill.live { color: var(--ok); background: var(--ok-bg); }
+    .home-summary-pill.done { color: #16a34a; background: rgba(34, 197, 94, 0.14); }
+    .home-summary-pill.heavy { color: #f59e0b; background: rgba(245, 158, 11, 0.13); }
+    .home-dock-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .home-batch-btn {
+      appearance: none;
+      height: 20px;
+      padding: 0 7px;
+      border-radius: 6px;
+      border: 1px solid rgba(139, 92, 246, 0.28);
+      background: rgba(139, 92, 246, 0.09);
+      color: #a78bfa;
+      font-size: 10px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+    }
+    .home-batch-btn:hover:not(:disabled) {
+      background: rgba(139, 92, 246, 0.18);
+      border-color: rgba(139, 92, 246, 0.48);
+    }
+    .home-batch-btn.running {
+      border-color: rgba(239, 68, 68, 0.4);
+      background: rgba(239, 68, 68, 0.12);
+      color: var(--danger);
+    }
+    .home-batch-btn:disabled { opacity: 0.45; cursor: default; }
+
+    .home-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    @media (max-width: 260px) {
+      .home-grid { grid-template-columns: 1fr; }
+    }
+    .home-tile {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 7px 9px 9px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.045);
+      cursor: pointer;
+      min-width: 0;
+      transition: background 0.14s, border-color 0.14s, opacity 0.14s, box-shadow 0.14s;
+    }
+    .home-tile:hover {
+      background: var(--card-hover);
+      border-color: rgba(148, 163, 184, 0.36);
+    }
+    .home-tile.is-previewing {
+      border-color: var(--accent-blue-border);
+      box-shadow: 0 0 0 1px var(--accent-blue-border), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    }
+    .home-tile.search-dim { opacity: 0.38; }
+    .home-tile.active-working {
+      border-left: 2.5px solid #22c55e;
+      padding-left: 7.5px;
+      border-color: rgba(34, 197, 94, 0.42);
+      background: linear-gradient(90deg, rgba(34, 197, 94, 0.1) 0%, var(--card) 72%);
+    }
+    .home-tile.waiting-parent {
+      border-left: 2.5px solid #818cf8;
+      padding-left: 7.5px;
+      border-color: rgba(129, 140, 248, 0.38);
+      background: linear-gradient(90deg, rgba(129, 140, 248, 0.09) 0%, var(--card) 72%);
+    }
+    .home-tile.interrupted {
+      border-left: 2.5px solid var(--danger);
+      padding-left: 7.5px;
+      border-color: rgba(239, 68, 68, 0.48);
+      background: linear-gradient(90deg, rgba(239, 68, 68, 0.1) 0%, var(--card) 72%);
+    }
+    .home-tile.needs_you {
+      border-left: 2.5px solid var(--warn);
+      padding-left: 7.5px;
+      border-color: rgba(245, 158, 11, 0.48);
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.1) 0%, var(--card) 72%);
+    }
+    .home-tile.just_done {
+      border-left: 2.5px solid #16a34a;
+      padding-left: 7.5px;
+      border-color: rgba(34, 197, 94, 0.4);
+      background: linear-gradient(90deg, rgba(34, 197, 94, 0.08) 0%, var(--card) 72%);
+    }
+    .home-tile-row1 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-width: 0;
+    }
+    .home-tile-ident {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex: 1;
+    }
+    .home-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: rgba(148, 163, 184, 0.42);
+    }
+    .home-dot.working { background: var(--ok); box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.24); }
+    .home-dot.waiting { background: #818cf8; }
+    .home-dot.interrupted { background: var(--danger); box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.24); }
+    .home-dot.needs_you { background: var(--warn); box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.24); }
+    .home-dot.just_done { background: #16a34a; }
+    .home-dot.closable { background: rgba(139, 92, 246, 0.8); }
+    .home-tile-name {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .home-tile-ctx {
+      font-size: 10px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+      color: var(--muted);
+      letter-spacing: -0.1px;
+    }
+    .home-tile-ctx.warn { color: #60a5fa; }
+    .home-tile-ctx.high { color: var(--warn); }
+    .home-tile-ctx.critical { color: var(--danger); font-weight: 700; }
+    .home-tile-ctx.compact { color: #22c55e; }
+    .home-tile-ctx.clean { opacity: 0.45; font-weight: 500; }
+
+    /* Ultra-thin bottom context meter bar */
+    .home-ctx-meter {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      background: rgba(148, 163, 184, 0.08);
+      pointer-events: none;
+    }
+    .home-ctx-fill {
+      height: 100%;
+      border-radius: 0 2px 2px 0;
+      background: rgba(148, 163, 184, 0.35);
+      transition: width 0.25s ease;
+    }
+    .home-ctx-fill.warn { background: rgba(59, 130, 246, 0.72); }
+    .home-ctx-fill.high { background: rgba(245, 158, 11, 0.85); }
+    .home-ctx-fill.critical { background: rgba(239, 68, 68, 0.92); }
+    .home-ctx-fill.compact { background: rgba(34, 197, 94, 0.75); }
+
+    .home-tile-row2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+      min-height: 17px;
+      min-width: 0;
+    }
+    .home-tile-snippet {
+      font-size: 10.5px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+      min-width: 0;
+    }
+    .home-tile-snippet.live { color: #22c55e; font-weight: 500; }
+    .home-tile-snippet.waiting { color: #818cf8; font-weight: 500; }
+    .home-tile-snippet.danger { color: var(--danger); font-weight: 500; }
+    .home-tile-snippet.warn { color: var(--warn); font-weight: 500; }
+    .home-tile-snippet.done { color: #16a34a; font-weight: 500; }
+
+    .home-tile-ops {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .home-mini-op {
+      appearance: none;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 4.5px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--muted);
+      font-size: 9.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
+    }
+    .home-mini-op.hover-reveal {
+      display: none;
+    }
+    .home-tile:hover .home-mini-op.hover-reveal,
+    .home-tile:focus-within .home-mini-op.hover-reveal,
+    .home-mini-op.hover-reveal.keep-visible {
+      display: inline-flex;
+    }
+    .home-mini-op:hover:not(:disabled) {
+      background: var(--card-hover);
+      color: var(--fg);
+      border-color: rgba(148, 163, 184, 0.45);
+    }
+    .home-mini-op.primary {
+      border-color: var(--accent-blue-border);
+      background: var(--accent-blue-bg);
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+    .home-mini-op.danger {
+      border-color: rgba(239, 68, 68, 0.48);
+      background: rgba(239, 68, 68, 0.16);
+      color: var(--danger);
+      font-weight: 600;
+    }
+    .home-mini-op.subbadge {
+      border-color: rgba(148, 163, 184, 0.22);
+      background: rgba(148, 163, 184, 0.09);
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .home-mini-op.subbadge.live {
+      border-color: rgba(34, 197, 94, 0.35);
+      background: rgba(34, 197, 94, 0.13);
+      color: #22c55e;
+      font-weight: 600;
+    }
+    .home-mini-op.subbadge.urgent {
+      border-color: rgba(245, 158, 11, 0.42);
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--warn);
+      font-weight: 600;
+    }
+    .home-mini-op.subbadge.active {
+      border-color: var(--accent-blue-border);
+      background: var(--accent-blue-bg);
+      color: var(--accent-blue);
+      font-weight: 600;
+    }
+    .home-mini-op:disabled { opacity: 0.45; cursor: default; }
+
+    /* Sub-session Section Header & Parent Filter Pill */
+    .sub-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 1px 1px 0;
+      flex-shrink: 0;
+    }
+    .sub-section-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 650;
+      letter-spacing: 0.15px;
+      color: var(--fg);
+    }
+    .sub-section-title svg { width: 11.5px; height: 11.5px; color: var(--muted); }
+    .sub-section-sub {
+      font-size: 10px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .parent-filter-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      border: 1px solid var(--accent-blue-border);
+      background: var(--accent-blue-bg);
+      color: var(--accent-blue);
+      font-size: 11px;
+      font-weight: 500;
+      flex-shrink: 0;
+    }
+    .parent-filter-bar.show { display: flex; }
+    .origin-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 9.5px;
+      font-weight: 500;
+      color: var(--muted);
+      background: rgba(148, 163, 184, 0.13);
+      white-space: nowrap;
+      max-width: 110px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
   </style>
 </head>
 <body>
@@ -1181,45 +1630,71 @@
       </div>
     </div>
 
-    <div class="kpi-grid">
-      <button class="kpi all selected" data-filter="all" title="查看全部活跃与可清理会话">
-        <span id="kpiAll" class="kpi-num">0</span>
-        <span class="kpi-label">全部</span>
-      </button>
-      <button class="kpi interrupted" data-filter="interrupted">
-        <span id="kpiInterrupted" class="kpi-num">0</span>
-        <span class="kpi-label">异常</span>
-      </button>
-      <button class="kpi needs" data-filter="needs_you">
-        <span id="kpiNeeds" class="kpi-num">0</span>
-        <span class="kpi-label">待确认</span>
-      </button>
-      <button class="kpi working" data-filter="working" title="当前真正在干活的 Bot / Worker（不含已有活跃子任务的等待回流父级；独立等待回流任务也会归入此栏）">
-        <span id="kpiWorking" class="kpi-num">0</span>
-        <span id="kpiWorkingLabel" class="kpi-label">进行中</span>
-      </button>
-      <button class="kpi just-done" data-filter="just_done" title="上次进行中、未标记已读的已完成主对话（15 分钟内标「刚完成」，超时显示具体完成时间）">
-        <span id="kpiJustDone" class="kpi-num">0</span>
-        <span class="kpi-label">新完成</span>
-      </button>
-      <button class="kpi closable" data-filter="closable" title="已完成的可关闭支线/Worker，以及带上下文可清空重开的闲置主会话">
-        <span id="kpiClosable" class="kpi-num">0</span>
-        <span class="kpi-label">可清理</span>
-      </button>
-    </div>
-
     <div id="toast" class="toast"></div>
 
     <!-- Default: Responsive Workspace (Wide >=560px: Left Detail/Subtask Pane + Right List; Narrow: In-place Accordion) -->
     <div id="workspaceSplit" class="workspace-split open">
       <aside id="sideInspector" class="side-inspector" aria-label="任务详情与子任务"></aside>
       <div id="listShell" class="list-shell">
+        <section id="homeDock" class="home-dock hidden" aria-label="Bot 主会话"></section>
+
+        <div id="subSectionHead" class="sub-section-head">
+          <span class="sub-section-title">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 3v12" />
+              <circle cx="18" cy="6" r="3" />
+              <circle cx="6" cy="18" r="3" />
+              <path d="M18 9a9 9 0 0 1-9 9" />
+            </svg>
+            <span>子会话 / Worker</span>
+          </span>
+          <span id="subSectionHint" class="sub-section-sub">不含常驻主会话</span>
+        </div>
+
+        <div class="kpi-grid">
+          <button class="kpi all selected" data-filter="all" title="查看全部子会话与 Worker">
+            <span id="kpiAll" class="kpi-num">0</span>
+            <span class="kpi-label">全部</span>
+          </button>
+          <button class="kpi interrupted" data-filter="interrupted" title="异常中断的子会话与 Worker">
+            <span id="kpiInterrupted" class="kpi-num">0</span>
+            <span class="kpi-label">异常</span>
+          </button>
+          <button class="kpi needs" data-filter="needs_you" title="等待你确认的子会话与 Worker">
+            <span id="kpiNeeds" class="kpi-num">0</span>
+            <span class="kpi-label">待确认</span>
+          </button>
+          <button class="kpi working" data-filter="working" title="当前真正在干活的子会话 / Worker（含独立等待回流子任务）">
+            <span id="kpiWorking" class="kpi-num">0</span>
+            <span id="kpiWorkingLabel" class="kpi-label">进行中</span>
+          </button>
+          <button class="kpi just-done" data-filter="just_done" title="上次进行中、未标记已读的已完成子会话">
+            <span id="kpiJustDone" class="kpi-num">0</span>
+            <span class="kpi-label">新完成</span>
+          </button>
+          <button class="kpi closable" data-filter="closable" title="已完成的可关闭子会话与 Worker（不含常驻主会话）">
+            <span id="kpiClosable" class="kpi-num">0</span>
+            <span class="kpi-label">可关闭</span>
+          </button>
+        </div>
+
+        <div id="parentFilterBar" class="parent-filter-bar">
+          <span id="parentFilterText"></span>
+          <button type="button" class="mini-btn" data-action="clearParentFilter">显示全部子会话</button>
+        </div>
+
         <div class="toolbar">
-          <input id="searchInput" class="search" type="search" placeholder="搜 Bot / 任务..." />
-          <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的会话">批量重试 (0)</button>
-          <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认对话">去处理下一条</button>
-          <button id="btnAckAllDone" class="batch-retry-btn" title="将所有未读完成提醒标记为已读">全部已读</button>
-          <button id="btnBatchClose" class="batch-btn" title="打开二级确认框：批量关闭支线/Worker，可选同时清空闲置主会话">批量清理 (0)</button>
+          <div class="search-wrap">
+            <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input id="searchInput" class="search" type="search" placeholder="搜子会话 / Worker / Bot..." />
+          </div>
+          <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的子会话">批量重试 (0)</button>
+          <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认子会话">去处理下一条</button>
+          <button id="btnAckAllDone" class="batch-retry-btn" title="将所有未读完成子会话标记为已读">全部已读</button>
+          <button id="btnBatchClose" class="batch-btn" title="打开确认框：批量关闭已完成的子会话与 Worker（不影响主会话）">批量关闭 (0)</button>
         </div>
         <div id="treeContent" style="display:flex;flex-direction:column;gap:8px;padding-bottom:4px">
           <div class="empty">正在扫描所有 Bot 对话状态...</div>
@@ -1241,7 +1716,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.11.0</span>
+            <span id="setCurrentVer">v2.13.0</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1321,34 +1796,34 @@
     </div>
 
     <div class="footer">
-      <span id="footerInfo">8 Bot · 实时监测中</span>
-      <span id="footerTime">v2.11.0</span>
+      <span id="footerInfo">主会话 · 子会话监测中</span>
+      <span id="footerTime">v2.13.0</span>
     </div>
   </div>
   <div id="batchConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
     <div class="modal-card">
       <div class="modal-head">
-        <span id="batchModalTitle" class="modal-title">确认批量清理</span>
+        <span id="batchModalTitle" class="modal-title">确认批量操作</span>
         <button id="btnCloseBatchModal" class="mini-btn" type="button" title="取消">✕</button>
       </div>
       <div id="modalSideSection" class="modal-section">
         <label class="modal-check-row">
           <input id="chkCleanSide" type="checkbox" checked />
-          <span id="modalSideTitle">关闭已完成支线与 Worker（0 条）</span>
+          <span id="modalSideTitle">关闭已完成子会话与 Worker（0 条）</span>
         </label>
-        <div id="modalSideSub" class="modal-sub">通过 Orca 原生接口并发静默关闭，不丢失对话历史</div>
+        <div id="modalSideSub" class="modal-sub">优先通过 Orca 原生接口并发静默关闭，保留对话历史，不影响主会话</div>
       </div>
       <div id="modalHomeSection" class="modal-section">
         <label class="modal-check-row">
           <input id="chkCleanHomes" type="checkbox" />
-          <span id="modalHomeTitle">同时清空有上下文的闲置主会话（0 个）</span>
+          <span id="modalHomeTitle">全选有上下文的闲置主会话（0 个）</span>
         </label>
         <div class="modal-sub">保留 SOUL 与 MEMORY，旧主会话归档到历史，原地换出 0 上下文全新主会话</div>
         <div id="modalHomeBotChips" class="modal-bot-chips"></div>
       </div>
       <div class="modal-actions">
         <button id="btnCancelBatchModal" class="set-btn" type="button">取消</button>
-        <button id="btnConfirmBatchModal" class="set-btn danger" type="button">确认清理</button>
+        <button id="btnConfirmBatchModal" class="set-btn danger" type="button">确认执行</button>
       </div>
     </div>
   </div>
@@ -1360,20 +1835,24 @@
       view: 'list',
       filterBucket: 'all',
       query: '',
+      parentBotFilter: null,
       showAllClosableItems: false,
-      homeIdleExpanded: false,
+      homeDockCollapsed: false,
       closingKeys: new Set(),
       retryingKeys: new Set(),
       resettingHomeKeys: new Set(),
       confirmResetHomeKey: null,
       confirmResetHomeTimer: null,
       batchModalOpen: false,
+      batchModalMode: 'side',
       batchModalSideKeys: [],
       batchModalSideSelected: true,
       batchModalHomeEntries: [],
       batchModalSelectedHomes: new Set(),
       matchedClosableSideKeys: [],
       matchedClosableHomeEntries: [],
+      matchedSubInterruptedKeys: [],
+      matchedSubJustDoneKeys: [],
       batchRetrying: false,
       refreshing: false,
       checkingUpdate: false,
@@ -1383,6 +1862,7 @@
       updateInfo: null,
       approveCmd: '',
       batchProgress: { running: false, current: 0, total: 0, title: '' },
+      lastHomeDockHtml: '',
       lastTreeHtml: '',
       lastWideHtml: '',
       lastRefreshHtml: '',
@@ -1816,7 +2296,7 @@
           savedAt: Date.now(),
           snapshot: state.snapshot,
           filterBucket: state.filterBucket,
-          homeIdleExpanded: state.homeIdleExpanded,
+          homeDockCollapsed: state.homeDockCollapsed,
           showAllClosableItems: state.showAllClosableItems,
         }));
       } catch {
@@ -1832,7 +2312,7 @@
         if (!parsed || !parsed.snapshot || Date.now() - (parsed.savedAt || 0) > 10 * 60 * 1000) return false;
         state.snapshot = parsed.snapshot;
         if (typeof parsed.filterBucket === 'string') state.filterBucket = parsed.filterBucket;
-        state.homeIdleExpanded = Boolean(parsed.homeIdleExpanded);
+        state.homeDockCollapsed = Boolean(parsed.homeDockCollapsed);
         state.showAllClosableItems = Boolean(parsed.showAllClosableItems);
         return true;
       } catch {
@@ -2032,6 +2512,12 @@
       }
 
       const metricTags = [];
+      const originBotLabel = e.delegatedFrom
+        ? shortNameOf(e.delegatedFrom)
+        : (e._originHomeShortName || '');
+      if (!e.isHome && originBotLabel) {
+        metricTags.push(`<span class="origin-pill" title="派发来源：${esc(originBotLabel)}">← ${esc(originBotLabel)}</span>`);
+      }
       if (e.itemNumber) {
         if (e.itemStatus === 'needs_you') {
           metricTags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)}</span>`);
@@ -2045,9 +2531,9 @@
       if (ctxTag) metricTags.push(ctxTag);
 
       const subInfoParts = [];
-      if (e.delegatedFrom) {
+      if (!originBotLabel && e.delegatedFrom) {
         subInfoParts.push(`来自 ${shortNameOf(e.delegatedFrom)}`);
-      } else if (e.delegatedFromSessionId && e.isBot && !isWorker) {
+      } else if (!originBotLabel && e.delegatedFromSessionId && e.isBot && !isWorker) {
         subInfoParts.push('同 Bot 子会话');
       }
       if ((e.turnCount || 0) > 1) {
@@ -2099,6 +2585,227 @@
       `;
     }
 
+    function renderHomeTileCtx(e) {
+      if (!e) return '<span class="home-tile-ctx clean">空闲</span>';
+      if (e.justCompacted) return '<span class="home-tile-ctx compact" title="刚刚完成上下文压缩">已压缩</span>';
+      if (typeof e.contextTokens !== 'number' || e.contextTokens <= 0) {
+        return '<span class="home-tile-ctx clean">0k</span>';
+      }
+      const lvl = e.contextLevel || 'ok';
+      const cls = lvl === 'critical' ? 'critical' : (lvl === 'high' ? 'high' : (lvl === 'warn' ? 'warn' : ''));
+      const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
+      const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
+      const tip = `上下文占用：${fmtTokens(e.contextTokens)}${winStr}${pctStr}`;
+      return `<span class="home-tile-ctx ${cls}" title="${esc(tip)}">${esc(fmtTokens(e.contextTokens))}</span>`;
+    }
+
+    function isHomeResettable(e) {
+      return Boolean(
+        e &&
+        e.isBot &&
+        e.isHome &&
+        e.hasHomeContext &&
+        !e.waitingOnChildren &&
+        e.bucket !== 'working' &&
+        e.bucket !== 'needs_you' &&
+        e.itemStatus !== 'needs_you' &&
+        e.itemStatus !== 'waiting'
+      );
+    }
+
+    function renderHomeCtxMeter(e) {
+      if (!e) return '';
+      if (e.justCompacted) {
+        return '<div class="home-ctx-meter"><div class="home-ctx-fill compact" style="width:18%"></div></div>';
+      }
+      const tokens = typeof e.contextTokens === 'number' ? e.contextTokens : 0;
+      if (tokens <= 0) return '';
+      const pct = Math.min(100, Math.max(8, Math.round((tokens / 250000) * 100)));
+      const lvl = e.contextLevel || 'ok';
+      const cls = lvl === 'critical' ? 'critical' : (lvl === 'high' ? 'high' : (lvl === 'warn' ? 'warn' : ''));
+      return `<div class="home-ctx-meter"><div class="home-ctx-fill ${cls}" style="width:${pct}%"></div></div>`;
+    }
+
+    function renderHomeDock(botNodes, homeEntryByBot, homeChildStatsByBot, q) {
+      const dockEl = $('homeDock');
+      if (!dockEl) return { homeCount: 0, homeHeavyCount: 0, homeResettableCount: 0 };
+      if (!Array.isArray(botNodes) || botNodes.length === 0) {
+        dockEl.classList.add('hidden');
+        if (state.lastHomeDockHtml !== '') {
+          state.lastHomeDockHtml = '';
+          dockEl.innerHTML = '';
+        }
+        return { homeCount: 0, homeHeavyCount: 0, homeResettableCount: 0 };
+      }
+      dockEl.classList.remove('hidden');
+      dockEl.classList.toggle('collapsed', Boolean(state.homeDockCollapsed));
+
+      let interruptedN = 0;
+      let needsN = 0;
+      let workingN = 0;
+      let waitingN = 0;
+      let justDoneN = 0;
+      let heavyN = 0;
+      const resettableHomes = [];
+
+      const wideMode = isWideLayout();
+      const tilesHtml = botNodes.map((bNode) => {
+        const e = homeEntryByBot.get(bNode.name) || null;
+        if (e) hoverEntryMap.set(e.key, e);
+        const childStat = homeChildStatsByBot.get(bNode.name) || { count: 0, activeCount: 0, urgentCount: 0 };
+
+        const activeWork = e ? isActivelyWorking(e) : false;
+        const waitingParent = e ? isWaitingParent(e) : false;
+        const isInterrupted = e?.bucket === 'interrupted';
+        const isNeeds = e?.bucket === 'needs_you';
+        const isJustDone = e?.bucket === 'just_done';
+        const hasCtx = Boolean(e?.hasHomeContext);
+        const isHeavy = Boolean(e && (e.contextLevel === 'high' || e.contextLevel === 'critical'));
+
+        if (isInterrupted) interruptedN++;
+        else if (isNeeds) needsN++;
+        else if (activeWork) workingN++;
+        else if (waitingParent) waitingN++;
+        else if (isJustDone) justDoneN++;
+        if (isHeavy) heavyN++;
+        if (isHomeResettable(e)) resettableHomes.push(e);
+
+        let tileStateCls = '';
+        let dotCls = '';
+        let snippetText = '空闲';
+        let snippetCls = '';
+        if (isInterrupted) {
+          tileStateCls = ' interrupted';
+          dotCls = ' interrupted';
+          snippetText = e.interruptReason ? `⚠ ${e.interruptReason}` : '⚠ 异常中断';
+          snippetCls = ' danger';
+        } else if (isNeeds) {
+          tileStateCls = ' needs_you';
+          dotCls = ' needs_you';
+          snippetText = `待确认 · ${resolveHumanTitle(e)}`;
+          snippetCls = ' warn';
+        } else if (activeWork) {
+          tileStateCls = ' active-working';
+          dotCls = ' working';
+          snippetText = e.toolName ? `⚡ ${e.toolName}` : `⚡ ${resolveHumanTitle(e)}`;
+          snippetCls = ' live';
+        } else if (waitingParent) {
+          tileStateCls = ' waiting-parent';
+          dotCls = ' waiting';
+          snippetText = childStat.count > 0 ? `⏳ 等 ${childStat.count} 子回流` : '⏳ 等待回流';
+          snippetCls = ' waiting';
+        } else if (isJustDone) {
+          tileStateCls = ' just_done';
+          dotCls = ' just_done';
+          snippetText = `✓ ${resolveHumanTitle(e)}`;
+          snippetCls = ' done';
+        } else if (hasCtx) {
+          dotCls = ' closable';
+          const hTitle = resolveHumanTitle(e);
+          snippetText = hTitle && hTitle !== '主对话' ? hTitle : (e.lastMessage || '有上下文');
+        }
+
+        const homeKey = e?.key || `home:${bNode.name}`;
+        const isPreviewing = Boolean(wideMode && e && state.wideActiveKey === e.key);
+        const searchDim = Boolean(q && !(
+          bNode.shortName.toLowerCase().includes(q) ||
+          bNode.name.toLowerCase().includes(q) ||
+          (e && matchesSearchQuery(e, q))
+        ));
+
+        const ops = [];
+        if (childStat.count > 0) {
+          const isFiltering = state.parentBotFilter === bNode.name;
+          const subBadgeCls = isFiltering
+            ? ' active'
+            : (childStat.urgentCount > 0 ? ' urgent' : (childStat.activeCount > 0 ? ' live' : ''));
+          const subTip = isFiltering
+            ? `正在筛选 ${bNode.shortName} 的子会话，点击取消筛选`
+            : `筛选下方列表，仅查看 ${bNode.shortName} 相关 ${childStat.count} 条子会话`;
+          ops.push(`<button type="button" class="home-mini-op subbadge${subBadgeCls}" data-action="filterByParent" data-bot="${esc(bNode.name)}" title="${esc(subTip)}">↳${childStat.count}</button>`);
+        }
+        if (isInterrupted && e) {
+          const isRetrying = state.retryingKeys.has(e.key);
+          ops.push(`<button type="button" class="home-mini-op primary"${isRetrying ? ' disabled' : ''} data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}" title="唤醒重试该主会话">${isRetrying ? '…' : '重试'}</button>`);
+        } else if (isJustDone && e) {
+          ops.push(`<button type="button" class="home-mini-op primary" data-action="ackOne" data-key="${esc(e.key)}" title="标记该主会话为已读">已读</button>`);
+        } else if (isHomeResettable(e)) {
+          const isResetting = state.resettingHomeKeys.has(homeKey);
+          const isConfirming = state.confirmResetHomeKey === homeKey;
+          const keepCls = (isConfirming || isResetting) ? ' keep-visible' : '';
+          const btnCls = isConfirming ? `home-mini-op danger hover-reveal${keepCls}` : `home-mini-op hover-reveal${keepCls}`;
+          const btnLabel = isResetting ? '…' : (isConfirming ? '确认?' : '清空');
+          const btnTip = isConfirming
+            ? '再次点击确认：归档旧主会话历史，原地换出 0 上下文全新主会话（保留 SOUL 与 MEMORY）'
+            : '清空该 Bot 主会话上下文并换出全新空白主会话（旧记录保留在历史中，需二次确认）';
+          ops.push(`<button type="button" class="${btnCls}"${isResetting ? ' disabled' : ''} data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(bNode.name)}" title="${esc(btnTip)}">${btnLabel}</button>`);
+        }
+
+        const hoverAttr = e ? ` data-hover-entry="${esc(e.key)}"` : '';
+        return `
+          <div class="home-tile${tileStateCls}${isPreviewing ? ' is-previewing' : ''}${searchDim ? ' search-dim' : ''}"${hoverAttr} data-action="focus" data-key="${esc(e?.key || '')}" data-ws="${esc(e?.workspaceId || bNode.workspaceId)}" data-sid="${esc(e?.sessionId || '')}" data-bot="${esc(bNode.name)}">
+            ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
+            <div class="home-tile-row1">
+              <div class="home-tile-ident">
+                <span class="home-dot${dotCls}"></span>
+                <span class="home-tile-name" title="${esc(bNode.shortName)}">${esc(bNode.shortName)}</span>
+              </div>
+              ${renderHomeTileCtx(e)}
+            </div>
+            <div class="home-tile-row2">
+              <span class="home-tile-snippet${snippetCls}" title="${esc(snippetText)}">${esc(snippetText)}</span>
+              ${ops.length > 0 ? `<div class="home-tile-ops">${ops.join('')}</div>` : ''}
+            </div>
+            ${renderHomeCtxMeter(e)}
+          </div>
+        `;
+      }).join('');
+
+      state.matchedClosableHomeEntries = resettableHomes;
+
+      const pills = [];
+      if (interruptedN > 0) pills.push(`<span class="home-summary-pill danger">${interruptedN} 异常</span>`);
+      if (needsN > 0) pills.push(`<span class="home-summary-pill warn">${needsN} 待确认</span>`);
+      if (workingN > 0) pills.push(`<span class="home-summary-pill live">${workingN} 进行中</span>`);
+      else if (waitingN > 0) pills.push(`<span class="home-summary-pill warn">${waitingN} 等回流</span>`);
+      if (justDoneN > 0) pills.push(`<span class="home-summary-pill done">${justDoneN} 新完成</span>`);
+      if (heavyN > 0) pills.push(`<span class="home-summary-pill heavy">${heavyN} 重上下文</span>`);
+
+      const homeBatchRunning = state.batchProgress.running && state.batchModalMode === 'home';
+      const showHomeBatchBtn = homeBatchRunning || resettableHomes.length > 0;
+      const batchBtnHtml = showHomeBatchBtn
+        ? `<button type="button" class="home-batch-btn${homeBatchRunning ? ' running' : ''}" data-action="openHomeBatchModal" title="${homeBatchRunning ? '点击中止批量清空' : `批量选择清空 ${resettableHomes.length} 个有上下文的闲置主会话（不影响子会话）`}">${homeBatchRunning ? `停止 (${state.batchProgress.current}/${state.batchProgress.total})` : `批量清空 (${resettableHomes.length})`}</button>`
+        : '';
+
+      const nextDockHtml = `
+        <div class="home-dock-head">
+          <div class="home-dock-left">
+            <button type="button" class="home-dock-toggle" data-action="toggleHomeDock" title="${state.homeDockCollapsed ? '点击展开 6 个 Bot 主会话' : '点击收起主会话区'}">
+              ${svgChevron(!state.homeDockCollapsed)}
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+              <span>主会话</span>
+              <span class="home-dock-count">${botNodes.length}</span>
+            </button>
+            ${pills.length > 0 ? `<span class="home-dock-pills">${pills.join('')}</span>` : ''}
+          </div>
+          <div class="home-dock-actions">
+            ${batchBtnHtml}
+          </div>
+        </div>
+        ${state.homeDockCollapsed ? '' : `<div class="home-grid">${tilesHtml}</div>`}
+      `;
+
+      if (nextDockHtml !== state.lastHomeDockHtml) {
+        state.lastHomeDockHtml = nextDockHtml;
+        dockEl.innerHTML = nextDockHtml;
+      }
+      return {
+        homeCount: botNodes.length,
+        homeHeavyCount: heavyN,
+        homeResettableCount: resettableHomes.length,
+      };
+    }
+
     let hoverTreeChildrenMap = new Map();
 
     function renderTreeList(snap) {
@@ -2106,15 +2813,6 @@
       hoverTreeChildrenMap = new Map();
       const q = state.query.trim().toLowerCase();
       const allEntriesRaw = snap.entries || [];
-
-      const matchesFilter = (e) => {
-        if (state.filterBucket === 'working') {
-          if (!isActivelyWorking(e)) return false;
-        } else if (state.filterBucket !== 'all' && e.bucket !== state.filterBucket) {
-          return false;
-        }
-        return matchesSearchQuery(e, q);
-      };
 
       // 1. Deduplicate all entries globally by key & collect permanent Bots directly from entries
       const uniqueEntries = [];
@@ -2136,68 +2834,121 @@
       };
       const botNodes = Array.from(botMetaByName.values()).sort((a, b) => botSortKeyOf(a.name).localeCompare(botSortKeyOf(b.name)));
       const botNameSet = new Set(botNodes.map((b) => b.name));
+      const isHomeEntry = (e) => Boolean(e && e.isBot && e.isHome && botNameSet.has(e.name));
 
-      // 2. Build exact multi-level parent -> children delegation tree (surfaced interactively in hover popover)
-      const childrenByParentKey = new Map();
-      const parentOfKey = new Map();
-      const assistingMap = new Map(); // calleeBotName -> Set<callerShortName>
       const homeEntryByBot = new Map();
-
       for (const e of uniqueEntries) {
-        if (e.isBot && e.isHome && botNameSet.has(e.name)) {
+        if (isHomeEntry(e)) {
           homeEntryByBot.set(e.name, e);
         }
       }
 
-      const wouldCycle = (childKey, candidateParentKey) => {
+      // 2. Build TWO lineage graphs:
+      //    (a) Full hover graph (includes Home -> sub-session links so hovering a Home tile shows all its spawned sub-tasks)
+      //    (b) Sub-session-only tree (detaches sub-sessions from Home Chats so sub-sessions stand cleanly in the Sub-session area!)
+      const fullChildrenByParentKey = new Map();
+      const fullParentOfKey = new Map();
+      const subChildrenByParentKey = new Map();
+      const subParentOfKey = new Map();
+      const originHomeBotByKey = new Map(); // sub-entry key -> root Home bot name (for ↳N子 badge & parent filter)
+
+      const wouldCycle = (parentMap, childKey, candidateParentKey) => {
         let cur = candidateParentKey;
         let guard = 0;
         while (cur && guard < 12) {
           if (cur === childKey) return true;
-          cur = parentOfKey.get(cur);
+          cur = parentMap.get(cur);
           guard++;
         }
         return false;
       };
 
-      const attachChild = (parentKey, child) => {
-        parentOfKey.set(child.key, parentKey);
-        const arr = childrenByParentKey.get(parentKey) || [];
-        arr.push(child);
-        childrenByParentKey.set(parentKey, arr);
-      };
-
       for (const e of uniqueEntries) {
+        e._originHomeShortName = '';
         const fromSid = e.delegatedFromSessionId ? e.delegatedFromSessionId.toLowerCase() : null;
         const exactParent = fromSid ? bySessionId.get(fromSid) : null;
         if (!exactParent || exactParent.key === e.key) continue;
 
-        const shouldNest = !e.isHome || (e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted');
-        if (shouldNest && !wouldCycle(e.key, exactParent.key)) {
-          attachChild(exactParent.key, e);
-          if (e.isBot && e.delegatedFrom && botNameSet.has(e.name)) {
-            const s = assistingMap.get(e.name) || new Set();
-            s.add(shortNameOf(e.delegatedFrom));
-            assistingMap.set(e.name, s);
+        const shouldNestFull = !isHomeEntry(e) || (e.bucket === 'working' || e.bucket === 'needs_you' || e.bucket === 'interrupted');
+        if (shouldNestFull && !wouldCycle(fullParentOfKey, e.key, exactParent.key)) {
+          fullParentOfKey.set(e.key, exactParent.key);
+          const arr = fullChildrenByParentKey.get(exactParent.key) || [];
+          arr.push(e);
+          fullChildrenByParentKey.set(exactParent.key, arr);
+        }
+
+        // Sub-session-only nesting: ONLY nest sub -> sub (never swallow sub-sessions into Home Chats)
+        if (!isHomeEntry(e)) {
+          if (isHomeEntry(exactParent)) {
+            originHomeBotByKey.set(e.key, exactParent.name);
+            e._originHomeShortName = shortNameOf(exactParent.name);
+          } else if (!wouldCycle(subParentOfKey, e.key, exactParent.key)) {
+            subParentOfKey.set(e.key, exactParent.key);
+            const arr = subChildrenByParentKey.get(exactParent.key) || [];
+            arr.push(e);
+            subChildrenByParentKey.set(exactParent.key, arr);
           }
         }
       }
 
-      // Sort each parent's direct children stably & publish for interactive hover tree
-      for (const [pk, arr] of childrenByParentKey.entries()) {
+      // Fallback origin attribution via delegatedFrom when delegatedFromSessionId wasn't matched to a live Home entry
+      for (const e of uniqueEntries) {
+        if (isHomeEntry(e) || originHomeBotByKey.has(e.key)) continue;
+        if (e.delegatedFrom && botNameSet.has(e.delegatedFrom)) {
+          originHomeBotByKey.set(e.key, e.delegatedFrom);
+        }
+      }
+
+      // Sort full children & publish for interactive hover/sideInspector tree
+      for (const [pk, arr] of fullChildrenByParentKey.entries()) {
         arr.sort((a, b) => (entrySortScore(a) - entrySortScore(b)) || (entrySortAnchor(b) - entrySortAnchor(a)) || a.key.localeCompare(b.key));
         hoverTreeChildrenMap.set(pk, arr);
       }
+      for (const [, arr] of subChildrenByParentKey.entries()) {
+        arr.sort((a, b) => (entrySortScore(a) - entrySortScore(b)) || (entrySortAnchor(b) - entrySortAnchor(a)) || a.key.localeCompare(b.key));
+      }
 
-      const collectDescendants = (entryKey, seen = new Set()) => {
+      const collectSubDescendants = (entryKey, seen = new Set()) => {
         const res = [];
-        for (const ch of childrenByParentKey.get(entryKey) || []) {
+        for (const ch of subChildrenByParentKey.get(entryKey) || []) {
           if (seen.has(ch.key)) continue;
           seen.add(ch.key);
           res.push(ch);
-          res.push(...collectDescendants(ch.key, seen));
+          res.push(...collectSubDescendants(ch.key, seen));
         }
         return res;
+      };
+
+      const resolveOriginHomeBot = (entry) => {
+        let cur = entry;
+        let guard = 0;
+        while (cur && guard < 12) {
+          if (originHomeBotByKey.has(cur.key)) return originHomeBotByKey.get(cur.key);
+          const pk = subParentOfKey.get(cur.key);
+          if (!pk) break;
+          cur = byKey.get(pk);
+          guard++;
+        }
+        if (entry && entry.isBot && !entry.isHome && botNameSet.has(entry.name)) {
+          return entry.name;
+        }
+        return null;
+      };
+
+      // Clear stale parentBotFilter if that bot no longer exists
+      if (state.parentBotFilter && !botNameSet.has(state.parentBotFilter)) {
+        state.parentBotFilter = null;
+      }
+
+      // Compute per-Home spawned sub-session stats (root sub-items + their descendants)
+      const homeChildStatsByBot = new Map();
+      const bumpHomeStat = (botName, nodes) => {
+        if (!botName) return;
+        const st = homeChildStatsByBot.get(botName) || { count: 0, activeCount: 0, urgentCount: 0 };
+        st.count += 1;
+        if (nodes.some(isActivelyWorking)) st.activeCount += 1;
+        if (nodes.some((n) => n.bucket === 'interrupted' || n.bucket === 'needs_you')) st.urgentCount += 1;
+        homeChildStatsByBot.set(botName, st);
       };
 
       const isIdleOrClosableNode = (n) => n.bucket === 'closable' || (n.isHome && n.bucket === 'home_idle');
@@ -2209,8 +2960,6 @@
         const activeWorkingCount = allNodes.filter(isActivelyWorking).length;
         const hasActiveWork = activeWorkingCount > 0;
         const hasWaitingParent = allNodes.some(isWaitingParent);
-        // Pure waiting-on-reply root task (no actively working child, not interrupted/needs_you):
-        // must remain visible & counted under `进行中` (`等回流`) so no task in `全部` ever disappears from sub-tabs!
         const isWaitingOnly = hasWaitingParent && !hasActiveWork && !hasNeedsYou && !hasInterrupted;
         const allClosable = allNodes.every(isIdleOrClosableNode) && allNodes.some((n) => n.bucket === 'closable');
         const isJustDone =
@@ -2229,7 +2978,8 @@
         };
       };
 
-      const matchesRootTaskFilter = (entry, desc, cls) => {
+      const matchesRootTaskFilter = (entry, desc, cls, originBot) => {
+        if (state.parentBotFilter && originBot !== state.parentBotFilter) return false;
         const queryHit = !q || cls.allNodes.some((n) => matchesSearchQuery(n, q));
         if (!queryHit) return false;
         if (state.filterBucket === 'all') return true;
@@ -2246,53 +2996,38 @@
           return cls.isJustDone;
         }
         if (state.filterBucket === 'closable') {
-          // Only show genuinely closable top-level work items (or idle Home Chats whose bound subtasks are all closable),
-          // NEVER leak an active/working/waiting/needs_you/just_done parent task into the `可关闭` tab!
           return cls.allClosable;
         }
         return entry.bucket === state.filterBucket;
       };
 
       const renderRootWorkItem = (entry) => {
-        const allDesc = collectDescendants(entry.key);
-        // Ensure all descendant entries are indexed for interactive hover & click routing
+        const allDesc = collectSubDescendants(entry.key);
         for (const d of allDesc) hoverEntryMap.set(d.key, d);
         let groupCloseKeys = null;
-        if (allDesc.length > 0) {
-          if (!entry.isHome) {
-            const allNodes = [entry, ...allDesc];
-            const allSafelyClosable = allNodes.every(
-              (n) =>
-                (n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') ||
-                (n.isHome && n.bucket === 'home_idle')
-            );
-            if (allSafelyClosable) {
-              const closableDescKeys = allDesc.filter((d) => !d.isHome && d.bucket === 'closable').map((d) => d.key);
-              if (closableDescKeys.length > 0) {
-                groupCloseKeys = [...closableDescKeys, entry.key];
-              }
-            }
-          } else if (entry.bucket === 'home_idle' || entry.bucket === 'closable') {
-            const allDescClosable = allDesc.every(
-              (n) =>
-                (n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') ||
-                (n.isHome && (n.bucket === 'home_idle' || n.bucket === 'closable'))
-            );
-            if (allDescClosable) {
-              const closableDescKeys = allDesc.filter((d) => !d.isHome && d.bucket === 'closable').map((d) => d.key);
-              if (closableDescKeys.length > 0) {
-                groupCloseKeys = closableDescKeys;
-              }
+        if (allDesc.length > 0 && !entry.isHome) {
+          const allNodes = [entry, ...allDesc];
+          const allSafelyClosable = allNodes.every(
+            (n) =>
+              (n.bucket === 'closable' && !n.isHome && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') ||
+              (n.isHome && n.bucket === 'home_idle')
+          );
+          if (allSafelyClosable) {
+            const closableDescKeys = allDesc.filter((d) => !d.isHome && d.bucket === 'closable').map((d) => d.key);
+            if (closableDescKeys.length > 0) {
+              groupCloseKeys = [...closableDescKeys, entry.key];
             }
           }
         }
         return renderChatItem(entry, Boolean(entry.delegatedFrom || entry.delegatedFromSessionId), groupCloseKeys, allDesc);
       };
 
-      // 3. Collect independent top-level work items (each human session = 1 root work item; all its spawned sub-bots & workers bind inside it!)
+      // 3. Collect PURE sub-session / Worker top-level work items (strictly excluding Bot Home Chats!)
       const activeWorkItems = [];
       const closableWorkItems = [];
-      const shownHomeBots = new Set();
+      const matchedSubClosableKeys = [];
+      const matchedSubInterruptedKeys = [];
+      const matchedSubJustDoneKeys = [];
       let kpiAllRootCount = 0;
       let kpiInterruptedRootCount = 0;
       let kpiNeedsRootCount = 0;
@@ -2302,26 +3037,44 @@
       let kpiClosableRootCount = 0;
 
       for (const e of uniqueEntries) {
-        if (parentOfKey.has(e.key)) continue;
-        const desc = collectDescendants(e.key);
-        const isPlainIdleHome =
-          e.isBot && e.isHome && e.bucket === 'home_idle' && desc.every((d) => d.isHome && d.bucket === 'home_idle');
-        if (isPlainIdleHome) continue;
+        if (isHomeEntry(e)) continue;
+        if (subParentOfKey.has(e.key)) continue;
 
+        const desc = collectSubDescendants(e.key);
         const cls = classifyRootWorkItem(e, desc);
+        const originBot = resolveOriginHomeBot(e);
+        bumpHomeStat(originBot, cls.allNodes);
 
-        // Compute exact unified KPI counts that 1-to-1 match the root work-item list (zero black-hole items!)
-        kpiAllRootCount++;
-        if (cls.hasInterrupted) kpiInterruptedRootCount++;
-        if (cls.hasNeedsYou) kpiNeedsRootCount++;
-        kpiActiveWorkingCount += cls.activeWorkingCount;
-        if (cls.isWaitingOnly) kpiWaitingOnlyRootCount++;
-        if (cls.isJustDone) kpiJustDoneRootCount++;
-        if (cls.allClosable) kpiClosableRootCount++;
+        // Compute KPI counts scoped to current parentBotFilter (if active) so numbers ALWAYS match visible list!
+        const inParentScope = !state.parentBotFilter || originBot === state.parentBotFilter;
+        if (inParentScope) {
+          kpiAllRootCount++;
+          if (cls.hasInterrupted) kpiInterruptedRootCount++;
+          if (cls.hasNeedsYou) kpiNeedsRootCount++;
+          kpiActiveWorkingCount += cls.activeWorkingCount;
+          if (cls.isWaitingOnly) kpiWaitingOnlyRootCount++;
+          if (cls.isJustDone) kpiJustDoneRootCount++;
+          if (cls.allClosable) kpiClosableRootCount++;
+        }
 
-        if (!matchesRootTaskFilter(e, desc, cls)) continue;
+        // Collect actionable sub-session keys matching search & parent scope
+        const queryHitForOps = inParentScope && (!q || cls.allNodes.some((n) => matchesSearchQuery(n, q)));
+        if (queryHitForOps) {
+          for (const n of cls.allNodes) {
+            if (n.isHome) continue;
+            if (n.bucket === 'closable' && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') {
+              matchedSubClosableKeys.push(n.key);
+            }
+            if (n.bucket === 'interrupted') {
+              matchedSubInterruptedKeys.push(n.key);
+            }
+            if (n.bucket === 'just_done') {
+              matchedSubJustDoneKeys.push(n.key);
+            }
+          }
+        }
 
-        if (e.isBot && e.isHome) shownHomeBots.add(e.name);
+        if (!matchesRootTaskFilter(e, desc, cls, originBot)) continue;
 
         let bestScore = 9;
         let sortAnchor = 0;
@@ -2340,7 +3093,62 @@
         else activeWorkItems.push(itemObj);
       }
 
-      // Sync KPI badges with the unified root work-item tree so badge numbers ALWAYS match the visible task cards
+      // Render top separated Home Chats Dock AFTER homeChildStatsByBot is computed
+      const homeStats = renderHomeDock(botNodes, homeEntryByBot, homeChildStatsByBot, q);
+
+      // Update parent filter banner
+      const parentFilterBar = $('parentFilterBar');
+      if (parentFilterBar) {
+        if (state.parentBotFilter) {
+          $('parentFilterText').textContent = `仅显示 ${shortNameOf(state.parentBotFilter)} 相关子会话（${kpiAllRootCount}）`;
+          parentFilterBar.classList.add('show');
+        } else {
+          parentFilterBar.classList.remove('show');
+        }
+      }
+
+      // Update sub-section header hint
+      const subHintEl = $('subSectionHint');
+      if (subHintEl) {
+        subHintEl.textContent = kpiAllRootCount > 0 ? `共 ${kpiAllRootCount} 条` : '当前无活跃子会话';
+      }
+
+      // Sync toolbar action buttons strictly to sub-sessions
+      state.matchedClosableSideKeys = matchedSubClosableKeys;
+      state.matchedClosableKeys = matchedSubClosableKeys;
+      state.matchedSubInterruptedKeys = matchedSubInterruptedKeys;
+      state.matchedSubJustDoneKeys = matchedSubJustDoneKeys;
+
+      const fTab = state.filterBucket;
+      const retryBtn = $('btnBatchRetry');
+      const intCount = matchedSubInterruptedKeys.length;
+      const showRetry = fTab === 'interrupted' && (intCount > 0 || state.batchRetrying);
+      retryBtn.classList.toggle('show', showRetry);
+      retryBtn.disabled = state.batchRetrying || !(intCount > 0);
+      retryBtn.textContent = state.batchRetrying ? '重试中...' : `批量重试 (${intCount})`;
+
+      const nextNeedsBtn = $('btnNextNeeds');
+      nextNeedsBtn.classList.toggle('show', fTab === 'needs_you' && kpiNeedsRootCount > 0);
+
+      const ackBtn = $('btnAckAllDone');
+      ackBtn.classList.toggle('show', fTab === 'just_done' && matchedSubJustDoneKeys.length > 0);
+
+      const batchBtn = $('btnBatchClose');
+      const sideClosableCount = matchedSubClosableKeys.length;
+      const sideBatchRunning = state.batchProgress.running && state.batchModalMode !== 'home';
+      const showBatchClose = sideBatchRunning || (fTab === 'closable' && sideClosableCount > 0);
+      batchBtn.classList.toggle('show', showBatchClose);
+      if (sideBatchRunning) {
+        batchBtn.textContent = `停止 (${state.batchProgress.current}/${state.batchProgress.total})`;
+        batchBtn.disabled = false;
+        batchBtn.title = '点击立即中止批量关闭';
+      } else {
+        batchBtn.textContent = (q || state.parentBotFilter) ? `关闭筛选 (${sideClosableCount})` : `批量关闭 (${sideClosableCount})`;
+        batchBtn.disabled = !(sideClosableCount > 0);
+        batchBtn.title = `批量关闭 ${sideClosableCount} 条已完成子会话与 Worker（不影响主会话）`;
+      }
+
+      // Sync KPI badges strictly with Sub-session root work items
       const kpiWorkingDisplayCount = kpiActiveWorkingCount + kpiWaitingOnlyRootCount;
       const isWorkingWaitingOnly = kpiActiveWorkingCount === 0 && kpiWaitingOnlyRootCount > 0;
       $('kpiAll').textContent = String(kpiAllRootCount);
@@ -2355,6 +3163,7 @@
       }
       document.querySelectorAll('.kpi').forEach((el) => {
         const f = el.getAttribute('data-filter');
+        el.classList.toggle('selected', state.filterBucket === f);
         if (f === 'all') el.classList.toggle('has-items', kpiAllRootCount > 0);
         if (f === 'interrupted') el.classList.toggle('has-items', kpiInterruptedRootCount > 0);
         if (f === 'needs_you') el.classList.toggle('has-items', kpiNeedsRootCount > 0);
@@ -2362,19 +3171,31 @@
           el.classList.toggle('has-items', kpiWorkingDisplayCount > 0);
           el.classList.toggle('waiting-only', isWorkingWaitingOnly);
           el.title = isWorkingWaitingOnly
-            ? `当前有 ${kpiWaitingOnlyRootCount} 条任务处于等待回流`
+            ? `当前有 ${kpiWaitingOnlyRootCount} 条子任务处于等待回流`
             : kpiWaitingOnlyRootCount > 0
-              ? `当前有 ${kpiActiveWorkingCount} 个真正在干活，另有 ${kpiWaitingOnlyRootCount} 条等待回流`
-              : '当前真正在干活的 Bot / Worker（不含等待回流的父级）';
+              ? `当前有 ${kpiActiveWorkingCount} 个子会话/Worker 正在干活，另有 ${kpiWaitingOnlyRootCount} 条等待回流`
+              : '当前真正在干活的子会话 / Worker';
         }
         if (f === 'just_done') el.classList.toggle('has-items', kpiJustDoneRootCount > 0);
         if (f === 'closable') el.classList.toggle('has-items', kpiClosableRootCount > 0);
       });
 
+      // Split footer: clean mid-dot formatting (zero nested parentheses clutter)
+      const homeDetail = homeStats.homeHeavyCount > 0
+        ? ` · ${homeStats.homeHeavyCount} 重上下文`
+        : '';
+      const subParts = [];
+      if (kpiWorkingDisplayCount > 0) subParts.push(`${kpiWorkingDisplayCount} 进行中`);
+      if (kpiClosableRootCount > 0) subParts.push(`${kpiClosableRootCount} 可关闭`);
+      const subDetail = subParts.length > 0 ? ` · ${subParts.join(' / ')}` : '';
+      $('footerInfo').textContent = homeStats.homeCount > 0
+        ? `主 ${homeStats.homeCount}${homeDetail}  |  子 ${kpiAllRootCount}${subDetail}`
+        : `子会话 ${kpiAllRootCount}${subDetail}`;
+
       activeWorkItems.sort((a, b) => (a.bestScore - b.bestScore) || (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
       closableWorkItems.sort((a, b) => (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
 
-      const showAllClosable = state.showAllClosableItems || state.filterBucket === 'closable' || Boolean(q);
+      const showAllClosable = state.showAllClosableItems || state.filterBucket === 'closable' || Boolean(q) || Boolean(state.parentBotFilter);
       const displayedClosable = showAllClosable ? closableWorkItems : closableWorkItems.slice(0, 6);
 
       rootWorkKeys = [
@@ -2393,19 +3214,9 @@
       if (!showAllClosable && closableWorkItems.length > displayedClosable.length) {
         workItemHtmlParts.push(`
           <button class="mini-btn" style="align-self:flex-start;margin-top:2px" data-action="toggleMoreClosable">
-            展开其余 ${closableWorkItems.length - displayedClosable.length} 条可清理工作项 ▾
+            展开其余 ${closableWorkItems.length - displayedClosable.length} 条可关闭子会话 ▾
           </button>
         `);
-      }
-
-      // Collect idle Home entries (Bots whose Home Chat isn't currently an active top-level work item)
-      const idleHomeBots = [];
-      if (state.filterBucket === 'all' && !q) {
-        for (const bNode of botNodes) {
-          if (shownHomeBots.has(bNode.name)) continue;
-          const homeEntry = homeEntryByBot.get(bNode.name) || null;
-          idleHomeBots.push({ bNode, homeEntry });
-        }
       }
 
       const blocks = [];
@@ -2414,57 +3225,19 @@
       } else {
         const emptyText =
           state.filterBucket === 'interrupted'
-            ? '没有异常中断的工作项 👍'
+            ? '没有异常中断的子会话 👍'
             : state.filterBucket === 'needs_you'
-              ? '目前没有待确认的工作项 👍'
+              ? '目前没有待确认的子会话 👍'
               : state.filterBucket === 'just_done'
-                ? '没有未查看的已完成主任务 👍'
+                ? '没有未查看的已完成子会话 👍'
                 : state.filterBucket === 'working'
-                  ? '当前没有正在干活或等待回流的任务'
+                  ? '当前没有正在干活的子会话或 Worker'
                   : state.filterBucket === 'closable'
-                    ? '很干净！没有待清理的支线或主会话 ✨'
-                    : '全员空闲，工作台很干净 ✨';
+                    ? '很干净！没有可关闭的子会话 ✨'
+                    : (state.parentBotFilter
+                      ? `${shortNameOf(state.parentBotFilter)} 当前没有进行中或待关闭的子会话`
+                      : '当前没有子会话或 Worker，常驻主会话已收置上方 ✨');
         blocks.push(`<div class="empty">${emptyText}</div>`);
-      }
-
-      if (idleHomeBots.length > 0 && state.filterBucket === 'all' && !q) {
-        const rows = idleHomeBots.map(({ bNode, homeEntry }) => {
-          const assisting = assistingMap.get(bNode.name);
-          const assistLabel = assisting && assisting.size > 0
-            ? `协助 ${Array.from(assisting).slice(0, 2).join('、')} 中`
-            : '常驻空闲';
-          const idleCtxTag = homeEntry ? renderContextTag(homeEntry) : '';
-          if (homeEntry) hoverEntryMap.set(homeEntry.key, homeEntry);
-          const idleHoverAttr = homeEntry ? ` data-hover-entry="${esc(homeEntry.key)}"` : '';
-          const homeKey = homeEntry?.key || `home:${bNode.name}`;
-          const isResetting = state.resettingHomeKeys.has(homeKey);
-          const isConfirming = state.confirmResetHomeKey === homeKey;
-          const resetBtnCls = isConfirming ? 'mini-btn danger' : 'mini-btn';
-          const resetBtnLabel = isResetting ? '清空中...' : (isConfirming ? '确认清空？' : '清空重开');
-          const resetBtnTip = isConfirming
-            ? '再次点击确认：归档旧主会话历史，原地换出 0 上下文全新主会话（保留 SOUL 与 MEMORY）'
-            : '清空该 Bot 主会话上下文并换出全新空白主会话（旧记录保留在历史中，需二次确认）';
-          return `
-            <div class="tree-item kind-temp"${idleHoverAttr} data-action="focus" data-key="${esc(homeEntry?.key || '')}" data-ws="${esc(homeEntry?.workspaceId || bNode.workspaceId)}" data-sid="${esc(homeEntry?.sessionId || '')}" data-bot="${esc(bNode.name)}">
-              <div class="item-top">
-                <div class="item-title" style="display:flex;align-items:center;gap:5px">${svgKindBadge('home')}<span>${esc(bNode.shortName)}</span>${idleCtxTag}</div>
-                <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
-                  <button class="${resetBtnCls}" style="padding:1px 6px;font-size:10.5px"${isResetting ? ' disabled' : ''} title="${esc(resetBtnTip)}" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(bNode.name)}">${resetBtnLabel}</button>
-                  <span class="badge home_idle">${esc(assistLabel)}</span>
-                </span>
-              </div>
-            </div>
-          `;
-        }).join('');
-        blocks.push(`
-          <div class="fold-box">
-            <div class="fold-head" data-action="toggleHomeIdle">
-              <span style="display:inline-flex;align-items:center;gap:5px">${svgChevron(state.homeIdleExpanded)}${svgStatusIcon('home_idle')}空闲 Bot 主入口（${idleHomeBots.length}）</span>
-              <span>${state.homeIdleExpanded ? '点击缩起' : '点击展开'}</span>
-            </div>
-            ${state.homeIdleExpanded ? rows : ''}
-          </div>
-        `);
       }
 
       const nextTreeHtml = blocks.join('');
@@ -2496,6 +3269,10 @@
           else clearHoverTimers();
         }
       } else if (hoverActiveKey && hoverCardEl.classList.contains('show') && hoverEntryMap.has(hoverActiveKey)) {
+        if (!hoverAnchorEl || !hoverAnchorEl.isConnected) {
+          const rebound = findHoverAnchorByKey(hoverActiveKey);
+          if (rebound) hoverAnchorEl = rebound;
+        }
         refreshOpenHoverCard();
       }
       renderSideInspector();
@@ -2505,63 +3282,6 @@
       const snap = state.snapshot;
       if (!snap) return;
 
-      const c = snap.counts || {};
-      const totalActive = (c.interrupted || 0) + (c.needsYou || 0) + (c.working || 0) + (c.waiting || 0) + (c.justCompleted || 0) + (c.closable || 0);
-      $('kpiAll').textContent = String(totalActive);
-      $('kpiInterrupted').textContent = String(c.interrupted || 0);
-      $('kpiNeeds').textContent = String(c.needsYou || 0);
-      $('kpiJustDone').textContent = String(c.justCompleted || 0);
-      const fallbackWorking = (c.working || 0) > 0 ? (c.working || 0) : (c.waiting || 0);
-      $('kpiWorking').textContent = String(fallbackWorking);
-      $('kpiClosable').textContent = String(c.closable || 0);
-
-      const q = state.query.trim().toLowerCase();
-      const matchedClosableEntries = (snap.entries || []).filter(
-        (e) => e.bucket === 'closable' && matchesSearchQuery(e, q)
-      );
-      const matchedClosableSideEntries = matchedClosableEntries.filter((e) => !e.isHome);
-      const matchedClosableHomeEntries = matchedClosableEntries.filter((e) => e.isHome && e.isBot && e.hasHomeContext);
-      state.matchedClosableKeys = matchedClosableSideEntries.map((e) => e.key);
-      state.matchedClosableSideKeys = matchedClosableSideEntries.map((e) => e.key);
-      state.matchedClosableHomeEntries = matchedClosableHomeEntries;
-
-      const matchedInterruptedKeys = (snap.entries || [])
-        .filter((e) => e.bucket === 'interrupted' && matchesSearchQuery(e, q))
-        .map((e) => e.key);
-      state.matchedInterruptedKeys = matchedInterruptedKeys;
-
-      const closableCount = matchedClosableSideEntries.length + matchedClosableHomeEntries.length;
-      const intCount = matchedInterruptedKeys.length;
-      const heavyTotal = c.heavyContext || 0;
-      const fTab = state.filterBucket;
-
-      // Context-scoped toolbar actions: only show the action that belongs to the active tab
-      const retryBtn = $('btnBatchRetry');
-      const showRetry = fTab === 'interrupted' && (intCount > 0 || state.batchRetrying);
-      retryBtn.classList.toggle('show', showRetry);
-      retryBtn.disabled = state.batchRetrying || !(intCount > 0);
-      retryBtn.textContent = state.batchRetrying ? '重试中...' : `批量重试 (${intCount})`;
-
-      const nextNeedsBtn = $('btnNextNeeds');
-      const showNextNeeds = fTab === 'needs_you' && (c.needsYou || 0) > 0;
-      nextNeedsBtn.classList.toggle('show', showNextNeeds);
-
-      const ackBtn = $('btnAckAllDone');
-      const showAck = fTab === 'just_done' && (c.justCompleted || 0) > 0;
-      ackBtn.classList.toggle('show', showAck);
-
-      const batchBtn = $('btnBatchClose');
-      const showBatchClose = state.batchProgress.running || (fTab === 'closable' && closableCount > 0);
-      batchBtn.classList.toggle('show', showBatchClose);
-      if (state.batchProgress.running) {
-        batchBtn.textContent = `停止 (${state.batchProgress.current}/${state.batchProgress.total})`;
-        batchBtn.disabled = false;
-        batchBtn.title = '点击立即中止批量清理';
-      } else {
-        batchBtn.textContent = q ? `清理筛选 (${closableCount})` : `批量清理 (${closableCount})`;
-        batchBtn.disabled = !(closableCount > 0);
-        batchBtn.title = `打开二级确认框：批量关闭 ${matchedClosableSideEntries.length} 条支线/Worker，可选同时清空 ${matchedClosableHomeEntries.length} 个有上下文主会话`;
-      }
       const ICON_BELL_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
       const ICON_BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg>';
       const ICON_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
@@ -2578,17 +3298,6 @@
       $('btnSettings').classList.toggle('active', state.view === 'settings');
       $('btnSettings').classList.toggle('has-update', Boolean(state.updateInfo?.hasUpdate));
 
-      document.querySelectorAll('.kpi').forEach((el) => {
-        const f = el.getAttribute('data-filter');
-        el.classList.toggle('selected', state.filterBucket === f);
-        if (f === 'all') el.classList.toggle('has-items', totalActive > 0);
-        if (f === 'interrupted') el.classList.toggle('has-items', (c.interrupted || 0) > 0);
-        if (f === 'needs_you') el.classList.toggle('has-items', (c.needsYou || 0) > 0);
-        if (f === 'working') el.classList.toggle('has-items', (c.working || 0) > 0);
-        if (f === 'just_done') el.classList.toggle('has-items', (c.justCompleted || 0) > 0);
-        if (f === 'closable') el.classList.toggle('has-items', (c.closable || 0) > 0);
-      });
-
       const notifyOn = Boolean(snap.settings?.notifyOnNeedsYou || snap.settings?.notifyOnDone);
       const nextNotifyHtml = notifyOn ? ICON_BELL_ON : ICON_BELL_OFF;
       if (nextNotifyHtml !== state.lastNotifyHtml) {
@@ -2600,14 +3309,9 @@
       $('btnNotify').title = notifyOn ? '桌面通知：已开启（点击静音）' : '桌面通知：已静音（点击开启）';
 
       const isSettings = state.view === 'settings';
-      const kpiGrid = document.querySelector('.kpi-grid');
-      if (kpiGrid) kpiGrid.style.display = isSettings ? 'none' : '';
-
       $('workspaceSplit').classList.toggle('open', !isSettings);
       $('settingsShell').classList.toggle('open', isSettings);
 
-      const heavyFooter = heavyTotal > 0 ? ` · ${heavyTotal} 重上下文` : '';
-      $('footerInfo').textContent = `${c.totalBots || 0} Bot · ${c.closable || 0} 条待清理${heavyFooter}`;
       $('footerTime').textContent = snap.version ? `v${snap.version}` : '';
 
       if (isSettings) renderSettingsPanel(snap);
@@ -2631,7 +3335,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.11.0';
+      const curVer = u?.currentVersion || snap?.version || '2.13.0';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2776,56 +3480,78 @@
       modal.classList.toggle('open', Boolean(state.batchModalOpen));
       if (!state.batchModalOpen) return;
 
-      const sideCount = state.batchModalSideKeys.length;
-      const homeList = state.batchModalHomeEntries || [];
-      const homeCount = homeList.length;
-      const selectedHomeCount = state.batchModalSelectedHomes.size;
-
+      const isHomeMode = state.batchModalMode === 'home';
       const sideSec = $('modalSideSection');
-      const chkSide = $('chkCleanSide');
-      sideSec.classList.toggle('disabled', sideCount === 0);
-      chkSide.disabled = sideCount === 0;
-      chkSide.checked = sideCount > 0 && state.batchModalSideSelected;
-      $('modalSideTitle').textContent = `关闭已完成支线与 Worker（${sideCount} 条）`;
-      $('modalSideSub').textContent =
-        sideCount > 0
-          ? '优先走 Orca 原生接口并发静默关闭（多标签工作区会自动跳过防误关）'
-          : '当前没有待关闭的支线对话或 Worker';
-
       const homeSec = $('modalHomeSection');
-      const chkHomes = $('chkCleanHomes');
-      homeSec.classList.toggle('disabled', homeCount === 0);
-      chkHomes.disabled = homeCount === 0;
-      chkHomes.checked = homeCount > 0 && selectedHomeCount === homeCount;
-      chkHomes.indeterminate = selectedHomeCount > 0 && selectedHomeCount < homeCount;
-      $('modalHomeTitle').textContent = `同时清空有上下文的闲置主会话（${homeCount} 个）`;
+      sideSec.style.display = isHomeMode ? 'none' : '';
+      homeSec.style.display = isHomeMode ? '' : 'none';
 
-      const chipsEl = $('modalHomeBotChips');
-      if (homeCount === 0) {
-        chipsEl.innerHTML = '<span style="font-size:10.5px;color:var(--muted)">所有 Bot 主会话均已干净（0 上下文）或正在运行中</span>';
-      } else {
-        chipsEl.innerHTML = homeList.map((e) => {
-          const bName = e.botName || e.name || '';
-          const sel = state.batchModalSelectedHomes.has(bName);
-          const ctxStr = typeof e.contextTokens === 'number' && e.contextTokens > 0 ? fmtTokens(e.contextTokens) : '';
-          return `<button type="button" class="bot-chip${sel ? ' selected' : ''}" data-action="toggleModalHomeBot" data-bot="${esc(bName)}"><span>${sel ? '✓' : '+'} ${esc(shortNameOf(bName))}</span>${ctxStr ? `<span class="bot-chip-ctx">${esc(ctxStr)}</span>` : ''}</button>`;
-        }).join('');
-      }
-
-      const totalSelected = (chkSide.checked ? sideCount : 0) + selectedHomeCount;
       const confirmBtn = $('btnConfirmBatchModal');
-      confirmBtn.disabled = totalSelected === 0;
-      confirmBtn.textContent = totalSelected > 0 ? `确认清理（共 ${totalSelected} 项）` : '请先勾选清理项';
+      if (!isHomeMode) {
+        const sideCount = state.batchModalSideKeys.length;
+        $('batchModalTitle').textContent = '确认批量关闭子会话';
+        const chkSide = $('chkCleanSide');
+        sideSec.classList.toggle('disabled', sideCount === 0);
+        chkSide.disabled = sideCount === 0;
+        chkSide.checked = sideCount > 0 && state.batchModalSideSelected;
+        $('modalSideTitle').textContent = `关闭已完成子会话与 Worker（${sideCount} 条）`;
+        $('modalSideSub').textContent =
+          sideCount > 0
+            ? '优先通过 Orca 原生接口并发静默关闭，保留对话历史，不影响上方常驻主会话'
+            : '当前没有待关闭的子会话或 Worker';
+        const selected = chkSide.checked ? sideCount : 0;
+        confirmBtn.disabled = selected === 0;
+        confirmBtn.textContent = selected > 0 ? `确认关闭（${selected} 条）` : '请先勾选关闭项';
+      } else {
+        const homeList = state.batchModalHomeEntries || [];
+        const homeCount = homeList.length;
+        const selectedHomeCount = state.batchModalSelectedHomes.size;
+        $('batchModalTitle').textContent = '批量清空主会话上下文';
+        const chkHomes = $('chkCleanHomes');
+        homeSec.classList.toggle('disabled', homeCount === 0);
+        chkHomes.disabled = homeCount === 0;
+        chkHomes.checked = homeCount > 0 && selectedHomeCount === homeCount;
+        chkHomes.indeterminate = selectedHomeCount > 0 && selectedHomeCount < homeCount;
+        $('modalHomeTitle').textContent = `全选有上下文的闲置主会话（${homeCount} 个）`;
+
+        const chipsEl = $('modalHomeBotChips');
+        if (homeCount === 0) {
+          chipsEl.innerHTML = '<span style="font-size:10.5px;color:var(--muted)">所有 Bot 主会话均已干净（0 上下文）或正在运行中</span>';
+        } else {
+          chipsEl.innerHTML = homeList.map((e) => {
+            const bName = e.botName || e.name || '';
+            const sel = state.batchModalSelectedHomes.has(bName);
+            const ctxStr = typeof e.contextTokens === 'number' && e.contextTokens > 0 ? fmtTokens(e.contextTokens) : '';
+            const isHeavy = e.contextLevel === 'high' || e.contextLevel === 'critical';
+            const heavyMark = isHeavy ? ' !' : '';
+            return `<button type="button" class="bot-chip${sel ? ' selected' : ''}" data-action="toggleModalHomeBot" data-bot="${esc(bName)}"><span>${sel ? '✓' : '+'} ${esc(shortNameOf(bName))}</span>${ctxStr ? `<span class="bot-chip-ctx">${esc(ctxStr)}${heavyMark}</span>` : ''}</button>`;
+          }).join('');
+        }
+        confirmBtn.disabled = selectedHomeCount === 0;
+        confirmBtn.textContent = selectedHomeCount > 0 ? `确认清空（${selectedHomeCount} 个主会话）` : '请点选要清空的主会话';
+      }
     }
 
-    function openBatchConfirmModal() {
-      const sideKeys = [...(state.matchedClosableSideKeys || [])];
-      const homeEntries = [...(state.matchedClosableHomeEntries || [])];
-      state.batchModalSideKeys = sideKeys;
-      state.batchModalSideSelected = sideKeys.length > 0;
-      state.batchModalHomeEntries = homeEntries;
-      // Default UNCHECKED for Home Chat resets to prevent accidental clearing
-      state.batchModalSelectedHomes = new Set();
+    function openBatchConfirmModal(mode = 'side') {
+      state.batchModalMode = mode === 'home' ? 'home' : 'side';
+      if (state.batchModalMode === 'home') {
+        const homeEntries = [...(state.matchedClosableHomeEntries || [])];
+        state.batchModalSideKeys = [];
+        state.batchModalSideSelected = false;
+        state.batchModalHomeEntries = homeEntries;
+        // Pre-select heavy-context idle Home Chats if any exist; otherwise start empty for explicit user pick
+        const heavyHomes = homeEntries
+          .filter((e) => e.contextLevel === 'high' || e.contextLevel === 'critical')
+          .map((e) => e.botName || e.name || '')
+          .filter(Boolean);
+        state.batchModalSelectedHomes = new Set(heavyHomes);
+      } else {
+        const sideKeys = [...(state.matchedClosableSideKeys || [])];
+        state.batchModalSideKeys = sideKeys;
+        state.batchModalSideSelected = sideKeys.length > 0;
+        state.batchModalHomeEntries = [];
+        state.batchModalSelectedHomes = new Set();
+      }
       state.batchModalOpen = true;
       hideHoverCard();
       renderBatchConfirmModal();
@@ -2849,15 +3575,17 @@
         return;
       }
       if (target.id === 'btnConfirmBatchModal') {
-        const selectedKeys = state.batchModalSideSelected ? [...state.batchModalSideKeys] : [];
-        const selectedHomes = Array.from(state.batchModalSelectedHomes);
+        const isHomeMode = state.batchModalMode === 'home';
+        const selectedKeys = !isHomeMode && state.batchModalSideSelected ? [...state.batchModalSideKeys] : [];
+        const selectedHomes = isHomeMode ? Array.from(state.batchModalSelectedHomes) : [];
         if (selectedKeys.length === 0 && selectedHomes.length === 0) return;
         closeBatchConfirmModal();
         armFocusReopenGuard(15000);
-        const parts = [];
-        if (selectedKeys.length > 0) parts.push(`关闭 ${selectedKeys.length} 条支线/Worker`);
-        if (selectedHomes.length > 0) parts.push(`清空 ${selectedHomes.length} 个主会话`);
-        showToast(`已启动后台并发清理（${parts.join(' + ')}）...`);
+        if (isHomeMode) {
+          showToast(`已启动后台并发清空 ${selectedHomes.length} 个主会话...`);
+        } else {
+          showToast(`已启动后台并发关闭 ${selectedKeys.length} 条子会话/Worker...`);
+        }
         await rpc('closeAllClosable', {
           keys: selectedKeys,
           includeHomeBots: selectedHomes,
@@ -2949,7 +3677,8 @@
         return;
       }
       if (target.id === 'btnNextNeeds') {
-        const next = (state.snapshot?.entries || []).find((e) => e.bucket === 'needs_you');
+        const entries = state.snapshot?.entries || [];
+        const next = entries.find((e) => !e.isHome && e.bucket === 'needs_you') || entries.find((e) => e.bucket === 'needs_you');
         if (next) {
           armFocusReopenGuard(1400);
           const res = await rpc('focus', {
@@ -2968,10 +3697,11 @@
         return;
       }
       if (target.id === 'btnAckAllDone') {
-        const snap = await rpc('ackJustCompleted', { all: true });
+        const keys = state.matchedSubJustDoneKeys || [];
+        const snap = await rpc('ackJustCompleted', keys.length > 0 ? { keys } : { all: true });
         if (snap) state.snapshot = snap;
         render();
-        showToast('已将全部完成提醒标记为已读');
+        showToast('已将全部完成子会话标记为已读');
         return;
       }
       if (target.id === 'btnRefresh') {
@@ -2991,12 +3721,12 @@
         state.batchRetrying = true;
         render();
         try {
-          const keys = state.query.trim() ? (state.matchedInterruptedKeys || []) : [];
+          const keys = state.matchedSubInterruptedKeys || [];
           const res = await rpc('retryAllInterrupted', keys.length > 0 ? { keys } : {});
           if (res?.snapshot) state.snapshot = res.snapshot;
           const okN = res?.retried || 0;
           const failN = res?.failed || 0;
-          showToast(failN > 0 ? `已唤醒重试 ${okN} 条异常对话，${failN} 条失败` : `已一键唤醒重试 ${okN} 条异常对话`);
+          showToast(failN > 0 ? `已唤醒重试 ${okN} 条异常子会话，${failN} 条失败` : `已一键唤醒重试 ${okN} 条异常子会话`);
         } finally {
           state.batchRetrying = false;
           render();
@@ -3006,10 +3736,10 @@
       if (target.id === 'btnBatchClose') {
         if (state.batchProgress.running) {
           await rpc('stopBatchClose');
-          showToast('已请求停止批量清理...');
+          showToast('已请求停止批量关闭...');
           return;
         }
-        openBatchConfirmModal();
+        openBatchConfirmModal('side');
         return;
       }
       if (target.id === 'btnNotify') {
@@ -3044,7 +3774,38 @@
         render();
         return;
       }
-      if (action === 'toggleHomeIdle') { state.homeIdleExpanded = !state.homeIdleExpanded; render(); return; }
+      if (action === 'toggleHomeDock') {
+        ev.stopPropagation();
+        state.homeDockCollapsed = !state.homeDockCollapsed;
+        hideHoverCard();
+        render();
+        return;
+      }
+      if (action === 'openHomeBatchModal') {
+        ev.stopPropagation();
+        if (state.batchProgress.running) {
+          await rpc('stopBatchClose');
+          showToast('已请求停止批量清空...');
+          return;
+        }
+        openBatchConfirmModal('home');
+        return;
+      }
+      if (action === 'filterByParent') {
+        ev.stopPropagation();
+        const bName = target.getAttribute('data-bot') || '';
+        if (!bName) return;
+        state.parentBotFilter = state.parentBotFilter === bName ? null : bName;
+        if (state.parentBotFilter) state.filterBucket = 'all';
+        render();
+        return;
+      }
+      if (action === 'clearParentFilter') {
+        ev.stopPropagation();
+        state.parentBotFilter = null;
+        render();
+        return;
+      }
       if (action === 'ackOne') {
         ev.stopPropagation();
         const key = target.getAttribute('data-key') || '';
@@ -3309,7 +4070,7 @@
 
     function findHoverAnchorByKey(key) {
       if (!key) return null;
-      const list = $('treeContent').querySelectorAll('[data-hover-entry]');
+      const list = $('listShell').querySelectorAll('[data-hover-entry]');
       for (const el of list) {
         if (el.getAttribute('data-hover-entry') === key) return el;
       }
@@ -3376,7 +4137,7 @@
           <div class="hover-tree-node${cls}" style="padding-left:${indentPx}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}">
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
-                ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : '<span class="kind-badge home" style="border-color:var(--accent-blue-border);color:var(--accent-blue)">父</span>'}
+                ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : ''}
                 ${svgKindBadge(kind)}
                 <span class="hover-tree-name" title="${esc(workerDisplayName(node))}">${esc(workerDisplayName(node))}</span>
               </div>
@@ -3388,7 +4149,7 @@
             ${titleTxt ? `<div class="hover-tree-title">${esc(titleTxt)}</div>` : ''}
             ${(subParts.length > 0 || nodeTags.length > 0) ? `
               <div class="hover-tree-row2${row2Cls}">
-                <span class="hover-tree-sub">${esc(subParts.join(' · '))}</span>
+                <span class="hover-tree-sub">${subParts.map((sp) => `<span class="hover-tree-sub-seg">${esc(sp)}</span>`).join('')}</span>
                 ${nodeTags.length > 0 ? `<span class="hover-tree-tags">${nodeTags.join('')}</span>` : ''}
               </div>
             ` : ''}
@@ -3440,11 +4201,9 @@
       const isFreshDone = e.bucket === 'just_done' && !isJustDoneAged(e);
       const doneAt = resolveCompletedAt(e);
       const durMs = resolveDurationMs(e);
-      const headTimeText = isActivelyWorking(e)
-        ? '工作中'
-        : isWaitingParent(e)
-          ? '等待回流'
-          : fmtRelative(doneAt || e.updatedAt);
+      const headTimeText = isActivelyWorking(e) || isWaitingParent(e)
+        ? ''
+        : fmtRelative(doneAt || e.updatedAt);
       const actorName = workerDisplayName(e);
       const routeHtml = e.delegatedFrom
         ? `<div class="hover-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(actorName)}</div>`
@@ -3496,7 +4255,7 @@
             <div class="hover-head-left">
               <span class="hover-bot">${esc(actorName)}</span>
               <span>· ${kindText}</span>
-              <span>· ${esc(headTimeText)}</span>
+              ${headTimeText ? `<span>· ${esc(headTimeText)}</span>` : ''}
             </div>
             <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
               ${rootCtxTag}
@@ -3594,7 +4353,7 @@
 
     function syncWidePreviewHighlight() {
       const wide = isWideLayout();
-      $('treeContent').querySelectorAll('[data-hover-entry]').forEach((el) => {
+      $('listShell').querySelectorAll('[data-hover-entry]').forEach((el) => {
         const k = el.getAttribute('data-hover-entry');
         el.classList.toggle('is-previewing', Boolean(wide && state.wideActiveKey && k === state.wideActiveKey));
       });
@@ -3609,7 +4368,7 @@
       }
       let targetKey = state.wideActiveKey && hoverEntryMap.has(state.wideActiveKey)
         ? state.wideActiveKey
-        : (rootWorkKeys.find((k) => hoverEntryMap.has(k)) || null);
+        : (rootWorkKeys.find((k) => hoverEntryMap.has(k)) || Array.from(hoverEntryMap.keys())[0] || null);
       if (targetKey !== state.wideActiveKey) {
         state.wideActiveKey = targetKey;
         if (!targetKey) state.widePinned = false;
@@ -3811,6 +4570,7 @@
         if (nowWide && !state.wideActiveKey && state.expandedKeys.size > 0) {
           state.wideActiveKey = Array.from(state.expandedKeys)[0];
         }
+        state.lastHomeDockHtml = '';
         state.lastTreeHtml = '';
         state.lastWideHtml = '';
         render();

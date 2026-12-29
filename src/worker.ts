@@ -1597,7 +1597,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.11.0';
+  const PLUGIN_VERSION = '2.13.0';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -4661,9 +4661,13 @@ export default function activate(orca: OrcaWorkerApi) {
   });
 
   orca.panels.handle('ackJustCompleted', async (payload: unknown) => {
-    const p = (payload || {}) as { key?: string; all?: boolean };
+    const p = (payload || {}) as { key?: string; keys?: string[]; all?: boolean };
     if (p.all) {
       justCompletedMap = {};
+    } else if (Array.isArray(p.keys) && p.keys.length > 0) {
+      for (const k of p.keys) {
+        if (k && k in justCompletedMap) delete justCompletedMap[k];
+      }
     } else if (p.key && p.key in justCompletedMap) {
       delete justCompletedMap[p.key];
     }
