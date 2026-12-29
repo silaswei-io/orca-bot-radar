@@ -1221,6 +1221,9 @@
       homeIdleExpanded: false,
       closingKeys: new Set(),
       retryingKeys: new Set(),
+      resettingHomeKeys: new Set(),
+      confirmResetHomeKey: null,
+      confirmResetHomeTimer: null,
       batchRetrying: false,
       refreshing: false,
       checkingUpdate: false,
@@ -1857,6 +1860,26 @@
         }
       }
 
+      const canResetHome =
+        e.isBot &&
+        e.isHome &&
+        !e.waitingOnChildren &&
+        e.bucket !== 'working' &&
+        e.bucket !== 'needs_you' &&
+        e.itemStatus !== 'needs_you' &&
+        e.itemStatus !== 'waiting';
+      if (canResetHome) {
+        const homeKey = e.key || `home:${e.botName || e.name}`;
+        const isResetting = state.resettingHomeKeys.has(homeKey);
+        const isConfirming = state.confirmResetHomeKey === homeKey;
+        const btnCls = isConfirming ? 'mini-btn danger' : 'mini-btn';
+        const btnLabel = isResetting ? '清空中...' : (isConfirming ? '确认清空？' : '清空重开');
+        const btnTip = isConfirming
+          ? '再次点击确认：归档旧主会话历史，原地换出 0 上下文全新主会话（保留 SOUL 与 MEMORY）'
+          : '清空该 Bot 主会话上下文并换出全新空白主会话（旧记录保留在历史中，需二次确认）';
+        ops.push(`<button class="${btnCls}"${isResetting ? ' disabled' : ''} title="${esc(btnTip)}" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(e.botName || e.name || '')}">${btnLabel}</button>`);
+      }
+
       const metricTags = [];
       if (e.itemNumber) {
         if (e.itemStatus === 'needs_you') {
@@ -2262,11 +2285,22 @@
           const idleCtxTag = homeEntry ? renderContextTag(homeEntry) : '';
           if (homeEntry) hoverEntryMap.set(homeEntry.key, homeEntry);
           const idleHoverAttr = homeEntry ? ` data-hover-entry="${esc(homeEntry.key)}"` : '';
+          const homeKey = homeEntry?.key || `home:${bNode.name}`;
+          const isResetting = state.resettingHomeKeys.has(homeKey);
+          const isConfirming = state.confirmResetHomeKey === homeKey;
+          const resetBtnCls = isConfirming ? 'mini-btn danger' : 'mini-btn';
+          const resetBtnLabel = isResetting ? '清空中...' : (isConfirming ? '确认清空？' : '清空重开');
+          const resetBtnTip = isConfirming
+            ? '再次点击确认：归档旧主会话历史，原地换出 0 上下文全新主会话（保留 SOUL 与 MEMORY）'
+            : '清空该 Bot 主会话上下文并换出全新空白主会话（旧记录保留在历史中，需二次确认）';
           return `
             <div class="tree-item kind-temp"${idleHoverAttr} data-action="focus" data-key="${esc(homeEntry?.key || '')}" data-ws="${esc(homeEntry?.workspaceId || bNode.workspaceId)}" data-sid="${esc(homeEntry?.sessionId || '')}" data-bot="${esc(bNode.name)}">
               <div class="item-top">
                 <div class="item-title" style="display:flex;align-items:center;gap:5px">${svgKindBadge('home')}<span>${esc(bNode.shortName)}</span>${idleCtxTag}</div>
-                <span class="badge home_idle">${esc(assistLabel)}</span>
+                <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
+                  <button class="${resetBtnCls}" style="padding:1px 6px;font-size:10.5px"${isResetting ? ' disabled' : ''} title="${esc(resetBtnTip)}" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(bNode.name)}">${resetBtnLabel}</button>
+                  <span class="badge home_idle">${esc(assistLabel)}</span>
+                </span>
               </div>
             </div>
           `;
@@ -2442,7 +2476,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.10.0';
+      const curVer = u?.currentVersion || snap?.version || '2.10.1';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -2730,7 +2764,8 @@
           return;
         }
         const keys = state.query.trim() ? (state.matchedClosableKeys || []) : [];
-        showToast('已启动后台批量关闭（优先走 Orca 原生静默关闭）...');
+        armFocusReopenGuard(15000);
+        showToast('已启动后台并发批量关闭（优先走 Orca 原生静默关闭）...');
         await rpc('closeAllClosable', keys.length > 0 ? { keys } : {});
         return;
       }
@@ -2795,12 +2830,53 @@
         }
         return;
       }
+      if (action === 'resetHome') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        const botName = target.getAttribute('data-bot') || '';
+        if (!botName || state.resettingHomeKeys.has(key)) return;
+        if (state.confirmResetHomeKey !== key) {
+          state.confirmResetHomeKey = key;
+          if (state.confirmResetHomeTimer) clearTimeout(state.confirmResetHomeTimer);
+          state.confirmResetHomeTimer = setTimeout(() => {
+            state.confirmResetHomeTimer = null;
+            if (state.confirmResetHomeKey === key) {
+              state.confirmResetHomeKey = null;
+              render();
+            }
+          }, 4000);
+          render();
+          return;
+        }
+        state.confirmResetHomeKey = null;
+        if (state.confirmResetHomeTimer) {
+          clearTimeout(state.confirmResetHomeTimer);
+          state.confirmResetHomeTimer = null;
+        }
+        state.resettingHomeKeys.add(key);
+        armFocusReopenGuard(3200);
+        render();
+        try {
+          const res = await rpc('resetHomeChat', { key, botName });
+          if (res?.snapshot) state.snapshot = res.snapshot;
+          if (res?.ok) {
+            showToast(`已清空 ${shortNameOf(botName)} 主会话并换出全新空白对话（旧记录保留在历史中）`);
+          } else {
+            showToast(res?.error || '重置主会话失败');
+          }
+        } finally {
+          state.resettingHomeKeys.delete(key);
+          render();
+        }
+        return;
+      }
       if (action === 'closeGroup') {
         ev.stopPropagation();
         if (state.batchProgress.running) return;
         let keys = [];
         try { keys = JSON.parse(target.getAttribute('data-keys') || '[]'); } catch { keys = []; }
         if (!Array.isArray(keys) || keys.length === 0) return;
+        armFocusReopenGuard(15000);
         const res = await rpc('closeAllClosable', { keys });
         if (res?.started) {
           state.batchProgress = { running: true, current: 0, total: keys.length, title: '' };
@@ -2816,6 +2892,7 @@
         const key = target.getAttribute('data-key') || '';
         if (state.closingKeys.has(key)) return;
         state.closingKeys.add(key);
+        armFocusReopenGuard(3200);
         render();
         try {
           const res = await rpc('closeOne', {
@@ -3491,7 +3568,7 @@
         const probe = msg?.probe;
         const visible = await probePanelVisibleAsync();
         if (visible) {
-          if (typeof probe === 'number' && probe >= 2) disarmFocusReopenGuard();
+          if (typeof probe === 'number' && probe >= 3) disarmFocusReopenGuard();
           void rpc('pongVisible', { seq, probe, visible: true });
         } else {
           focusReopenSent = true;
@@ -3504,6 +3581,7 @@
         render();
       });
       window.orca.plugin.on('batchDone', (res) => {
+        armFocusReopenGuard(1600);
         if (res?.snapshot) state.snapshot = res.snapshot;
         state.batchProgress = { running: false, current: 0, total: 0, title: '' };
         render();

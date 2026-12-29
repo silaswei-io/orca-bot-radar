@@ -1572,14 +1572,16 @@ export default function activate(orca: OrcaWorkerApi) {
   let keepPanelTimer: ReturnType<typeof setTimeout> | null = null;
   let keepPanelInFlight: Promise<boolean> | null = null;
   let focusInFlightCount = 0;
+  let guiCloseInFlightCount = 0;
   let reopenRequestedDuringFocus = false;
   let focusVerifySeq = 0;
   let focusVerifyDone = true;
   let focusVerifyProbeTimer1: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyProbeTimer2: ReturnType<typeof setTimeout> | null = null;
+  let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.10.0';
+  const PLUGIN_VERSION = '2.10.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -3713,6 +3715,10 @@ export default function activate(orca: OrcaWorkerApi) {
       clearTimeout(focusVerifyProbeTimer2);
       focusVerifyProbeTimer2 = null;
     }
+    if (focusVerifyProbeTimer3) {
+      clearTimeout(focusVerifyProbeTimer3);
+      focusVerifyProbeTimer3 = null;
+    }
     if (focusVerifyTimeoutTimer) {
       clearTimeout(focusVerifyTimeoutTimer);
       focusVerifyTimeoutTimer = null;
@@ -3845,6 +3851,24 @@ export default function activate(orca: OrcaWorkerApi) {
       focusVerifyProbeTimer2 = null;
       sendProbe(2);
     }, 360);
+
+    focusVerifyProbeTimer3 = setTimeout(() => {
+      focusVerifyProbeTimer3 = null;
+      sendProbe(3);
+    }, 780);
+  }
+
+  async function ensurePanelVisibleAfterAction(
+    callerPanelId?: string | null,
+    forceReopenFirst = false
+  ): Promise<void> {
+    if (disposed) return;
+    if (forceReopenFirst) {
+      await runKeepPanelOpenWithRetry();
+      if (disposed) return;
+      await sleep(160);
+    }
+    schedulePostFocusPanelVerify(callerPanelId || null);
   }
 
   async function focusEntry(
@@ -4055,6 +4079,7 @@ export default function activate(orca: OrcaWorkerApi) {
     closedIds: Set<string>;
     refused: Map<string, string>;
     unsupportedCommand: boolean;
+    focusShifted: boolean;
     error?: string;
   }> {
     const cleanSids = Array.from(
@@ -4063,7 +4088,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const closedIds = new Set<string>();
     const refused = new Map<string, string>();
     if (!bin || !botName || cleanSids.length === 0) {
-      return { closedIds, refused, unsupportedCommand: false, error: '缺少 Bot 名称或会话 ID' };
+      return { closedIds, refused, unsupportedCommand: false, focusShifted: false, error: '缺少 Bot 名称或会话 ID' };
     }
 
     const runChunk = async (chunk: string[]): Promise<{
@@ -4094,11 +4119,12 @@ export default function activate(orca: OrcaWorkerApi) {
     };
 
     const viewingRetryIds: string[] = [];
+    let focusShifted = false;
     for (let i = 0; i < cleanSids.length; i += 100) {
       const chunk = cleanSids.slice(i, i + 100);
       const res = await runChunk(chunk);
       if (res.unsupported) {
-        return { closedIds, refused, unsupportedCommand: true, error: res.rawError };
+        return { closedIds, refused, unsupportedCommand: true, focusShifted, error: res.rawError };
       }
       if (!res.parsed) {
         for (const sid of chunk) refused.set(sid, res.rawError || '执行 orca bot chats close 失败');
@@ -4131,6 +4157,7 @@ export default function activate(orca: OrcaWorkerApi) {
           );
           await sleep(180);
           shifted = true;
+          focusShifted = true;
         } catch {
           shifted = false;
         }
@@ -4152,7 +4179,64 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
-    return { closedIds, refused, unsupportedCommand: false };
+    return { closedIds, refused, unsupportedCommand: false, focusShifted };
+  }
+
+  /**
+   * Native Bot Home Chat Reset (`orca bot new-chat --bot <name> --json`):
+   * Archives the old Home Chat to history and starts a fresh 0-token Home Chat while preserving SOUL & MEMORY.
+   */
+  async function resetBotHomeChatNative(
+    bin: string,
+    botName: string
+  ): Promise<{ ok: boolean; newChatId?: string | null; error?: string }> {
+    if (!bin || !botName) return { ok: false, error: '缺少 Bot 名称或 Orca CLI' };
+    try {
+      const { stdout } = await execFileAsync(
+        bin,
+        ['bot', 'new-chat', '--bot', botName, '--json'],
+        { timeout: 10000 }
+      );
+      const parsed = JSON.parse(stdout) as {
+        ok?: boolean;
+        result?: {
+          chatId?: string;
+          id?: string;
+          sessionId?: string;
+          chat?: { id?: string; chatId?: string };
+        };
+        error?: { message?: string };
+      };
+      if (!parsed?.ok) {
+        return { ok: false, error: parsed?.error?.message || '重置主会话失败' };
+      }
+      const newId = normalizeSessionUuid(
+        parsed.result?.chatId ||
+          parsed.result?.sessionId ||
+          parsed.result?.id ||
+          parsed.result?.chat?.id ||
+          parsed.result?.chat?.chatId ||
+          null
+      );
+      if (newId) {
+        latestBotHomeChatIds.set(botName, newId);
+      }
+      return { ok: true, newChatId: newId };
+    } catch (err) {
+      const e = err as { stdout?: string; stderr?: string; message?: string };
+      const rawStdout = (e.stdout || '').trim();
+      if (rawStdout.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(rawStdout) as { error?: { message?: string } };
+          if (parsed?.error?.message) {
+            return { ok: false, error: parsed.error.message };
+          }
+        } catch {
+          // ignore
+        }
+      }
+      return { ok: false, error: e.stderr?.trim() || e.message || String(err) };
+    }
   }
 
   /**
@@ -4273,28 +4357,35 @@ export default function activate(orca: OrcaWorkerApi) {
 
     // Gate 3: Release plugin iframe focus & send close tab shortcut once
     if (!options?.skipSidebarToggle) {
+      guiCloseInFlightCount++;
       await releasePluginFocusToMainWindow();
     }
-    await sleep(200);
-    const keyRes = await sendCloseTabShortcutToOrca();
-    if (!keyRes.ok) {
-      const lower = (keyRes.error || '').toLowerCase();
-      const isPerm = lower.includes('1002') || lower.includes('assistive') || lower.includes('not allowed');
-      return { ok: false, permissionError: isPerm, error: keyRes.error };
-    }
+    try {
+      await sleep(200);
+      const keyRes = await sendCloseTabShortcutToOrca();
+      if (!keyRes.ok) {
+        const lower = (keyRes.error || '').toLowerCase();
+        const isPerm = lower.includes('1002') || lower.includes('assistive') || lower.includes('not allowed');
+        return { ok: false, permissionError: isPerm, error: keyRes.error };
+      }
 
-    // Gate 4: Mandatory post-close verification against authoritative `agent_session_tabs`
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await sleep(attempt === 0 ? 320 : 240);
-      const tabsAfter = await fetchAuthoritativeOpenTabs();
-      if (!tabsAfter.dbAvailable || !tabsAfter.tabsBySid.has(cleanSid)) {
-        return { ok: true };
+      // Gate 4: Mandatory post-close verification against authoritative `agent_session_tabs`
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await sleep(attempt === 0 ? 320 : 240);
+        const tabsAfter = await fetchAuthoritativeOpenTabs();
+        if (!tabsAfter.dbAvailable || !tabsAfter.tabsBySid.has(cleanSid)) {
+          return { ok: true };
+        }
+      }
+      return {
+        ok: false,
+        error: '快捷键已发送但 Orca 未关闭该工作区标签（请检查辅助功能权限，或点击卡片进入后按 Cmd+W）',
+      };
+    } finally {
+      if (!options?.skipSidebarToggle) {
+        guiCloseInFlightCount = Math.max(0, guiCloseInFlightCount - 1);
       }
     }
-    return {
-      ok: false,
-      error: '快捷键已发送但 Orca 未关闭该工作区标签（请检查辅助功能权限，或点击卡片进入后按 Cmd+W）',
-    };
   }
 
   /**
@@ -4513,7 +4604,7 @@ export default function activate(orca: OrcaWorkerApi) {
       }
       return { ok: true, reopened: true };
     }
-    if (typeof p.probe === 'number' && p.probe >= 2) {
+    if (typeof p.probe === 'number' && p.probe >= 3) {
       focusVerifyDone = true;
       clearFocusVerifyTimers();
     }
@@ -4523,7 +4614,7 @@ export default function activate(orca: OrcaWorkerApi) {
   orca.panels.handle('reopenPanel', async () => {
     focusVerifyDone = true;
     clearFocusVerifyTimers();
-    if (focusInFlightCount > 0) {
+    if (focusInFlightCount > 0 || guiCloseInFlightCount > 0) {
       reopenRequestedDuringFocus = true;
       return { ok: true, deferred: true };
     }
@@ -4595,7 +4686,43 @@ export default function activate(orca: OrcaWorkerApi) {
     return { snapshot: snap, retried, failed };
   });
 
-  orca.panels.handle('closeOne', async (payload: unknown) => {
+  orca.panels.handle('resetHomeChat', async (payload: unknown, context) => {
+    const p = (payload || {}) as { key?: string; botName?: string | null };
+    if (batchRunning) {
+      return { snapshot: latestSnapshot, ok: false, error: '当前有批量关闭任务正在进行中，请稍后再试' };
+    }
+    const fresh = await refreshNow(true);
+    const target = p.key
+      ? fresh.entries.find((e) => e.key === p.key)
+      : fresh.entries.find((e) => e.isBot && e.isHome && p.botName && (e.botName === p.botName || e.name === p.botName));
+    const botName = (p.botName || target?.botName || target?.name || '').trim();
+    if (!botName) {
+      return { snapshot: fresh, ok: false, error: '未识别到目标 Bot 名称' };
+    }
+    if (
+      target &&
+      (target.bucket === 'working' ||
+        target.bucket === 'needs_you' ||
+        target.waitingOnChildren ||
+        target.itemStatus === 'needs_you' ||
+        target.itemStatus === 'waiting')
+    ) {
+      return { snapshot: fresh, ok: false, error: '该主会话当前正在运行、待确认或等待子任务回流，已禁止清空' };
+    }
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    if (!bin) {
+      return { snapshot: fresh, ok: false, error: '未找到 orca CLI' };
+    }
+    const res = await resetBotHomeChatNative(bin, botName);
+    if (res.ok) {
+      await ensurePanelVisibleAfterAction(context?.panel?.id || null, true);
+    }
+    const snap = await refreshNow(true);
+    return { snapshot: snap, ok: res.ok, newChatId: res.newChatId || null, error: res.error };
+  });
+
+  orca.panels.handle('closeOne', async (payload: unknown, context) => {
     const p = (payload || {}) as {
       key?: string;
       terminalId?: string | null;
@@ -4630,6 +4757,7 @@ export default function activate(orca: OrcaWorkerApi) {
     let permissionError = false;
     let closeError: string | undefined;
     let touchedGui = false;
+    let focusShifted = false;
 
     if (strategy === 'worker_release_native' && bin && target.dispatchId) {
       const rel = await releaseWorkerNative(bin, target.dispatchId, target.sessionId);
@@ -4660,6 +4788,7 @@ export default function activate(orca: OrcaWorkerApi) {
         return { snapshot: fresh, closed: false, error: '缺少 Bot 名称或会话 ID' };
       }
       const nativeRes = await closeBotChatsNative(bin, bName, [cleanSid], latestBotHomeChatIds.get(bName));
+      if (nativeRes.focusShifted) focusShifted = true;
       if (nativeRes.unsupportedCommand) {
         // Fallback ONLY for legacy Orca builds lacking `orca bot chats close`
         const legacyRes = await closeSingleChatViaGuiLegacy(bin, s.orcaCliPath, {
@@ -4694,9 +4823,8 @@ export default function activate(orca: OrcaWorkerApi) {
     if (closed) {
       markRecentlyClosed(target.key, target.sessionId);
     }
-    if (touchedGui) {
-      await keepPanelOpen();
-    }
+    // Always verify/keep Bot 工作台 panel open after ANY close (Orca can collapse the right sidebar when an active tab closes!)
+    await ensurePanelVisibleAfterAction(context?.panel?.id || null, touchedGui || focusShifted);
 
     const snap = await refreshNow(true);
     return { snapshot: snap, closed, permissionError, error: closeError };
@@ -4707,7 +4835,10 @@ export default function activate(orca: OrcaWorkerApi) {
     return { ok: true };
   });
 
-  async function runBatchCloseBackground(keyFilter: Set<string> | null): Promise<void> {
+  async function runBatchCloseBackground(
+    keyFilter: Set<string> | null,
+    callerPanelId?: string | null
+  ): Promise<void> {
     let closedTabs = 0;
     let closedChats = 0;
     let failedCount = 0;
@@ -4715,6 +4846,7 @@ export default function activate(orca: OrcaWorkerApi) {
     let permissionError = false;
     let cancelled = false;
     let touchedGui = false;
+    let focusShifted = false;
     let lastErrorSummary = '';
 
     try {
@@ -4734,7 +4866,7 @@ export default function activate(orca: OrcaWorkerApi) {
       const total = targets.length;
       let doneSoFar = 0;
 
-      // Phase 1: Native batch `orca bot chats close` grouped by Bot (instant, zero focus hijack, zero Cmd+W)
+      // Phase 1: Native batch `orca bot chats close` CONCURRENTLY across all Bots (instant, zero focus hijack)
       const botNativeByBot = new Map<string, RadarEntry[]>();
       const nonBotTargets: RadarEntry[] = [];
       for (const t of targets) {
@@ -4748,73 +4880,64 @@ export default function activate(orca: OrcaWorkerApi) {
       }
 
       const legacyFallbackTargets: RadarEntry[] = [];
-      for (const [bName, botEntries] of botNativeByBot.entries()) {
-        if (disposed || batchCancelRequested) {
-          cancelled = true;
-          break;
-        }
+      const botGroups = Array.from(botNativeByBot.entries());
+      if (botGroups.length > 0 && !disposed && !batchCancelRequested) {
         orca.panels.post('batchProgress', {
           running: true,
           current: Math.min(total, doneSoFar + 1),
           total,
-          title: `${bName} (${botEntries.length} 条)`,
+          title: `并行原生关闭 ${botGroups.length} 个 Bot 对话...`,
         });
-        if (!bin) {
-          failedCount += botEntries.length;
-          doneSoFar += botEntries.length;
-          continue;
-        }
-        const sids = botEntries
-          .map((e) => normalizeSessionUuid(e.sessionId))
-          .filter((id): id is string => Boolean(id));
-        const res = await closeBotChatsNative(bin, bName, sids, latestBotHomeChatIds.get(bName));
-        if (res.unsupportedCommand) {
-          legacyFallbackTargets.push(...botEntries);
-          continue;
-        }
-        for (const e of botEntries) {
-          const sid = normalizeSessionUuid(e.sessionId);
-          if (sid && res.closedIds.has(sid)) {
-            closedChats++;
-            markRecentlyClosed(e.key, e.sessionId);
-          } else {
-            failedCount++;
-            if (sid && res.refused.has(sid) && !lastErrorSummary) {
-              lastErrorSummary = res.refused.get(sid) || '';
-            }
+        await mapWithConcurrency(botGroups, 6, async ([bName, botEntries]) => {
+          if (disposed || batchCancelRequested) {
+            cancelled = true;
+            return;
           }
-          doneSoFar++;
-        }
+          if (!bin) {
+            failedCount += botEntries.length;
+            doneSoFar += botEntries.length;
+            return;
+          }
+          const sids = botEntries
+            .map((e) => normalizeSessionUuid(e.sessionId))
+            .filter((id): id is string => Boolean(id));
+          const res = await closeBotChatsNative(bin, bName, sids, latestBotHomeChatIds.get(bName));
+          if (res.focusShifted) focusShifted = true;
+          if (res.unsupportedCommand) {
+            legacyFallbackTargets.push(...botEntries);
+            return;
+          }
+          for (const e of botEntries) {
+            const sid = normalizeSessionUuid(e.sessionId);
+            if (sid && res.closedIds.has(sid)) {
+              closedChats++;
+              markRecentlyClosed(e.key, e.sessionId);
+            } else {
+              failedCount++;
+              if (sid && res.refused.has(sid) && !lastErrorSummary) {
+                lastErrorSummary = res.refused.get(sid) || '';
+              }
+            }
+            doneSoFar++;
+          }
+          orca.panels.post('batchProgress', {
+            running: true,
+            current: Math.min(total, doneSoFar),
+            total,
+            title: `${bName} 已处理`,
+          });
+        });
       }
 
-      // Phase 2: Native `worker-release` & `terminal close` (zero GUI focus hijack)
+      // Phase 2: Native `worker-release` & `terminal close` CONCURRENTLY (zero GUI focus hijack)
       const guiTargets: RadarEntry[] = [...legacyFallbackTargets];
+      const nativeNonBotTargets: RadarEntry[] = [];
       for (const t of nonBotTargets) {
-        if (disposed || batchCancelRequested) {
-          cancelled = true;
-          break;
-        }
-        if (t.closeStrategy === 'worker_release_native' && bin && t.dispatchId) {
-          orca.panels.post('batchProgress', { running: true, current: ++doneSoFar, total, title: t.title });
-          const rel = await releaseWorkerNative(bin, t.dispatchId, t.sessionId);
-          if (rel.ok) {
-            closedTabs++;
-            markRecentlyClosed(t.key, t.sessionId);
-          } else if (rel.fallbackToWorktreeGui && !t.isBotFolder && t.inTabBar) {
-            doneSoFar--;
-            guiTargets.push(t);
-          } else {
-            failedCount++;
-            if (rel.error && !lastErrorSummary) lastErrorSummary = rel.error;
-          }
-        } else if (t.closeStrategy === 'terminal_native' && t.terminalId && isLivePtyTerminalHandle(t.terminalId)) {
-          orca.panels.post('batchProgress', { running: true, current: ++doneSoFar, total, title: t.title });
-          if (await closeTerminalOnly(t.terminalId)) {
-            closedTabs++;
-            markRecentlyClosed(t.key, t.sessionId);
-          } else {
-            failedCount++;
-          }
+        if (
+          (t.closeStrategy === 'worker_release_native' && bin && t.dispatchId) ||
+          (t.closeStrategy === 'terminal_native' && t.terminalId && isLivePtyTerminalHandle(t.terminalId))
+        ) {
+          nativeNonBotTargets.push(t);
         } else if (t.closeStrategy === 'worktree_chat_gui') {
           guiTargets.push(t);
         } else {
@@ -4824,59 +4947,100 @@ export default function activate(orca: OrcaWorkerApi) {
         }
       }
 
-      // Phase 3: Verified GUI close ONLY for remaining single-tab Git-worktree chats (or legacy Orca fallback)
-      if (!cancelled && guiTargets.length > 0) {
-        await releasePluginFocusToMainWindow();
-        touchedGui = true;
-        for (const t of guiTargets) {
+      if (nativeNonBotTargets.length > 0 && !disposed && !batchCancelRequested) {
+        await mapWithConcurrency(nativeNonBotTargets, 6, async (t) => {
           if (disposed || batchCancelRequested) {
             cancelled = true;
-            break;
+            return;
           }
-          orca.panels.post('batchProgress', { running: true, current: Math.min(total, ++doneSoFar), total, title: t.title });
-          const res =
-            t.isBotFolder && bin
-              ? await closeSingleChatViaGuiLegacy(
-                  bin,
-                  s.orcaCliPath,
-                  {
-                    sessionId: t.sessionId,
-                    botName: t.botName,
-                    workspaceId: t.workspaceId,
-                    isBotFolder: t.isBotFolder,
-                    isHome: t.isHome,
-                  },
-                  { skipSidebarToggle: true }
-                )
-              : await closeWorktreeChatViaGui(
-                  s.orcaCliPath,
-                  {
-                    workspaceId: t.workspaceId,
-                    sessionId: t.sessionId,
-                  },
-                  { skipSidebarToggle: true }
-                );
-          if (res.permissionError) {
-            permissionError = true;
-            failedCount++;
-            break;
+          if (t.closeStrategy === 'worker_release_native' && bin && t.dispatchId) {
+            const rel = await releaseWorkerNative(bin, t.dispatchId, t.sessionId);
+            if (rel.ok) {
+              closedTabs++;
+              doneSoFar++;
+              markRecentlyClosed(t.key, t.sessionId);
+            } else if (rel.fallbackToWorktreeGui && !t.isBotFolder && t.inTabBar) {
+              guiTargets.push(t);
+            } else {
+              failedCount++;
+              doneSoFar++;
+              if (rel.error && !lastErrorSummary) lastErrorSummary = rel.error;
+            }
+          } else if (t.closeStrategy === 'terminal_native' && t.terminalId && isLivePtyTerminalHandle(t.terminalId)) {
+            if (await closeTerminalOnly(t.terminalId)) {
+              closedTabs++;
+              markRecentlyClosed(t.key, t.sessionId);
+            } else {
+              failedCount++;
+            }
+            doneSoFar++;
           }
-          if (res.ok) {
-            closedChats++;
-            markRecentlyClosed(t.key, t.sessionId);
-          } else {
-            failedCount++;
-            if (res.error && !lastErrorSummary) lastErrorSummary = res.error;
+          orca.panels.post('batchProgress', {
+            running: true,
+            current: Math.min(total, doneSoFar),
+            total,
+            title: t.title,
+          });
+        });
+      }
+
+      // Phase 3: Verified GUI close ONLY for remaining single-tab Git-worktree chats (or legacy Orca fallback)
+      if (!cancelled && guiTargets.length > 0) {
+        guiCloseInFlightCount++;
+        try {
+          await releasePluginFocusToMainWindow();
+          touchedGui = true;
+          for (const t of guiTargets) {
+            if (disposed || batchCancelRequested) {
+              cancelled = true;
+              break;
+            }
+            orca.panels.post('batchProgress', { running: true, current: Math.min(total, ++doneSoFar), total, title: t.title });
+            const res =
+              t.isBotFolder && bin
+                ? await closeSingleChatViaGuiLegacy(
+                    bin,
+                    s.orcaCliPath,
+                    {
+                      sessionId: t.sessionId,
+                      botName: t.botName,
+                      workspaceId: t.workspaceId,
+                      isBotFolder: t.isBotFolder,
+                      isHome: t.isHome,
+                    },
+                    { skipSidebarToggle: true }
+                  )
+                : await closeWorktreeChatViaGui(
+                    s.orcaCliPath,
+                    {
+                      workspaceId: t.workspaceId,
+                      sessionId: t.sessionId,
+                    },
+                    { skipSidebarToggle: true }
+                  );
+            if (res.permissionError) {
+              permissionError = true;
+              failedCount++;
+              break;
+            }
+            if (res.ok) {
+              closedChats++;
+              markRecentlyClosed(t.key, t.sessionId);
+            } else {
+              failedCount++;
+              if (res.error && !lastErrorSummary) lastErrorSummary = res.error;
+            }
           }
+        } finally {
+          guiCloseInFlightCount = Math.max(0, guiCloseInFlightCount - 1);
         }
       }
     } finally {
       batchRunning = false;
       batchCancelRequested = false;
       orca.panels.post('batchProgress', { running: false, current: 0, total: 0, title: '' });
-      if (touchedGui) {
-        await keepPanelOpen();
-      }
+      // Always restore & verify Bot 工作台 panel stays open after batch close completes!
+      await ensurePanelVisibleAfterAction(callerPanelId || null, touchedGui || focusShifted);
       const snap = await refreshNow(true);
       orca.panels.post('batchDone', {
         snapshot: snap,
@@ -4891,7 +5055,7 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
-  orca.panels.handle('closeAllClosable', async (payload: unknown) => {
+  orca.panels.handle('closeAllClosable', async (payload: unknown, context) => {
     if (batchRunning) {
       return { started: false, alreadyRunning: true };
     }
@@ -4900,7 +5064,7 @@ export default function activate(orca: OrcaWorkerApi) {
     batchRunning = true;
     batchCancelRequested = false;
     // Run asynchronously so Orca's 30s RPC timeout never interrupts large batches
-    void runBatchCloseBackground(keyFilter);
+    void runBatchCloseBackground(keyFilter, context?.panel?.id || null);
     return { started: true };
   });
 
@@ -5388,7 +5552,7 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
     if (bin) {
-      for (const [bName, list] of byBot.entries()) {
+      await mapWithConcurrency(Array.from(byBot.entries()), 6, async ([bName, list]) => {
         const sids = list.map((x) => normalizeSessionUuid(x.sessionId)).filter((id): id is string => Boolean(id));
         const res = await closeBotChatsNative(bin, bName, sids, latestBotHomeChatIds.get(bName));
         for (const x of list) {
@@ -5398,11 +5562,16 @@ export default function activate(orca: OrcaWorkerApi) {
             markRecentlyClosed(x.key, x.sessionId);
           }
         }
-      }
+      });
     }
 
-    // 2. Native worker-release & terminal close
-    for (const t of targets) {
+    // 2. Native worker-release & terminal close (concurrent)
+    const nativeOthers = targets.filter(
+      (t) =>
+        (t.closeStrategy === 'worker_release_native' && bin && t.dispatchId) ||
+        (t.closeStrategy === 'terminal_native' && t.terminalId && isLivePtyTerminalHandle(t.terminalId))
+    );
+    await mapWithConcurrency(nativeOthers, 6, async (t) => {
       if (t.closeStrategy === 'worker_release_native' && bin && t.dispatchId) {
         const rel = await releaseWorkerNative(bin, t.dispatchId, t.sessionId);
         if (rel.ok) {
@@ -5415,7 +5584,7 @@ export default function activate(orca: OrcaWorkerApi) {
           markRecentlyClosed(t.key, t.sessionId);
         }
       }
-    }
+    });
 
     await refreshNow(true);
     return closedCount > 0
