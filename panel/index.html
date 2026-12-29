@@ -450,15 +450,62 @@
       font-variant-numeric: tabular-nums;
     }
     .time-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       white-space: nowrap;
       overflow: hidden;
-      text-overflow: ellipsis;
       font-variant-numeric: tabular-nums;
       min-width: 0;
       flex: 1;
+      color: var(--muted);
     }
-    .time-meta.live { color: var(--fg); font-weight: 500; }
-    .time-meta.waiting { color: var(--muted); }
+    .time-meta-txt {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+    }
+    .time-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 10px;
+      line-height: 1.45;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+      background: var(--surface-subtle);
+      color: var(--muted);
+    }
+    .time-pill.live {
+      background: var(--ok-bg);
+      color: var(--ok);
+      font-weight: 600;
+    }
+    .time-pill.waiting {
+      background: var(--wait-bg);
+      color: var(--wait);
+      font-weight: 500;
+    }
+    .time-pill.done {
+      background: var(--ok-bg);
+      color: var(--ok);
+      font-weight: 500;
+    }
+    .time-pill.warn {
+      background: var(--warn-bg);
+      color: var(--warn);
+      font-weight: 500;
+    }
+    .time-pill.danger {
+      background: var(--danger-bg);
+      color: var(--danger);
+      font-weight: 500;
+    }
     .tag {
       display: inline-flex; align-items: center;
       padding: 1px 6px; border-radius: 5px; font-size: 10px; line-height: 1.45;
@@ -1726,7 +1773,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.13.4</span>
+            <span id="setCurrentVer">v2.13.5</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1807,7 +1854,7 @@
 
     <div class="footer">
       <span id="footerInfo">主会话 · 子会话监测中</span>
-      <span id="footerTime">v2.13.4</span>
+      <span id="footerTime">v2.13.5</span>
     </div>
   </div>
   <div id="batchConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
@@ -2101,53 +2148,58 @@
       return Boolean(doneAt && Date.now() - doneAt >= JUST_DONE_FRESH_MS);
     }
 
-    function renderCardTimeMeta(e) {
+    function renderCardTimeMetaHtml(e) {
       if (!e) return '';
       const dur = resolveDurationMs(e);
       const durStr = dur !== null ? fmtDuration(dur) : '';
+      const pill = (text, cls = '') => `<span class="time-pill${cls ? ` ${cls}` : ''}">${esc(text)}</span>`;
+      const txt = (text) => `<span class="time-meta-txt">${esc(text)}</span>`;
+
       if (isActivelyWorking(e)) {
         const st = resolveStartAt(e);
-        const parts = [];
-        if (st) parts.push(`${fmtClockShort(st)} 开始`);
-        if (durStr) parts.push(`已跑 ${durStr}`);
-        return parts.length > 0 ? `⚡ ${parts.join(' · ')}` : '⚡ 工作中';
+        const left = st ? txt(`${fmtClockShort(st)} 开始`) : '';
+        const right = durStr ? pill(`已跑 ${durStr}`, 'live') : pill('工作中', 'live');
+        return `${left}${right}`;
       }
       if (isWaitingParent(e)) {
         const ts = e.lastTurnCompletedAt || e.updatedAt;
-        const parts = [];
-        if (ts) parts.push(`${fmtClockShort(ts)} 派发`);
-        if (durStr) parts.push(`耗时 ${durStr}`);
-        return parts.length > 0 ? `⏳ ${parts.join(' · ')}` : '⏳ 等待回流';
+        const left = ts ? txt(`${fmtClockShort(ts)} 派发`) : '';
+        const right = durStr ? pill(`耗时 ${durStr}`, 'waiting') : pill('等待回流', 'waiting');
+        return `${left}${right}`;
       }
       const doneAt = resolveCompletedAt(e);
       if (e.bucket === 'just_done') {
-        if (isJustDoneAged(e)) {
-          const parts = [fmtRelative(doneAt || e.updatedAt)];
-          if (durStr) parts.push(`耗时 ${durStr}`);
-          return parts.join(' · ');
-        }
-        const parts = [];
-        if (doneAt) parts.push(`${fmtClockShort(doneAt)} 完成`);
-        if (durStr) parts.push(`耗时 ${durStr}`);
-        return parts.join(' · ') || fmtRelative(e.updatedAt);
+        const aged = isJustDoneAged(e);
+        const leftStr = aged ? fmtRelative(doneAt || e.updatedAt) : (doneAt ? `${fmtClockShort(doneAt)} 完成` : fmtRelative(e.updatedAt));
+        const left = leftStr ? txt(leftStr) : '';
+        const right = durStr ? pill(`耗时 ${durStr}`, aged ? '' : 'done') : '';
+        return `${left}${right}`;
+      }
+      if (e.bucket === 'interrupted') {
+        const ts = doneAt || e.updatedAt;
+        const left = ts ? txt(`${fmtClockShort(ts)} 中断`) : '';
+        const right = durStr ? pill(`耗时 ${durStr}`, 'danger') : '';
+        return `${left}${right}`;
+      }
+      if (e.bucket === 'needs_you') {
+        const ts = doneAt || e.updatedAt;
+        const left = ts ? txt(`${fmtClockShort(ts)} 等待`) : '';
+        const right = durStr ? pill(`耗时 ${durStr}`, 'warn') : '';
+        return `${left}${right}`;
       }
       if (e.bucket === 'closable') {
-        const parts = [];
-        if (doneAt) parts.push(`${fmtClockShort(doneAt)} 完成`);
-        if (durStr) parts.push(`耗时 ${durStr}`);
-        return parts.join(' · ') || fmtRelative(e.updatedAt);
+        const leftStr = doneAt ? `${fmtClockShort(doneAt)} 完成` : fmtRelative(e.updatedAt);
+        const left = leftStr ? txt(leftStr) : '';
+        const right = durStr ? pill(`耗时 ${durStr}`) : '';
+        return `${left}${right}`;
       }
       if (e.bucket === 'home_idle') {
-        if (!doneAt) return '空闲';
-        const parts = [`${fmtClockShort(doneAt)} 完成`];
-        if (durStr) parts.push(`耗时 ${durStr}`);
-        return parts.join(' · ');
+        if (!doneAt) return txt('空闲');
+        return `${txt(`${fmtClockShort(doneAt)} 完成`)}${durStr ? pill(`耗时 ${durStr}`) : ''}`;
       }
       const ts = doneAt || e.updatedAt;
-      const parts = [];
-      if (ts) parts.push(`${fmtClockShort(ts)} 更新`);
-      if (durStr) parts.push(`耗时 ${durStr}`);
-      return parts.join(' · ') || fmtRelative(e.updatedAt);
+      const leftStr = ts ? `${fmtClockShort(ts)} 更新` : fmtRelative(e.updatedAt);
+      return `${leftStr ? txt(leftStr) : ''}${durStr ? pill(`耗时 ${durStr}`) : ''}`;
     }
 
     function buildTimingBlockHtml(e) {
@@ -2573,7 +2625,7 @@
             </div>
             ${displayBody ? `<div class="item-msg">${esc(displayBody)}</div>` : ''}
             <div class="item-metrics">
-              <span class="time-meta${timeCls}">${esc(renderCardTimeMeta(e))}</span>
+              <span class="time-meta">${renderCardTimeMetaHtml(e)}</span>
               ${metricTags.length > 0 ? `<span class="item-metrics-tags">${metricTags.join('')}</span>` : ''}
             </div>
             ${ops.length > 0 ? `
@@ -3338,7 +3390,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.13.4';
+      const curVer = u?.currentVersion || snap?.version || '2.13.5';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
