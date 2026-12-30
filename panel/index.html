@@ -2189,9 +2189,35 @@
     .detail-section .detail-human { font-style: italic; opacity: 0.9; }
     .detail-timing-line { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
     /* ===== Global hierarchy pass: section > card > content > meta > nested child ===== */
-    :root { --fg-3: #6b7280; }
-    @media (prefers-color-scheme: dark) { :root:not([data-radar-theme="light"]) { --fg-3: #8592a5; } }
-    :root[data-radar-theme="dark"] { --fg-3: #8592a5; }
+    :root {
+      --fg-3: #6b7280;
+      --subbar-bg: #efefef;
+      --subbar-hover: #e5e5e6;
+      --subbar-ring: rgba(0, 0, 0, 0.055);
+      --subbar-fg: #52525b;
+      --subbar-fg-hover: #18181b;
+      --subbar-muted: #71717a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-radar-theme="light"]) {
+        --fg-3: #8592a5;
+        --subbar-bg: rgba(255, 255, 255, 0.075);
+        --subbar-hover: rgba(255, 255, 255, 0.12);
+        --subbar-ring: rgba(255, 255, 255, 0.08);
+        --subbar-fg: #cbd5e1;
+        --subbar-fg-hover: #f8fafc;
+        --subbar-muted: #94a3b8;
+      }
+    }
+    :root[data-radar-theme="dark"] {
+      --fg-3: #8592a5;
+      --subbar-bg: rgba(255, 255, 255, 0.075);
+      --subbar-hover: rgba(255, 255, 255, 0.12);
+      --subbar-ring: rgba(255, 255, 255, 0.08);
+      --subbar-fg: #cbd5e1;
+      --subbar-fg-hover: #f8fafc;
+      --subbar-muted: #94a3b8;
+    }
 
     /* Section level: clear titles with count pills, hairline separation between Home Dock and sub-sessions */
     .section-title, .section-toggle { font-size: 12px; font-weight: 700; }
@@ -2234,19 +2260,37 @@
       height: 23px;
       padding: 0 8px;
       border-radius: 7px;
-      background: var(--well-bg);
-      box-shadow: inset 0 0 0 1px var(--hairline);
-      color: var(--fg-2);
-      font-weight: 600;
+      background: var(--subbar-bg);
+      box-shadow: inset 0 0 0 1px var(--subbar-ring);
+      color: var(--subbar-fg);
+      font-weight: 500;
     }
-    .card-subbar.urgent { color: var(--warn); }
-    .card-subbar:hover { background: var(--well-hover); color: var(--fg); }
+    .card-subbar.urgent { color: var(--warn); font-weight: 600; }
+    .card-subbar:hover,
+    .card-subbar.live:hover {
+      background: var(--subbar-hover);
+      color: var(--subbar-fg-hover);
+      filter: none;
+    }
+    .card-subbar.urgent:hover {
+      background: var(--subbar-hover);
+      color: var(--warn);
+      filter: none;
+    }
+    .card-subbar .card-subbar-right,
+    .card-subbar.live .card-subbar-right,
+    .card-subbar.urgent .card-subbar-right {
+      color: var(--subbar-muted);
+    }
+    .card-subbar:hover .card-subbar-right {
+      color: var(--subbar-fg-hover);
+    }
     .card-subbar-left { gap: 5px; }
     .card-subbar-branch {
       width: 11px;
       height: 11px;
       flex-shrink: 0;
-      stroke: var(--fg-3);
+      stroke: var(--subbar-muted);
       fill: none;
       stroke-width: 2.2;
       stroke-linecap: round;
@@ -2370,7 +2414,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.15.1</span>
+            <span id="setCurrentVer">v2.15.2</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -4121,7 +4165,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.15.1';
+      const curVer = u?.currentVersion || snap?.version || '2.15.2';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
