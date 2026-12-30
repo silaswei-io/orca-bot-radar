@@ -36,6 +36,12 @@ export interface SessionBirthEnvelope {
   parentSid: string | null;
 }
 
+export interface StaleOrchestrationTask {
+  runId: string;
+  taskId: string;
+  status: string;
+}
+
 export interface SessionLineage {
   originKind: SessionOriginKind;
   parentSessionId: string | null;
@@ -45,6 +51,13 @@ export interface SessionLineage {
   canWorkerRelease: boolean;
   workerReleaseState: string | null;
   activeHomeDelegatorSid: string | null;
+  hasPendingDecisionGate?: boolean;
+  staleStoppedTasks?: StaleOrchestrationTask[];
+}
+
+export interface EntryCloseGuardResult {
+  allowed: boolean;
+  reason?: string;
 }
 
 export interface AuthoritativeLineageResult {
@@ -92,6 +105,7 @@ export interface RadarEntry {
   originKind?: SessionOriginKind;
   dispatchId?: string | null;
   canWorkerRelease?: boolean;
+  hasPendingDecisionGate?: boolean;
   inTabBar?: boolean;
   worktreeTabCount?: number;
   closeStrategy?: CloseStrategy;
@@ -815,7 +829,7 @@ export async function resolveAuthoritativeLineage(options: {
 
   // Layer 1 queries: orchestration.db + bot-items.sqlite (read-only)
   const orchDbExists = existsSync(resolveOrcaDbPath('orchestration.db', dbDir));
-  const [runsRows, dispatchRows, workerResRows, messageRows, dockRows, itemLinkRows] = orchDbExists
+  const [runsRows, dispatchRows, workerResRows, messageRows, dockRows, itemLinkRows, openTaskRows, pendingGateRows] = orchDbExists
     ? await Promise.all([
         queryOrcaSqliteRows(
           'orchestration.db',
@@ -826,12 +840,14 @@ export async function resolveAuthoritativeLineage(options: {
           'orchestration.db',
           `SELECT dc.id AS id,
                   dc.run_id AS run_id,
+                  dc.task_id AS task_id,
                   dc.assignee_orca_session_id AS assignee_orca_session_id,
                   dc.creator_orca_session_id AS creator_orca_session_id,
                   dc.creator_dispatch_id AS creator_dispatch_id,
                   dc.assignee_handle AS assignee_handle,
                   dc.assignee_pane_key AS assignee_pane_key,
                   dc.status AS status,
+                  dc.last_failure AS last_failure,
                   dc.created_at AS created_at,
                   wd.state AS wd_state,
                   wd.worktree_id AS wd_worktree_id,
@@ -874,8 +890,22 @@ export async function resolveAuthoritativeLineage(options: {
              AND i.chat_id != ''`,
           dbDir
         ),
+        queryOrcaSqliteRows(
+          'orchestration.db',
+          `SELECT id, run_id, status
+           FROM tasks
+           WHERE LOWER(COALESCE(status, '')) NOT IN ('completed', 'failed', 'cancelled', 'canceled')`,
+          dbDir
+        ),
+        queryOrcaSqliteRows(
+          'orchestration.db',
+          `SELECT id, run_id, task_id, status
+           FROM decision_gates
+           WHERE LOWER(COALESCE(status, '')) = 'pending'`,
+          dbDir
+        ),
       ])
-    : [null, null, null, null, null, null];
+    : [null, null, null, null, null, null, null, null];
 
   const dbAvailable = Boolean(orchDbExists && (runsRows !== null || dispatchRows !== null || messageRows !== null));
 
@@ -963,9 +993,45 @@ export async function resolveAuthoritativeLineage(options: {
       activeDispatch: boolean;
     }
   >();
+  const activeDispatchRunIds = new Set<string>();
+  const dispatchRunById = new Map<string, string>();
+  const dispatchesByTaskId = new Map<
+    string,
+    Array<{ isActive: boolean; isStoppedOrFailed: boolean }>
+  >();
 
   for (const dc of dispatchRows || []) {
     const did = typeof dc.id === 'string' ? dc.id.trim() : '';
+    const runId = typeof dc.run_id === 'string' ? dc.run_id.trim() : '';
+    const taskId = typeof dc.task_id === 'string' ? dc.task_id.trim() : '';
+    const dcStatus = typeof dc.status === 'string' ? dc.status.trim().toLowerCase() : '';
+    const wdState = typeof dc.wd_state === 'string' ? dc.wd_state.trim().toLowerCase() : '';
+    const isActiveRow =
+      Boolean(dcStatus) &&
+      !TERMINAL_DISPATCH_STATUSES.has(dcStatus) &&
+      (!wdState || !TERMINAL_WD_STATES.has(wdState));
+    const isStoppedOrFailed =
+      !isActiveRow &&
+      (dcStatus === 'failed' ||
+        dcStatus === 'stopped' ||
+        dcStatus === 'abandoned' ||
+        dcStatus === 'cancelled' ||
+        dcStatus === 'canceled' ||
+        dcStatus === 'circuit_broken' ||
+        wdState === 'stopped' ||
+        wdState === 'failed' ||
+        wdState === 'abandoned' ||
+        wdState === 'cancelled' ||
+        wdState === 'canceled');
+
+    if (did && runId) dispatchRunById.set(did, runId);
+    if (runId && isActiveRow) activeDispatchRunIds.add(runId);
+    if (taskId) {
+      const list = dispatchesByTaskId.get(taskId) || [];
+      list.push({ isActive: isActiveRow, isStoppedOrFailed });
+      dispatchesByTaskId.set(taskId, list);
+    }
+
     const assigneeSid =
       normalizeSessionUuid(typeof dc.assignee_orca_session_id === 'string' ? dc.assignee_orca_session_id : null) ||
       extractSessionUuid(typeof dc.assignee_pane_key === 'string' ? dc.assignee_pane_key : null);
@@ -979,7 +1045,6 @@ export async function resolveAuthoritativeLineage(options: {
     const creatorSid = normalizeSessionUuid(typeof dc.creator_orca_session_id === 'string' ? dc.creator_orca_session_id : null);
     const creatorDispatchId = typeof dc.creator_dispatch_id === 'string' ? dc.creator_dispatch_id.trim() : '';
     const creatorDispatchSid = creatorDispatchId ? (dispatchAssigneeSidById.get(creatorDispatchId) || null) : null;
-    const runId = typeof dc.run_id === 'string' ? dc.run_id.trim() : '';
     const runCoordSid = runId ? (runCoordById.get(runId) || null) : null;
     const itemParentSid = did ? (itemDispatchParentById.get(did) || null) : null;
 
@@ -990,13 +1055,6 @@ export async function resolveAuthoritativeLineage(options: {
         break;
       }
     }
-
-    const dcStatus = typeof dc.status === 'string' ? dc.status.trim().toLowerCase() : '';
-    const wdState = typeof dc.wd_state === 'string' ? dc.wd_state.trim().toLowerCase() : '';
-    const isActiveRow =
-      Boolean(dcStatus) &&
-      !TERMINAL_DISPATCH_STATUSES.has(dcStatus) &&
-      (!wdState || !TERMINAL_WD_STATES.has(wdState));
 
     const handle =
       (typeof dc.assignee_handle === 'string' && dc.assignee_handle.trim()) ||
@@ -1017,6 +1075,24 @@ export async function resolveAuthoritativeLineage(options: {
     if (info.activeDispatch && info.parentSessionId) {
       pendingParentSids.add(info.parentSessionId);
     }
+  }
+
+  // Track pending decision gates per run/task and protect coordinator sessions from premature closing
+  const pendingGateRunIds = new Set<string>();
+  const pendingGateTaskIds = new Set<string>();
+  const pendingGateCoordSids = new Set<string>();
+  for (const g of pendingGateRows || []) {
+    const rid = typeof g.run_id === 'string' ? g.run_id.trim() : '';
+    const tid = typeof g.task_id === 'string' ? g.task_id.trim() : '';
+    if (rid) {
+      pendingGateRunIds.add(rid);
+      const coordSid = runCoordById.get(rid);
+      if (coordSid) {
+        pendingGateCoordSids.add(coordSid);
+        pendingParentSids.add(coordSid);
+      }
+    }
+    if (tid) pendingGateTaskIds.add(tid);
   }
 
   // Process messages (chronological ASC): replies, cancellations, inbound delegation & pending waits
@@ -1161,6 +1237,7 @@ export async function resolveAuthoritativeLineage(options: {
   const workerResByDispatchId = new Map<string, { ownerDispatchId: string; canRelease: boolean; releaseState: string }>();
   const workerResByHandle = new Map<string, { ownerDispatchId: string; canRelease: boolean; releaseState: string }>();
   const workerResBySid = new Map<string, { ownerDispatchId: string; canRelease: boolean; releaseState: string }>();
+  const unreleasedResourceRunIds = new Set<string>();
   for (const wr of workerResRows || []) {
     const ownerDid = typeof wr.owner_dispatch_id === 'string' ? wr.owner_dispatch_id.trim() : '';
     const originDid = typeof wr.origin_dispatch_id === 'string' ? wr.origin_dispatch_id.trim() : '';
@@ -1174,6 +1251,30 @@ export async function resolveAuthoritativeLineage(options: {
     if (termHandle) workerResByHandle.set(termHandle, rec);
     const paneSid = extractSessionUuid(typeof wr.pane_key === 'string' ? wr.pane_key : null);
     if (paneSid) workerResBySid.set(paneSid, rec);
+    if (canRelease) {
+      const runForRes = (ownerDid && dispatchRunById.get(ownerDid)) || (originDid && dispatchRunById.get(originDid));
+      if (runForRes) unreleasedResourceRunIds.add(runForRes);
+    }
+  }
+
+  // Detect orphaned stale `blocked` orchestration tasks whose workers have already stopped/failed & released
+  const staleStoppedTasksByCoordSid = new Map<string, StaleOrchestrationTask[]>();
+  for (const t of openTaskRows || []) {
+    const tid = typeof t.id === 'string' ? t.id.trim() : '';
+    const rid = typeof t.run_id === 'string' ? t.run_id.trim() : '';
+    const st = typeof t.status === 'string' ? t.status.trim().toLowerCase() : '';
+    if (!tid || !rid || st !== 'blocked') continue;
+    const coordSid = runCoordById.get(rid);
+    if (!coordSid) continue;
+    if (pendingGateRunIds.has(rid) || pendingGateTaskIds.has(tid)) continue;
+    if (activeDispatchRunIds.has(rid) || unreleasedResourceRunIds.has(rid)) continue;
+    const taskDispatches = dispatchesByTaskId.get(tid) || [];
+    if (taskDispatches.length === 0) continue;
+    if (taskDispatches.some((d) => d.isActive)) continue;
+    if (!taskDispatches.some((d) => d.isStoppedOrFailed)) continue;
+    const arr = staleStoppedTasksByCoordSid.get(coordSid) || [];
+    arr.push({ runId: rid, taskId: tid, status: st });
+    staleStoppedTasksByCoordSid.set(coordSid, arr);
   }
 
   // Merge Layer 1 + Layer 2 into a single authoritative map
@@ -1186,6 +1287,8 @@ export async function resolveAuthoritativeLineage(options: {
     const b2 = birthBySid.get(sid) || { kind: 'unknown' as SessionOriginKind, parentSid: null };
     const mailParent = earliestMailParentByChild.get(sid) || dockDelegationParentByChild.get(sid) || null;
     const activeInbound = activeInboundDelegatorByTarget.get(sid) || null;
+    const hasPendingDecisionGate = pendingGateCoordSids.has(sid);
+    const staleStoppedTasks = staleStoppedTasksByCoordSid.get(sid);
     const wrInfo =
       (w1?.dispatchId ? workerResByDispatchId.get(w1.dispatchId) : undefined) ||
       (w1?.dispatchTerminalHandle ? workerResByHandle.get(w1.dispatchTerminalHandle) : undefined) ||
@@ -1206,6 +1309,8 @@ export async function resolveAuthoritativeLineage(options: {
         canWorkerRelease: Boolean(wrInfo?.canRelease && !w1.activeDispatch),
         workerReleaseState: wrInfo?.releaseState || null,
         activeHomeDelegatorSid: null,
+        hasPendingDecisionGate,
+        staleStoppedTasks,
       });
     } else if (b2.kind === 'dispatched_worker') {
       const parentSid = b2.parentSid || mailParent;
@@ -1218,6 +1323,8 @@ export async function resolveAuthoritativeLineage(options: {
         canWorkerRelease: Boolean(wrInfo?.canRelease),
         workerReleaseState: wrInfo?.releaseState || null,
         activeHomeDelegatorSid: null,
+        hasPendingDecisionGate,
+        staleStoppedTasks,
       });
     } else if (b2.kind === 'bot_mail') {
       const parentSid = b2.parentSid || mailParent;
@@ -1230,6 +1337,8 @@ export async function resolveAuthoritativeLineage(options: {
         canWorkerRelease: false,
         workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
+        hasPendingDecisionGate,
+        staleStoppedTasks,
       });
     } else if (b2.kind === 'human') {
       bySession.set(sid, {
@@ -1241,6 +1350,8 @@ export async function resolveAuthoritativeLineage(options: {
         canWorkerRelease: false,
         workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
+        hasPendingDecisionGate,
+        staleStoppedTasks,
       });
     } else {
       // 'unknown' (e.g. brand-new chat before journal_items flushes): trust Layer 1 inbound mail / dock delegations
@@ -1253,6 +1364,8 @@ export async function resolveAuthoritativeLineage(options: {
         canWorkerRelease: false,
         workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
+        hasPendingDecisionGate,
+        staleStoppedTasks,
       });
     }
   }
@@ -1261,6 +1374,199 @@ export async function resolveAuthoritativeLineage(options: {
     dbAvailable,
     bySession,
     pendingParentSids,
+  };
+}
+
+/**
+ * Read-only safety verification for orphaned stale `blocked` orchestration tasks on a Bot chat.
+ * Returns `safeToCancelStaleTasks = true` ONLY when zero live turns, zero open blocking bot items,
+ * zero unread messages, zero awaiting bot requests, zero pending decision gates, zero active dispatches,
+ * and zero unreleased worker terminals exist — AND ≥1 orphaned `blocked` task whose workers already
+ * stopped/failed & released is present.
+ */
+export async function inspectSessionStaleCloseBlockers(
+  sessionId: string,
+  dbDir?: string
+): Promise<{
+  safeToCancelStaleTasks: boolean;
+  staleTasks: StaleOrchestrationTask[];
+  activeBlockers: string[];
+}> {
+  const cleanSid = normalizeSessionUuid(sessionId);
+  if (!cleanSid) {
+    return { safeToCancelStaleTasks: false, staleTasks: [], activeBlockers: ['invalid_session_id'] };
+  }
+  const activeBlockers: string[] = [];
+
+  // 1. Check live turn state in agent-session-domain.db (read-only)
+  if (existsSync(resolveOrcaDbPath('agent-session-domain.db', dbDir))) {
+    const recRows = await queryOrcaSessionDbRows(
+      `SELECT json_extract(record_json, '$.lastTurn.state') AS last_turn_state
+       FROM agent_session_records
+       WHERE session_id = '${cleanSid}'`,
+      dbDir
+    );
+    const turnState = typeof recRows?.[0]?.last_turn_state === 'string'
+      ? recRows[0].last_turn_state.trim().toLowerCase()
+      : '';
+    if (turnState === 'open' || turnState === 'running' || turnState === 'working') {
+      activeBlockers.push('live_turn_open');
+    }
+  }
+
+  // 2. Check open blocking bot items in bot-items.sqlite (read-only)
+  if (existsSync(resolveOrcaDbPath('bot-items.sqlite', dbDir))) {
+    const itemRows = await queryOrcaSqliteRows(
+      'bot-items.sqlite',
+      `SELECT status FROM items
+       WHERE LOWER(COALESCE(chat_id, '')) = '${cleanSid}'
+         AND LOWER(REPLACE(COALESCE(status, ''), '-', '_')) IN ('needs_you', 'waiting', 'in_progress', 'working')`,
+      dbDir
+    );
+    if (itemRows && itemRows.length > 0) {
+      activeBlockers.push('open_bot_item');
+    }
+  }
+
+  // 3. Check orchestration.db for bound runs, active dispatches, unreleased workers, unread mail, open requests, pending gates, and stale blocked tasks
+  if (!existsSync(resolveOrcaDbPath('orchestration.db', dbDir))) {
+    return { safeToCancelStaleTasks: false, staleTasks: [], activeBlockers };
+  }
+
+  const runRows = await queryOrcaSqliteRows(
+    'orchestration.db',
+    `SELECT id FROM runs WHERE LOWER(COALESCE(coordinator_orca_session_id, '')) = '${cleanSid}'`,
+    dbDir
+  );
+  const boundRunIds = Array.from(
+    new Set(
+      (runRows || [])
+        .map((r) => (typeof r.id === 'string' ? r.id.trim() : ''))
+        .filter((id) => /^[a-z0-9_-]+$/i.test(id))
+    )
+  );
+  if (boundRunIds.length === 0) {
+    return { safeToCancelStaleTasks: false, staleTasks: [], activeBlockers };
+  }
+
+  const runInSql = boundRunIds.map((id) => `'${id}'`).join(',');
+  const runHandlesSql = [
+    `'orca_session_id:${cleanSid}'`,
+    `'${cleanSid}'`,
+    ...boundRunIds.map((id) => `'run:${id}'`),
+  ].join(',');
+
+  const [unreadRows, awaitingReqRows, gateRows, taskRows, dcRows, wrRows] = await Promise.all([
+    queryOrcaSqliteRows(
+      'orchestration.db',
+      `SELECT id FROM messages
+       WHERE read = 0
+         AND LOWER(COALESCE(to_handle, '')) IN (${runHandlesSql})
+       LIMIT 1`,
+      dbDir
+    ),
+    queryOrcaSqliteRows(
+      'orchestration.db',
+      `SELECT message_id FROM bot_requests
+       WHERE LOWER(COALESCE(taken_by, '')) = 'session:${cleanSid}'
+         AND awaiting IS NOT NULL
+       LIMIT 1`,
+      dbDir
+    ),
+    queryOrcaSqliteRows(
+      'orchestration.db',
+      `SELECT id, run_id, task_id FROM decision_gates
+       WHERE run_id IN (${runInSql})
+         AND LOWER(COALESCE(status, '')) = 'pending'`,
+      dbDir
+    ),
+    queryOrcaSqliteRows(
+      'orchestration.db',
+      `SELECT id, run_id, status FROM tasks
+       WHERE run_id IN (${runInSql})
+         AND LOWER(COALESCE(status, '')) NOT IN ('completed', 'failed', 'cancelled', 'canceled')`,
+      dbDir
+    ),
+    queryOrcaSqliteRows(
+      'orchestration.db',
+      `SELECT dc.id AS id, dc.run_id AS run_id, dc.task_id AS task_id, dc.status AS status, wd.state AS wd_state
+       FROM dispatch_contexts dc
+       LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
+       WHERE dc.run_id IN (${runInSql})`,
+      dbDir
+    ),
+    queryOrcaSqliteRows(
+      'orchestration.db',
+      `SELECT wr.owner_dispatch_id AS owner_dispatch_id, wr.ownership_state AS ownership_state, wr.release_state AS release_state
+       FROM worker_terminal_resources wr
+       JOIN dispatch_contexts dc ON dc.id = wr.owner_dispatch_id OR dc.id = wr.origin_dispatch_id
+       WHERE dc.run_id IN (${runInSql})
+         AND LOWER(COALESCE(wr.ownership_state, '')) = 'owned'
+         AND LOWER(COALESCE(wr.release_state, '')) != 'released'
+       LIMIT 1`,
+      dbDir
+    ),
+  ]);
+
+  if (unreadRows && unreadRows.length > 0) activeBlockers.push('unread_mail');
+  if (awaitingReqRows && awaitingReqRows.length > 0) activeBlockers.push('awaiting_bot_request');
+  if (gateRows && gateRows.length > 0) activeBlockers.push('pending_decision_gate');
+  if (wrRows && wrRows.length > 0) activeBlockers.push('unreleased_worker');
+
+  const dispatchesByTask = new Map<string, Array<{ isActive: boolean; isStoppedOrFailed: boolean }>>();
+  let hasActiveDispatch = false;
+  for (const dc of dcRows || []) {
+    const taskId = typeof dc.task_id === 'string' ? dc.task_id.trim() : '';
+    const dcStatus = typeof dc.status === 'string' ? dc.status.trim().toLowerCase() : '';
+    const wdState = typeof dc.wd_state === 'string' ? dc.wd_state.trim().toLowerCase() : '';
+    const isActive =
+      Boolean(dcStatus) &&
+      !TERMINAL_DISPATCH_STATUSES.has(dcStatus) &&
+      (!wdState || !TERMINAL_WD_STATES.has(wdState));
+    if (isActive) hasActiveDispatch = true;
+    const isStoppedOrFailed =
+      !isActive &&
+      (dcStatus === 'failed' ||
+        dcStatus === 'stopped' ||
+        dcStatus === 'abandoned' ||
+        dcStatus === 'cancelled' ||
+        dcStatus === 'canceled' ||
+        dcStatus === 'circuit_broken' ||
+        wdState === 'stopped' ||
+        wdState === 'failed' ||
+        wdState === 'abandoned' ||
+        wdState === 'cancelled' ||
+        wdState === 'canceled');
+    if (taskId) {
+      const list = dispatchesByTask.get(taskId) || [];
+      list.push({ isActive, isStoppedOrFailed });
+      dispatchesByTask.set(taskId, list);
+    }
+  }
+  if (hasActiveDispatch) activeBlockers.push('active_dispatch');
+
+  const staleTasks: StaleOrchestrationTask[] = [];
+  for (const t of taskRows || []) {
+    const tid = typeof t.id === 'string' ? t.id.trim() : '';
+    const rid = typeof t.run_id === 'string' ? t.run_id.trim() : '';
+    const st = typeof t.status === 'string' ? t.status.trim().toLowerCase() : '';
+    if (!tid || !rid) continue;
+    if (st === 'dispatched') {
+      activeBlockers.push(`task_dispatched:${tid}`);
+      continue;
+    }
+    const list = dispatchesByTask.get(tid) || [];
+    if (st === 'blocked' && list.length > 0 && !list.some((d) => d.isActive) && list.some((d) => d.isStoppedOrFailed)) {
+      staleTasks.push({ runId: rid, taskId: tid, status: st });
+    } else {
+      activeBlockers.push(`open_task:${tid}:${st}`);
+    }
+  }
+
+  return {
+    safeToCancelStaleTasks: activeBlockers.length === 0 && staleTasks.length > 0,
+    staleTasks,
+    activeBlockers,
   };
 }
 
@@ -1442,6 +1748,45 @@ export function resolveFocusPlan(params: {
   return steps;
 }
 
+const LIVE_RAW_STATES = new Set(['working', 'running', 'blocked', 'waiting', 'permission']);
+
+/**
+ * Single source of truth for non-Home session closability across list classification,
+ * close strategy routing, single close (`closeOne`), and batch close (`closeAllClosable` / `clearRead`).
+ */
+export function evaluateEntryCloseGuard(
+  entry: {
+    isHome: boolean;
+    waitingOnChildren: boolean;
+    itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
+    bucket: BucketKind;
+    rawState?: string | null;
+    hasPendingDecisionGate?: boolean;
+  },
+  options?: { allowInterrupted?: boolean }
+): EntryCloseGuardResult {
+  if (entry.isHome) {
+    return { allowed: false, reason: '这是 Bot 主入口（Home Chat），请使用「清空」重置主会话' };
+  }
+  if (entry.waitingOnChildren || entry.hasPendingDecisionGate) {
+    return { allowed: false, reason: '该对话仍在等待子任务回流或决策审批，已禁止关闭' };
+  }
+  if (entry.itemStatus === 'needs_you' || entry.itemStatus === 'waiting') {
+    return { allowed: false, reason: '该对话关联未完成的待办/Item，请先处理后再关闭' };
+  }
+  const normRaw = (entry.rawState || '').trim().toLowerCase();
+  if (normRaw && LIVE_RAW_STATES.has(normRaw)) {
+    return { allowed: false, reason: '该对话当前正在运行或等待确认，已禁止关闭' };
+  }
+  const allowInterrupted = options?.allowInterrupted ?? true;
+  const allowedBucket =
+    entry.bucket === 'closable' || (allowInterrupted && entry.bucket === 'interrupted');
+  if (!allowedBucket) {
+    return { allowed: false, reason: '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）' };
+  }
+  return { allowed: true };
+}
+
 export function resolveEntryCloseStrategy(params: {
   isHome: boolean;
   hasHomeContext?: boolean;
@@ -1449,7 +1794,9 @@ export function resolveEntryCloseStrategy(params: {
   isBot: boolean;
   isDispatchedWorker: boolean;
   bucket: BucketKind;
+  rawState?: string | null;
   waitingOnChildren: boolean;
+  hasPendingDecisionGate?: boolean;
   itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
   sessionId: string | null;
   botName: string | null;
@@ -1461,14 +1808,17 @@ export function resolveEntryCloseStrategy(params: {
   worktreeTabCount: number;
   worktreePtyCount: number;
 }): CloseStrategy {
-  if (
-    params.waitingOnChildren ||
-    params.itemStatus === 'needs_you' ||
-    params.itemStatus === 'waiting'
-  ) {
-    return 'none';
-  }
   if (params.isHome) {
+    const normRaw = (params.rawState || '').trim().toLowerCase();
+    if (
+      params.waitingOnChildren ||
+      params.hasPendingDecisionGate ||
+      params.itemStatus === 'needs_you' ||
+      params.itemStatus === 'waiting' ||
+      (normRaw && LIVE_RAW_STATES.has(normRaw))
+    ) {
+      return 'none';
+    }
     if (
       params.isBot &&
       params.botName &&
@@ -1479,7 +1829,7 @@ export function resolveEntryCloseStrategy(params: {
     }
     return 'none';
   }
-  if (params.bucket !== 'closable' && params.bucket !== 'interrupted') {
+  if (!evaluateEntryCloseGuard(params, { allowInterrupted: true }).allowed) {
     return 'none';
   }
   // 1. Supervised worker with coordinator-owned releasable resource -> native `orca orchestration worker-release`
@@ -1517,15 +1867,28 @@ export function isViewingRefusalReason(reason: string | null | undefined): boole
   return /(looking at|someone is viewing|currently viewing|currently open in|active tab)/i.test(reason);
 }
 
+export function isPotentiallyStaleTaskRefusalReason(reason: string | null | undefined): boolean {
+  const r = (reason || '').trim();
+  if (!r) return false;
+  if (
+    /home chat|asking from|open items?|unread mail|\bmail\b|automation|slack|linear|github|another app|external|group|teammate|has no chat|not found/i.test(r) ||
+    isViewingRefusalReason(r)
+  ) {
+    return false;
+  }
+  return /working|running|in progress|waits? for|\btasks?\b|\bworkers?\b|orchestration/i.test(r);
+}
+
 export function translateBotChatCloseReason(reason: string | null | undefined): string {
   const r = (reason || '').trim();
   if (!r) return 'Orca 保护策略阻止关闭该对话';
   if (/home chat/i.test(r)) return '这是 Bot 主入口（Home Chat），不可关闭';
   if (/asking from/i.test(r)) return '当前正从该对话发起请求，不可关闭';
   if (isViewingRefusalReason(r)) return '当前正停留在该对话标签中，请先切到其他标签再关闭';
-  if (/working|running|in progress|waits? for/i.test(r)) return '该对话仍在运行或等待回复，已禁止关闭';
   if (/open items?|item/i.test(r)) return '该对话关联未完成的待办/Item，请先结束 Item 后再关闭';
-  if (/worker/i.test(r)) return '该对话仍有运行中或未释放的 Worker，暂不可关闭';
+  if (/\bworkers?\b/i.test(r)) return '该对话仍有运行中或未释放的 Worker，暂不可关闭';
+  if (/\btasks?\b|orchestration/i.test(r)) return '该对话关联未结束的编排任务，暂不可关闭';
+  if (/working|running|in progress|waits? for/i.test(r)) return '该对话仍在运行或等待回复，已禁止关闭';
   if (/unread mail|mail/i.test(r)) return '该对话仍有未读的跨 Bot 消息，暂不可关闭';
   if (/automation/i.test(r)) return '该对话绑定了 Orca 自动化任务，不可关闭';
   if (/slack|linear|github|another app|external/i.test(r)) return '该对话绑定了外部应用会话，不可关闭';
@@ -1533,6 +1896,125 @@ export function translateBotChatCloseReason(reason: string | null | undefined): 
   if (/teammate/i.test(r)) return '其他成员的会话不可关闭';
   if (/has no chat|not found/i.test(r)) return '该对话不属于该 Bot 的聊天列表（可能已归档或属于独立工作区）';
   return r;
+}
+
+export async function remediateStaleTasksForBotChatClose(params: {
+  bin: string;
+  botName: string;
+  sessionId: string;
+  rawRefusalReason: string;
+  dbDir?: string;
+  runCli?: (args: string[], timeoutMs?: number) => Promise<{ stdout: string }>;
+  sleepMs?: (ms: number) => Promise<void>;
+}): Promise<{
+  remediated: boolean;
+  closed: boolean;
+  cancelledTaskIds: string[];
+  errorMessage?: string;
+}> {
+  const cleanSid = normalizeSessionUuid(params.sessionId);
+  if (!cleanSid || !isPotentiallyStaleTaskRefusalReason(params.rawRefusalReason)) {
+    return { remediated: false, closed: false, cancelledTaskIds: [] };
+  }
+
+  const check = await inspectSessionStaleCloseBlockers(cleanSid, params.dbDir);
+  if (!check.safeToCancelStaleTasks || check.staleTasks.length === 0) {
+    return { remediated: false, closed: false, cancelledTaskIds: [] };
+  }
+
+  const execCli =
+    params.runCli ||
+    (async (args: string[], timeoutMs = 8000) => {
+      const { stdout } = await execFileAsync(params.bin, args, {
+        timeout: timeoutMs,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      return { stdout };
+    });
+  const wait = params.sleepMs || ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+
+  const cancelledTaskIds: string[] = [];
+  for (const t of check.staleTasks) {
+    try {
+      const { stdout } = await execCli(
+        [
+          'orchestration',
+          'task-update',
+          '--id',
+          t.taskId,
+          '--run',
+          t.runId,
+          '--from',
+          `orca_session_id:${cleanSid}`,
+          '--status',
+          'failed',
+          '--result',
+          'cancelled',
+          '--json',
+        ],
+        6000
+      );
+      const parsed = JSON.parse(stdout || '{}') as { ok?: boolean; error?: { message?: string } };
+      if (parsed && parsed.ok === false) {
+        return {
+          remediated: true,
+          closed: false,
+          cancelledTaskIds,
+          errorMessage: `该对话存在已停止但未取消的残留任务（${t.taskId}），自动清理失败：${parsed.error?.message || 'task-update 返回失败'}`,
+        };
+      }
+      cancelledTaskIds.push(t.taskId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        remediated: true,
+        closed: false,
+        cancelledTaskIds,
+        errorMessage: `该对话存在已停止但未取消的残留任务（${t.taskId}），自动清理失败：${msg}`,
+      };
+    }
+  }
+
+  await wait(120);
+  try {
+    const { stdout } = await execCli(
+      ['bot', 'chats', 'close', `chat:${cleanSid}`, '--bot', params.botName, '--json'],
+      10000
+    );
+    const parsed = parseBotChatsCloseOutput(stdout, [cleanSid]);
+    if (parsed.closedIds.has(cleanSid)) {
+      return { remediated: true, closed: true, cancelledTaskIds };
+    }
+    const retryReason = parsed.refused.get(cleanSid) || parsed.errorMessage || params.rawRefusalReason;
+    return {
+      remediated: true,
+      closed: false,
+      cancelledTaskIds,
+      errorMessage: translateBotChatCloseReason(retryReason),
+    };
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string; message?: string };
+    const stdout = (e.stdout || '').trim();
+    if (stdout.startsWith('{')) {
+      const parsed = parseBotChatsCloseOutput(stdout, [cleanSid]);
+      if (parsed.closedIds.has(cleanSid)) {
+        return { remediated: true, closed: true, cancelledTaskIds };
+      }
+      const retryReason = parsed.refused.get(cleanSid) || parsed.errorMessage || params.rawRefusalReason;
+      return {
+        remediated: true,
+        closed: false,
+        cancelledTaskIds,
+        errorMessage: translateBotChatCloseReason(retryReason),
+      };
+    }
+    return {
+      remediated: true,
+      closed: false,
+      cancelledTaskIds,
+      errorMessage: e.stderr?.trim() || e.message || translateBotChatCloseReason(params.rawRefusalReason),
+    };
+  }
 }
 
 export function parseBotChatsCloseOutput(
@@ -1675,7 +2157,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.16.2';
+  const PLUGIN_VERSION = '2.16.3';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -3442,6 +3924,7 @@ export default function activate(orca: OrcaWorkerApi) {
       const livePtyTerm = rawHostTerm && isLivePtyTerminalHandle(rawHostTerm) ? rawHostTerm : null;
       const isBotFolder = Boolean(e.isBotFolder ?? (e.isBot || botFolderWorkspaceIds.has(e.workspaceId)));
       e.isBotFolder = isBotFolder;
+      e.hasPendingDecisionGate = Boolean(lin?.hasPendingDecisionGate);
       e.inTabBar = Boolean(cleanSid && openTabsResult.tabsBySid.has(cleanSid)) || Boolean(e.inTabBar);
       if (lin?.originKind === 'dispatched_worker') {
         e.originKind = 'dispatched_worker';
@@ -3792,7 +4275,9 @@ export default function activate(orca: OrcaWorkerApi) {
         isBot: e.isBot,
         isDispatchedWorker: Boolean(e.isDispatchedWorker),
         bucket: e.bucket,
+        rawState: e.rawState,
         waitingOnChildren: e.waitingOnChildren,
+        hasPendingDecisionGate: Boolean(e.hasPendingDecisionGate),
         itemStatus: e.itemStatus,
         sessionId: cleanSid || null,
         botName: e.botName,
@@ -4325,6 +4810,7 @@ export default function activate(orca: OrcaWorkerApi) {
     };
 
     const viewingRetryIds: string[] = [];
+    const staleTaskCandidates = new Map<string, string>();
     let focusShifted = false;
     for (let i = 0; i < cleanSids.length; i += 100) {
       const chunk = cleanSids.slice(i, i + 100);
@@ -4346,6 +4832,9 @@ export default function activate(orca: OrcaWorkerApi) {
           viewingRetryIds.push(id);
         } else {
           refused.set(id, translateBotChatCloseReason(reason));
+          if (isPotentiallyStaleTaskRefusalReason(reason)) {
+            staleTaskCandidates.set(id, reason);
+          }
         }
       }
     }
@@ -4374,6 +4863,9 @@ export default function activate(orca: OrcaWorkerApi) {
           for (const id of retryRes.parsed.closedIds) closedIds.add(id);
           for (const [id, reason] of retryRes.parsed.refused.entries()) {
             refused.set(id, translateBotChatCloseReason(reason));
+            if (isPotentiallyStaleTaskRefusalReason(reason)) {
+              staleTaskCandidates.set(id, reason);
+            }
           }
         } else {
           for (const id of viewingRetryIds) refused.set(id, '当前正停留在该对话标签中，切走后再试');
@@ -4382,6 +4874,24 @@ export default function activate(orca: OrcaWorkerApi) {
         for (const id of viewingRetryIds) {
           refused.set(id, '当前正停留在该对话标签中，请先切到其他标签再关闭');
         }
+      }
+    }
+
+    // If a settled chat was refused only because of an orphaned `blocked` task left behind by `worker-stop`,
+    // verify zero live blockers read-only, cancel the stale task via official `orca orchestration task-update`, and retry close once.
+    for (const [sid, rawReason] of staleTaskCandidates.entries()) {
+      if (closedIds.has(sid)) continue;
+      const rem = await remediateStaleTasksForBotChatClose({
+        bin,
+        botName,
+        sessionId: sid,
+        rawRefusalReason: rawReason,
+      });
+      if (rem.closed) {
+        closedIds.add(sid);
+        refused.delete(sid);
+      } else if (rem.remediated && rem.errorMessage) {
+        refused.set(sid, rem.errorMessage);
       }
     }
 
@@ -4950,14 +5460,13 @@ export default function activate(orca: OrcaWorkerApi) {
     if (!target) {
       return { snapshot: fresh, closed: true };
     }
-    if (
-      target.isHome ||
-      target.waitingOnChildren ||
-      target.itemStatus === 'needs_you' ||
-      target.itemStatus === 'waiting' ||
-      (target.bucket !== 'closable' && target.bucket !== 'interrupted')
-    ) {
-      return { snapshot: fresh, closed: false, error: '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）' };
+    const guard = evaluateEntryCloseGuard(target, { allowInterrupted: true });
+    if (!guard.allowed) {
+      return {
+        snapshot: fresh,
+        closed: false,
+        error: guard.reason || '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）',
+      };
     }
 
     const s = await readSettings();
@@ -5068,11 +5577,7 @@ export default function activate(orca: OrcaWorkerApi) {
           ? []
           : fresh.entries.filter(
               (e) =>
-                e.bucket === 'closable' &&
-                !e.isHome &&
-                !e.waitingOnChildren &&
-                e.itemStatus !== 'needs_you' &&
-                e.itemStatus !== 'waiting' &&
+                evaluateEntryCloseGuard(e, { allowInterrupted: false }).allowed &&
                 (!keyFilter || keyFilter.has(e.key))
             );
 
@@ -5806,12 +6311,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
     const targets = fresh.entries.filter(
-      (e) =>
-        e.bucket === 'closable' &&
-        !e.isHome &&
-        !e.waitingOnChildren &&
-        e.itemStatus !== 'needs_you' &&
-        e.itemStatus !== 'waiting'
+      (e) => evaluateEntryCloseGuard(e, { allowInterrupted: false }).allowed
     );
     let closedCount = 0;
 

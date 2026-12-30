@@ -1111,6 +1111,7 @@
     .meta-seg.live { color: var(--ok); font-weight: 700; }
     .meta-seg.wait { color: var(--wait); font-weight: 500; }
     .meta-seg.warn { color: var(--warn); font-weight: 700; }
+    .meta-seg.hit-low { color: var(--warn); font-weight: 600; }
     .meta-seg.danger { color: var(--danger); font-weight: 700; }
     .meta-seg.done { color: var(--done); font-weight: 700; }
     .meta-sep {
@@ -2312,7 +2313,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.2</span>
+            <span id="setCurrentVer">v2.16.3</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3285,48 +3286,37 @@
         }
       }
 
-      // Structured metric tray segments (Bot · Start/Update · End-to-End Duration & Turns)
+      // Core outer-card metric tray: strictly Bot name + Total Tokens + Cache Hit Rate (left) + Context level (right).
+      // Timestamps, elapsed/duration, and turn counts live exclusively in the hover/detail inspector to keep outer cards clean.
       const activeWork = isActivelyWorking(e);
       const waitingParent = isWaitingParent(e);
-      const liveDur = isLiveDurationEntry(e);
-      const dur = resolveDurationMs(e);
-      const durStr = dur !== null ? fmtDuration(dur) : '';
-      const turnN = typeof e.turnCount === 'number' && e.turnCount > 1 ? e.turnCount : 0;
-      const durTip = buildDurationTooltip(e);
+      const tokTip = buildTokenUsageTooltip(e);
+      const cardTotalTokens = hasRealSessionTokens(e)
+        ? e.sessionTotalTokens
+        : (hasRealTurnTokens(e) ? e.turnTotalTokens : null);
+      const cardTotalLabel = cardTotalTokens ? fmtTokens(cardTotalTokens) : '';
+      const rawCardHitRate = hasRealSessionTokens(e)
+        ? (typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate) ? e.sessionCacheHitRate : e.turnCacheHitRate)
+        : (hasRealTurnTokens(e) ? e.turnCacheHitRate : null);
+      const hasCardHitRate = Boolean(
+        cardTotalTokens &&
+        typeof rawCardHitRate === 'number' &&
+        isFinite(rawCardHitRate) &&
+        rawCardHitRate >= 0 &&
+        rawCardHitRate <= 100
+      );
+      const cardHitCls =
+        hasCardHitRate && rawCardHitRate < 40 && cardTotalTokens >= 10000 ? ' hit-low' : '';
+
       const metaSegs = [];
       if (actorLabel) {
         metaSegs.push(`<span class="meta-seg actor" title="${esc(actorLabel)}">${esc(actorLabel)}</span>`);
       }
-      const originBotLabel = e.delegatedFrom
-        ? shortNameOf(e.delegatedFrom)
-        : (e._originHomeShortName || '');
-      if (!e.isHome && originBotLabel && originBotLabel !== actorLabel) {
-        metaSegs.push(`<span class="meta-seg" title="派发来源：${esc(originBotLabel)}">← ${esc(originBotLabel)}</span>`);
+      if (cardTotalLabel) {
+        metaSegs.push(`<span class="meta-seg tok"${tokTip ? ` title="${esc(tokTip)}"` : ''}>总 ${esc(cardTotalLabel)}</span>`);
       }
-      if (activeWork) {
-        const st = resolveStartAt(e);
-        if (st) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${esc(fmtClockShort(st))}</span>`);
-        if (durStr) metaSegs.push(`<span class="meta-seg live" data-live-dur-key="${esc(e.key)}" data-live-dur-prefix="已跑 "${durTip ? ` title="${esc(durTip)}"` : ''}>已跑 ${esc(durStr)}</span>`);
-        if (turnN > 1) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${turnN}轮</span>`);
-      } else if (waitingParent) {
-        if (liveDur) {
-          metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${esc(fmtClockShort(e.lastHumanPromptAt))}</span>`);
-          if (durStr) metaSegs.push(`<span class="meta-seg wait" data-live-dur-key="${esc(e.key)}" data-live-dur-prefix="已跑 "${durTip ? ` title="${esc(durTip)}"` : ''}>已跑 ${esc(durStr)}</span>`);
-        } else {
-          const ts = e.lastTurnCompletedAt || e.updatedAt;
-          if (ts) metaSegs.push(`<span class="meta-seg">${esc(fmtClockShort(ts))}</span>`);
-          if (durStr) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>耗时 ${esc(durStr)}</span>`);
-        }
-        if (turnN > 1) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${turnN}轮</span>`);
-      } else {
-        const doneAt = resolveCompletedAt(e);
-        const aged = isJustDoneAged(e);
-        const timeStr = (e.bucket === 'just_done' && aged)
-          ? fmtRelative(doneAt || e.updatedAt)
-          : (doneAt ? fmtClockShort(doneAt) : fmtRelative(e.updatedAt));
-        if (timeStr) metaSegs.push(`<span class="meta-seg">${esc(timeStr)}</span>`);
-        if (durStr) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>耗时 ${esc(durStr)}</span>`);
-        if (turnN > 1) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${turnN}轮</span>`);
+      if (hasCardHitRate) {
+        metaSegs.push(`<span class="meta-seg cache${cardHitCls}"${tokTip ? ` title="${esc(tokTip)}"` : ''}>命中 ${Math.round(rawCardHitRate)}%</span>`);
       }
       const workerIconHtml = isWorker
         ? `<span class="item-kind-ico" title="Worker 子会话" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>`
@@ -3341,9 +3331,19 @@
         ? `<div class="item-msg">${esc(displayBody)}</div>`
         : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
 
-      // Context window water-level on right (main card stays strictly 4 clean rows; token consumption lives in hover/detail stats)
+      // Context window water-level on right (preserving warn / high / critical / compact color tiers)
       const ctxV = resolveContextBarVisual(e);
       const ctxNumHtml = `<span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}" title="${esc(ctxV.tip)}">${esc(ctxV.label)}</span>`;
+
+      const hasSubbar = Boolean(subbarHtml);
+      const hasOps = ops.length > 0;
+      const footHtml = (hasSubbar || hasOps)
+        ? `
+            <div class="item-foot">
+              ${subbarHtml || '<span class="item-foot-spacer"></span>'}
+              ${hasOps ? `<div class="item-ops">${ops.join('')}</div>` : ''}
+            </div>`
+        : '';
 
       return `
         <div class="work-item-wrap ${esc(e.bucket)}${stateCls}">
@@ -3359,11 +3359,7 @@
             <div class="item-meta-row">
               <div class="meta-line">${metaSegs.join('<span class="meta-sep">·</span>')}</div>
               ${ctxNumHtml}
-            </div>
-            <div class="item-foot">
-              ${subbarHtml || '<span class="item-foot-spacer"></span>'}
-              ${ops.length > 0 ? `<div class="item-ops">${ops.join('')}</div>` : ''}
-            </div>
+            </div>${footHtml}
           </div>
         </div>
       `;
@@ -4169,7 +4165,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.2';
+      const curVer = u?.currentVersion || snap?.version || '2.16.3';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5222,9 +5218,9 @@
       // 3) Subtask list directly beneath metrics (no 最新进展 / 你的提问 blocks)
       const treeHtml = buildHoverHierarchyHtml(e);
 
-      // Quiet footer metadata
+      // Quiet footer metadata (include full timing breakdown in BOTH hover popover and side inspector so nothing removed from the outer card is lost)
       let timingHtml = '';
-      if (!isHoverMode) {
+      {
         const tParts = [];
         const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
         const st = resolveStartAt(e);
@@ -5232,12 +5228,15 @@
         const isHumanE2E = hasHumanEndToEndAnchor(e);
         if (firstStart && (e.turnCount || 0) > 1) tParts.push(`始于 ${fmtClockShort(firstStart)}`);
         if (isHumanE2E) {
-          tParts.push(`指令 ${fmtDateTimeFull(e.lastHumanPromptAt)}`);
-          if (!isLiveDurationEntry(e) && dAt) tParts.push(`${fmtDateTimeFull(dAt)} 完成`);
+          tParts.push(`指令 ${isHoverMode ? fmtClockShort(e.lastHumanPromptAt) : fmtDateTimeFull(e.lastHumanPromptAt)}`);
+          if (!isLiveDurationEntry(e) && dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
         } else if (isActivelyWorking(e) || isWaitingParent(e)) {
-          if (st) tParts.push(`本轮 ${fmtDateTimeFull(st)} 起`);
-        } else if (dAt) {
-          tParts.push(`${fmtDateTimeFull(dAt)} 完成`);
+          if (st) tParts.push(`本轮 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)} 起`);
+        } else {
+          if (st && (!dAt || fmtClockShort(st) !== fmtClockShort(dAt))) {
+            tParts.push(`开始 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)}`);
+          }
+          if (dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
         }
         if (tParts.length) timingHtml = `<div class="detail-timing-line">${esc(tParts.join(' · '))}</div>`;
       }

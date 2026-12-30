@@ -366,7 +366,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.2',
+    version: '2.16.3',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -624,10 +624,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.2', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.2');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.2';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.2</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.3', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.3');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.3';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.3</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -1221,11 +1221,16 @@ test('End-to-end duration: working & waiting-parent tick live from lastHumanProm
   assert.equal(dBad, null, 'doneAt < lastHumanPromptAt without fallback must return null, never negative');
   assert.equal(dWorker, 42_000, 'dispatched worker must keep independent timing');
 
-  // Card front renders live data-live-dur-key for BOTH working (green) and waiting-parent (purple)
+  // Outer cards stay clean without elapsed duration; hover/detail inspector renders live data-live-dur-key for BOTH working (green) and waiting-parent (purple)
   const workCardHtml: string = h.api.renderChatItem(workingHuman, false, null, []);
   const waitCardHtml: string = h.api.renderChatItem(waitingHuman, false, null, []);
-  assert.match(workCardHtml, /class="meta-seg live" data-live-dur-key="home:work-e2e" data-live-dur-prefix="已跑 "/);
-  assert.match(waitCardHtml, /class="meta-seg wait" data-live-dur-key="home:wait-e2e" data-live-dur-prefix="已跑 "/);
+  assert.doesNotMatch(workCardHtml, /已跑 |耗时 |\d+轮|data-live-dur-key/);
+  assert.doesNotMatch(waitCardHtml, /已跑 |耗时 |\d+轮|data-live-dur-key/);
+
+  const workDetailHtml: string = h.api.buildEntryDetailHtml(workingHuman, 'hover');
+  const waitDetailHtml: string = h.api.buildEntryDetailHtml(waitingHuman, 'hover');
+  assert.match(workDetailHtml, /class="detail-stat-val live" data-live-dur-key="home:work-e2e" data-live-dur-prefix="已跑 "/);
+  assert.match(waitDetailHtml, /class="detail-stat-val wait" data-live-dur-key="home:wait-e2e" data-live-dur-prefix="已跑 "/);
 
   // tickLiveTimers updates BOTH working & waiting-parent nodes in-place
   const liveWorkEl = new MockElement('', 'SPAN', 'meta-seg live', { 'data-live-dur-key': 'home:work-e2e', 'data-live-dur-prefix': '已跑 ' });
@@ -1257,7 +1262,7 @@ test('End-to-end duration: working & waiting-parent tick live from lastHumanProm
   assert.ok(sortedHtml.indexOf('data-key="home:work-e2e"') < sortedHtml.indexOf('data-key="home:bad-done"'));
 });
 
-test('Finalized UI contract: outer card stays clean (no token/cache), hover & wide detail remove 最新进展/你的提问 and render 2-row stats only when real token data exists', () => {
+test('Finalized UI contract: outer card shows Bot + Context + Total Token + Cache Hit Rate (no time/duration/turns) and collapses empty footer; hover & wide detail keep complete metrics', () => {
   const now = Date.now();
   const h = createPanelHarness();
 
@@ -1336,6 +1341,18 @@ test('Finalized UI contract: outer card stays clean (no token/cache), hover & wi
     sessionCacheHitRate: null,
   };
 
+  const nanTokens = {
+    ...withoutTokens,
+    key: 'sub:tok-nan',
+    isHome: false,
+    bucket: 'working',
+    rawState: 'working',
+    sessionTotalTokens: Number.NaN,
+    sessionCacheHitRate: Number.NaN,
+    turnTotalTokens: 0,
+    turnCacheHitRate: Number.NaN,
+  };
+
   const workerWithTokens = {
     ...withTokens,
     key: 'sub:tok-worker',
@@ -1346,24 +1363,103 @@ test('Finalized UI contract: outer card stays clean (no token/cache), hover & wi
     bucket: 'closable',
     rawState: 'done',
     turnTokenScope: 'session',
+    sessionTotalTokens: 1_240_000,
+    sessionCacheHitRate: 82,
+    contextTokens: 198_000,
+    contextLevel: 'high',
+  };
+
+  const subChild = {
+    key: 'sub:child-live',
+    workspaceId: 'ws-4',
+    sessionId: '55555555-5555-5555-5555-555555555509',
+    name: 'MacMini-04-功能开发⚙️',
+    botName: 'MacMini-04-功能开发⚙️',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    contextTokens: 36_000,
+    contextLevel: 'ok',
   };
 
   h.setSnapshot({
     ...makeSampleSnapshot(),
     updatedAt: now,
-    entries: [withTokens, withoutTokens, workerWithTokens],
+    entries: [withTokens, withoutTokens, nanTokens, workerWithTokens, subChild],
   });
 
-  // 1. Outer main card MUST stay clean: NO token consumption / cache hit rate text on card front, keeps context level & E2E live timer
+  // 1. Outer main card (Home) with real tokens: shows Bot + 总 182k + 命中 89% + high context 179k; NO timestamps / duration / turns
   const cardHtml: string = h.api.renderChatItem(withTokens, false, null, []);
-  assert.doesNotMatch(cardHtml, /本轮消耗|本轮耗|缓存命中|命中 90%|会话累计|item-usage-row/);
-  assert.match(cardHtml, /179k/);
-  assert.match(cardHtml, /已跑 3分/);
+  assert.match(cardHtml, /class="meta-seg actor"[^>]*>01-招财<\/span>/);
+  assert.match(cardHtml, /class="meta-seg tok"[^>]*>总 182k<\/span>/);
+  assert.match(cardHtml, /class="meta-seg cache"[^>]*>命中 89%<\/span>/);
+  assert.match(cardHtml, /class="ctx-num high"[^>]*>179k<\/span>/);
+  assert.doesNotMatch(cardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
-  // 2. Hover popover & Wide inspector with real token data:
+  // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: shows 总 1.2M · 命中 82% + 198k; NO timestamps / duration / turns
+  const workerCardHtml: string = h.api.renderChatItem(workerWithTokens, false, null, []);
+  assert.match(workerCardHtml, /总 1\.2M/);
+  assert.match(workerCardHtml, /命中 82%/);
+  assert.match(workerCardHtml, /class="ctx-num high"[^>]*>198k<\/span>/);
+  assert.doesNotMatch(workerCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
+
+  // 3. Missing / 0 / NaN token stats MUST omit 总 & 命中 cleanly (NEVER render NaN, undefined, 总 0, or 命中 0%)
+  for (const emptyEntry of [withoutTokens, nanTokens]) {
+    const emptyCardHtml: string = h.api.renderChatItem(emptyEntry, false, null, []);
+    assert.doesNotMatch(emptyCardHtml, /NaN|undefined|总 0|命中 0%|class="meta-seg tok"|class="meta-seg cache"/);
+    assert.doesNotMatch(emptyCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
+  }
+
+  // 4. Card footer matrix (all 4 combinations of hasSubbar x hasOps across Home & Sub-session):
+  // (a) No sub-Bot + No ops (working Home card & working Sub card & 0-ctx home_idle) -> NO .item-foot rendered at all
+  const workingNoChildNoOps = h.api.renderChatItem(withTokens, false, null, []);
+  assert.doesNotMatch(workingNoChildNoOps, /class="item-foot"|item-foot-spacer/);
+  const subNoChildNoOps = h.api.renderChatItem(nanTokens, false, null, []);
+  assert.doesNotMatch(subNoChildNoOps, /class="item-foot"|item-foot-spacer/);
+  const idleHomeNoOps = h.api.renderChatItem(
+    { ...withoutTokens, key: 'home:idle-0', hasHomeContext: false, bucket: 'home_idle', contextTokens: 0, lastMessage: '' },
+    false,
+    null,
+    []
+  );
+  assert.doesNotMatch(idleHomeNoOps, /class="item-foot"|item-foot-spacer/);
+
+  // (b) Has sub-Bot + No ops -> renders .item-foot with .card-subbar and NO .item-ops / NO .item-foot-spacer
+  const withChildNoOps = h.api.renderChatItem(withTokens, false, null, [subChild]);
+  assert.match(withChildNoOps, /class="item-foot"/);
+  assert.match(withChildNoOps, /class="card-subbar live"/);
+  assert.doesNotMatch(withChildNoOps, /class="item-ops"|item-foot-spacer/);
+  // Sub-Bot strip itself stays free of timestamps / duration / turns
+  const subbarOnly = withChildNoOps.slice(withChildNoOps.indexOf('card-subbar'));
+  assert.doesNotMatch(subbarOnly, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
+
+  // (c) No sub-Bot + Has ops (closable Home with 清空 & closable Sub with 关闭) -> renders .item-foot with spacer + .item-ops
+  const homeWithOpsOnly = h.api.renderChatItem(withoutTokens, false, null, []);
+  assert.match(homeWithOpsOnly, /class="item-foot"/);
+  assert.match(homeWithOpsOnly, /item-foot-spacer/);
+  assert.match(homeWithOpsOnly, /class="item-ops"/);
+  assert.match(homeWithOpsOnly, /data-action="resetHome"/);
+
+  const subWithOpsOnly = h.api.renderChatItem(workerWithTokens, false, null, []);
+  assert.match(subWithOpsOnly, /class="item-foot"/);
+  assert.match(subWithOpsOnly, /item-foot-spacer/);
+  assert.match(subWithOpsOnly, /data-action="closeOne"/);
+
+  // (d) Has sub-Bot + Has ops -> renders .item-foot with BOTH .card-subbar and .item-ops (and no spacer)
+  const withChildAndOps = h.api.renderChatItem(workerWithTokens, false, null, [subChild]);
+  assert.match(withChildAndOps, /class="item-foot"/);
+  assert.match(withChildAndOps, /class="card-subbar live"/);
+  assert.match(withChildAndOps, /class="item-ops"/);
+  assert.doesNotMatch(withChildAndOps, /item-foot-spacer/);
+
+  // 5. Hover popover & Wide inspector with real token data preserve ALL timing, duration, turn count, and token breakdown:
   //    - NO 最新进展 / 你的提问 / 完成结果 / 等你确认 blocks
   //    - Row 1 has 本次耗时 / 上下文 / 轮次
   //    - Row 2 has 本轮消耗 / 缓存命中 / 会话累计
+  //    - Timing line preserves start/prompt timestamps in BOTH hover & side modes
   for (const mode of ['hover', 'side'] as const) {
     const detailHtml: string = h.api.buildEntryDetailHtml(withTokens, mode);
     assert.doesNotMatch(detailHtml, /最新进展|你的提问|完成结果|等你确认|detail-body|detail-human/);
@@ -1375,6 +1471,9 @@ test('Finalized UI contract: outer card stays clean (no token/cache), hover & wi
     assert.match(detailHtml, />179k<\/span>/);
     assert.match(detailHtml, />轮次<\/span>/);
     assert.match(detailHtml, />5 轮<\/span>/);
+    assert.match(detailHtml, /class="detail-timing-line"/);
+    assert.match(detailHtml, /始于 \d{2}:\d{2}/);
+    assert.match(detailHtml, /指令 /);
 
     assert.match(detailHtml, /detail-stats-tokens/);
     assert.match(detailHtml, />本轮消耗<\/span>/);
@@ -1388,14 +1487,15 @@ test('Finalized UI contract: outer card stays clean (no token/cache), hover & wi
     assert.match(detailHtml, /总命中 89%/);
   }
 
-  // 3. Dispatched worker with session-scoped tokens shows 本任务消耗
+  // 6. Dispatched worker with session-scoped tokens shows 本任务消耗
   const workerDetailHtml: string = h.api.buildEntryDetailHtml(workerWithTokens, 'hover');
   assert.match(workerDetailHtml, />本任务消耗<\/span>/);
   assert.match(workerDetailHtml, /独立计时/);
 
-  // 4. Entry without real token data MUST NOT render Row 2 and MUST NEVER fabricate 0%
+  // 7. Entry without real token data MUST NOT render Row 2 and MUST NEVER fabricate 0%
   const noTokDetailHtml: string = h.api.buildEntryDetailHtml(withoutTokens, 'hover');
   assert.match(noTokDetailHtml, /detail-stats-primary/);
+  assert.match(noTokDetailHtml, /class="detail-timing-line"/);
   assert.doesNotMatch(noTokDetailHtml, /detail-stats-tokens|本轮消耗|缓存命中|会话累计|0%/);
   assert.doesNotMatch(noTokDetailHtml, /最新进展|你的提问|完成结果/);
 });
