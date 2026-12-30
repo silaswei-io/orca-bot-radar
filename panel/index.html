@@ -6,111 +6,194 @@
   <title>Bot 工作台</title>
   <style>
     :root {
-      --bg: var(--orca-background, #0f1117);
-      --fg: var(--orca-foreground, #e5e7eb);
-      --muted: var(--orca-muted-foreground, #9ca3af);
-      --card: var(--orca-card, #171a23);
-      --card-hover: var(--orca-accent, rgba(148, 163, 184, 0.11));
-      --surface-subtle: var(--orca-accent, rgba(148, 163, 184, 0.09));
-      --border: var(--orca-border, rgba(100, 116, 139, 0.24));
-      --primary: var(--orca-primary, #1d4ed8);
-      --pill-neutral-bg: color-mix(in srgb, var(--fg) 7%, transparent);
-      --pill-neutral-border: color-mix(in srgb, var(--fg) 15%, transparent);
-      --accent-blue: #1d4ed8;
-      --accent-blue-bg: rgba(37, 99, 235, 0.15);
-      --accent-blue-border: rgba(37, 99, 235, 0.38);
+      --bg: var(--orca-background, #ffffff);
+      --fg: var(--orca-foreground, #111827);
+      --fg-2: color-mix(in srgb, var(--fg) 84%, transparent);
+      --muted: color-mix(in srgb, var(--fg) 66%, transparent);
+      --canvas: color-mix(in srgb, var(--fg) 2.2%, var(--bg));
+      --surface: var(--bg);
+      --surface-subtle: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
+      --surface-hover: color-mix(in srgb, var(--fg) 4.5%, var(--surface));
+      --border: color-mix(in srgb, var(--fg) 9%, transparent);
+      --border-strong: color-mix(in srgb, var(--fg) 15%, transparent);
+      --border-hover: color-mix(in srgb, var(--fg) 17%, transparent);
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.045), 0 0 0 0.5px rgba(15, 23, 42, 0.02);
+      --shadow-keycap: 0 1px 2.5px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+      --shadow-well: inset 0 1px 2px rgba(15, 23, 42, 0.045);
+      --shadow-popover: 0 12px 30px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.06);
+
+      /* Unified single interactive accent */
+      --accent: #2563eb;
+      --accent-bg: rgba(37, 99, 235, 0.11);
+      --accent-border: rgba(37, 99, 235, 0.30);
+      --surface-selected: color-mix(in srgb, var(--accent) 5%, var(--surface));
+      --border-selected: color-mix(in srgb, var(--accent) 42%, transparent);
+
+      /* Unified crisp semantic palette (pure white card canvas + vivid rail + soft-tinted pill — matches Home Dock aesthetic!) */
       --ok: #047857;
-      --ok-bg: rgba(16, 185, 129, 0.16);
-      --ok-border: rgba(5, 150, 105, 0.40);
-      --done: #15803d;
-      --done-bg: rgba(22, 163, 74, 0.16);
-      --done-border: rgba(22, 163, 74, 0.40);
-      --wait: #4f46e5;
-      --wait-bg: rgba(79, 70, 229, 0.14);
-      --wait-border: rgba(79, 70, 229, 0.38);
+      --ok-bar: #10b981;
+      --ok-bg: rgba(16, 185, 129, 0.15);
+      --ok-border: rgba(16, 185, 129, 0.32);
+
+      --done: #0f766e;
+      --done-bar: #14b8a6;
+      --done-bg: rgba(20, 184, 166, 0.15);
+      --done-border: rgba(20, 184, 166, 0.32);
+
+      --wait: #4338ca;
+      --wait-bar: #6366f1;
+      --wait-bg: rgba(99, 102, 241, 0.14);
+      --wait-border: rgba(99, 102, 241, 0.30);
+
       --warn: #b45309;
-      --warn-bg: rgba(245, 158, 11, 0.18);
-      --warn-border: rgba(217, 119, 6, 0.44);
+      --warn-bar: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.17);
+      --warn-border: rgba(245, 158, 11, 0.36);
+
       --info: #0369a1;
-      --info-bg: rgba(14, 165, 233, 0.16);
-      --info-border: rgba(2, 132, 199, 0.40);
+      --info-bar: #0ea5e9;
+      --info-bg: rgba(14, 165, 233, 0.13);
+      --info-border: rgba(14, 165, 233, 0.28);
+
       --danger: #b91c1c;
+      --danger-bar: #ef4444;
       --danger-bg: rgba(239, 68, 68, 0.15);
-      --danger-border: rgba(220, 38, 38, 0.40);
-      --radius: 8px;
+      --danger-border: rgba(239, 68, 68, 0.34);
+
+      /* Strict 3-step radius scale */
+      --r-sm: 5px;
+      --r-md: 8px;
+      --r-lg: 11px;
     }
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-radar-theme="light"]) {
-        --pill-neutral-bg: rgba(148, 163, 184, 0.14);
-        --pill-neutral-border: rgba(148, 163, 184, 0.24);
-        --accent-blue: #60a5fa;
-        --accent-blue-bg: rgba(59, 130, 246, 0.20);
-        --accent-blue-border: rgba(96, 165, 250, 0.42);
+        --bg: var(--orca-background, #0f1117);
+        --fg: var(--orca-foreground, #e5e7eb);
+        --fg-2: color-mix(in srgb, var(--fg) 84%, transparent);
+        --muted: color-mix(in srgb, var(--fg) 66%, transparent);
+        --canvas: var(--bg);
+        --surface: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
+        --surface-subtle: color-mix(in srgb, var(--fg) 6.5%, var(--bg));
+        --surface-hover: color-mix(in srgb, var(--fg) 7.5%, var(--bg));
+        --border: color-mix(in srgb, var(--fg) 10.5%, transparent);
+        --border-strong: color-mix(in srgb, var(--fg) 18%, transparent);
+        --border-hover: color-mix(in srgb, var(--fg) 20%, transparent);
+        --shadow-card: none;
+        --shadow-keycap: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+
+        --accent: #60a5fa;
+        --accent-bg: rgba(96, 165, 250, 0.18);
+        --accent-border: rgba(96, 165, 250, 0.38);
+        --surface-selected: color-mix(in srgb, var(--accent) 10%, var(--surface));
+        --border-selected: color-mix(in srgb, var(--accent) 52%, transparent);
+
         --ok: #34d399;
+        --ok-bar: #34d399;
         --ok-bg: rgba(16, 185, 129, 0.20);
-        --ok-border: rgba(52, 211, 153, 0.42);
-        --done: #4ade80;
-        --done-bg: rgba(34, 197, 94, 0.19);
-        --done-border: rgba(74, 222, 128, 0.42);
+        --ok-border: rgba(52, 211, 153, 0.38);
+
+        --done: #2dd4bf;
+        --done-bar: #2dd4bf;
+        --done-bg: rgba(20, 184, 166, 0.20);
+        --done-border: rgba(45, 212, 191, 0.38);
+
         --wait: #a5b4fc;
+        --wait-bar: #818cf8;
         --wait-bg: rgba(129, 140, 248, 0.20);
-        --wait-border: rgba(165, 180, 252, 0.42);
+        --wait-border: rgba(165, 180, 252, 0.38);
+
         --warn: #fbbf24;
+        --warn-bar: #fbbf24;
         --warn-bg: rgba(245, 158, 11, 0.20);
-        --warn-border: rgba(251, 191, 36, 0.44);
+        --warn-border: rgba(251, 191, 36, 0.40);
+
         --info: #38bdf8;
-        --info-bg: rgba(14, 165, 233, 0.20);
-        --info-border: rgba(56, 189, 248, 0.42);
+        --info-bar: #38bdf8;
+        --info-bg: rgba(56, 189, 248, 0.18);
+        --info-border: rgba(56, 189, 248, 0.36);
+
         --danger: #f87171;
+        --danger-bar: #f87171;
         --danger-bg: rgba(239, 68, 68, 0.20);
-        --danger-border: rgba(248, 113, 113, 0.44);
+        --danger-border: rgba(248, 113, 113, 0.40);
       }
     }
 
     :root[data-radar-theme="dark"] {
-      --pill-neutral-bg: rgba(148, 163, 184, 0.14);
-      --pill-neutral-border: rgba(148, 163, 184, 0.24);
-      --accent-blue: #60a5fa;
-      --accent-blue-bg: rgba(59, 130, 246, 0.20);
-      --accent-blue-border: rgba(96, 165, 250, 0.42);
+      --bg: var(--orca-background, #0f1117);
+      --fg: var(--orca-foreground, #e5e7eb);
+      --fg-2: color-mix(in srgb, var(--fg) 84%, transparent);
+      --muted: color-mix(in srgb, var(--fg) 66%, transparent);
+      --canvas: var(--bg);
+      --surface: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
+      --surface-subtle: color-mix(in srgb, var(--fg) 6.5%, var(--bg));
+      --surface-hover: color-mix(in srgb, var(--fg) 7.5%, var(--bg));
+      --border: color-mix(in srgb, var(--fg) 10.5%, transparent);
+      --border-strong: color-mix(in srgb, var(--fg) 18%, transparent);
+      --border-hover: color-mix(in srgb, var(--fg) 20%, transparent);
+      --shadow-card: none;
+      --shadow-keycap: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+      --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+
+      --accent: #60a5fa;
+      --accent-bg: rgba(96, 165, 250, 0.18);
+      --accent-border: rgba(96, 165, 250, 0.38);
+      --surface-selected: color-mix(in srgb, var(--accent) 10%, var(--surface));
+      --border-selected: color-mix(in srgb, var(--accent) 52%, transparent);
+
       --ok: #34d399;
+      --ok-bar: #34d399;
       --ok-bg: rgba(16, 185, 129, 0.20);
-      --ok-border: rgba(52, 211, 153, 0.42);
-      --done: #4ade80;
-      --done-bg: rgba(34, 197, 94, 0.19);
-      --done-border: rgba(74, 222, 128, 0.42);
+      --ok-border: rgba(52, 211, 153, 0.38);
+
+      --done: #2dd4bf;
+      --done-bar: #2dd4bf;
+      --done-bg: rgba(20, 184, 166, 0.20);
+      --done-border: rgba(45, 212, 191, 0.38);
+
       --wait: #a5b4fc;
+      --wait-bar: #818cf8;
       --wait-bg: rgba(129, 140, 248, 0.20);
-      --wait-border: rgba(165, 180, 252, 0.42);
+      --wait-border: rgba(165, 180, 252, 0.38);
+
       --warn: #fbbf24;
+      --warn-bar: #fbbf24;
       --warn-bg: rgba(245, 158, 11, 0.20);
-      --warn-border: rgba(251, 191, 36, 0.44);
+      --warn-border: rgba(251, 191, 36, 0.40);
+
       --info: #38bdf8;
-      --info-bg: rgba(14, 165, 233, 0.20);
-      --info-border: rgba(56, 189, 248, 0.42);
+      --info-bar: #38bdf8;
+      --info-bg: rgba(56, 189, 248, 0.18);
+      --info-border: rgba(56, 189, 248, 0.36);
+
       --danger: #f87171;
+      --danger-bar: #f87171;
       --danger-bg: rgba(239, 68, 68, 0.20);
-      --danger-border: rgba(248, 113, 113, 0.44);
+      --danger-border: rgba(248, 113, 113, 0.40);
     }
 
     * { box-sizing: border-box; }
     * {
       scrollbar-width: thin;
-      scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+      scrollbar-color: color-mix(in srgb, var(--fg) 18%, transparent) transparent;
     }
-    *::-webkit-scrollbar { width: 5px; height: 5px; }
+    *::-webkit-scrollbar { width: 4px; height: 4px; }
     *::-webkit-scrollbar-track { background: transparent; }
     *::-webkit-scrollbar-thumb {
-      background: rgba(148, 163, 184, 0.26);
+      background: color-mix(in srgb, var(--fg) 18%, transparent);
       border-radius: 999px;
     }
-    *::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.44); }
+    *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 32%, transparent); }
+
     html, body {
       margin: 0;
       padding: 0;
       height: 100%;
-      background: var(--bg);
+      background: var(--canvas);
       color: var(--fg);
       font-family: var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif);
       font-size: 12.5px;
@@ -119,196 +202,32 @@
       overflow: hidden;
     }
 
+    button, input, select { font-family: inherit; }
+    button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
     .app {
       display: flex;
       flex-direction: column;
       width: 100%;
       max-width: 100%;
       height: 100vh;
-      padding: 10px 12px 9px;
-      gap: 8px;
-      overflow: hidden;
-    }
-
-    /* Header */
-    .header { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0; }
-    .brand { display: flex; align-items: center; gap: 7px; min-width: 0; }
-    .brand-icon {
-      width: 21px; height: 21px; border-radius: 6px;
-      background: var(--primary);
-      display: inline-flex; align-items: center; justify-content: center;
-      flex-shrink: 0; color: #fff;
-    }
-    .brand-title { font-size: 13px; font-weight: 650; letter-spacing: -0.1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .actions { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
-    /* Unified Ghost Header Buttons */
-    .icon-btn {
-      appearance: none; border: 1px solid transparent; background: transparent; color: var(--muted);
-      border-radius: 7px; height: 26px; min-width: 26px; padding: 0 6px;
-      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
-      font-size: 11px; font-weight: 500; cursor: pointer;
-      transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
-    }
-    .icon-btn:hover { background: var(--card-hover); border-color: var(--border); color: var(--fg); }
-    .icon-btn.active {
-      border-color: var(--accent-blue-border);
-      background: var(--accent-blue-bg);
-      color: var(--accent-blue);
-    }
-    .icon-btn.muted { opacity: 0.55; }
-    .icon-btn svg { width: 13.5px; height: 13.5px; flex-shrink: 0; }
-
-    /* KPI Segmented Track (Flat Orca-native segmented bar — fixed equal-width columns) */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(6, minmax(0, 1fr));
-      gap: 2px;
-      padding: 2px;
-      width: 100%;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--orca-accent, rgba(148, 163, 184, 0.08));
-      flex-shrink: 0;
-    }
-    .kpi {
-      position: relative;
-      min-width: 0;
-      overflow: hidden;
-      appearance: none; border: 1px solid transparent; background: transparent; color: var(--fg);
-      border-radius: 6px; padding: 4px 2px; text-align: center; cursor: pointer;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-      transition: background 0.14s, border-color 0.14s, color 0.14s;
-    }
-    .kpi:hover:not(.selected) { background: var(--card-hover); }
-    .kpi.selected {
-      background: var(--card);
-      border-color: color-mix(in srgb, var(--fg) 18%, var(--border));
-    }
-    .kpi.selected .kpi-label { color: var(--fg); font-weight: 600; }
-    .kpi-num { font-size: 13px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; color: var(--muted); opacity: 0.56; }
-    .kpi.has-items .kpi-num { opacity: 1; }
-    .kpi.all.has-items .kpi-num { color: var(--fg); }
-    .kpi.all.selected .kpi-num { color: var(--accent-blue); opacity: 1; }
-    .kpi-label { font-size: 9.5px; color: var(--muted); white-space: nowrap; letter-spacing: 0.1px; }
-    .kpi.interrupted.has-items .kpi-num { color: var(--danger); }
-    .kpi.needs.has-items .kpi-num { color: var(--warn); }
-    .kpi.working.has-items .kpi-num { color: var(--ok); }
-    .kpi.working.waiting-only.has-items .kpi-num { color: var(--wait); }
-    .kpi.just-done.has-items .kpi-num { color: var(--done); }
-    .kpi.closable.has-items .kpi-num { color: var(--info); }
-    /* Crisp 5px corner dot for actionable unread/alert tabs when > 0 */
-    .kpi.interrupted.has-items::after,
-    .kpi.needs.has-items::after,
-    .kpi.just-done.has-items::after {
-      content: ""; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%;
-    }
-    .kpi.interrupted.has-items::after { background: var(--danger); }
-    .kpi.needs.has-items::after { background: var(--warn); }
-    .kpi.just-done.has-items::after { background: var(--done); }
-
-    /* Toast */
-    .toast {
-      display: none;
-      flex-shrink: 0;
-      padding: 6px 9px;
-      border-radius: 7px;
-      background: var(--info-bg);
-      border: 1px solid var(--info-border);
-      color: var(--fg);
-      font-size: 11px;
-    }
-    .toast.show { display: block; }
-
-    .tree-item.just-done {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--done);
-      padding-left: 9.5px;
-      background: var(--card);
-    }
-    .tree-item.just-done.aged {
-      border-color: var(--border);
-      border-left: 1px solid var(--border);
-      padding-left: 11px;
-      background: var(--card);
-    }
-
-    /* Responsive Workspace Split (Wide >=560px: Left Detail/Subtask Pane + Right List) */
-    .workspace-split {
-      flex: 1;
-      min-height: 0;
-      width: 100%;
-      max-width: 100%;
-      display: none;
-      flex-direction: column;
+      padding: 10px 12px 10px;
       gap: 9px;
       overflow: hidden;
     }
-    .workspace-split.open { display: flex; }
 
-    .side-inspector {
-      display: none;
-      flex-direction: column;
-      gap: 10px;
-      min-height: 0;
-      overflow-y: auto;
-      overflow-x: hidden;
-      scrollbar-gutter: stable;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 13px 13px 18px;
-    }
-    .side-inspector-bar {
+    /* Unified Single-Row Top Utility Bar (replaces duplicate title header + separate search row) */
+    .topbar {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--border);
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
       flex-shrink: 0;
     }
-    .side-inspector-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--muted);
-      letter-spacing: 0.2px;
-    }
-    .side-inspector-empty {
-      flex: 1;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      text-align: center;
-      color: var(--muted);
-      font-size: 12px;
-      padding: 24px 12px;
-      line-height: 1.6;
-    }
-
-    /* Tree List View (locked outer width — scrollbar-gutter: stable prevents horizontal jumps) */
-    .list-shell {
-      flex: 1; min-height: 0; min-width: 0; width: 100%; max-width: 100%;
-      display: flex; flex-direction: column; gap: 7px;
-      overflow-y: auto; overflow-x: hidden;
-      scrollbar-gutter: stable;
-      padding-right: 2px;
-    }
-
-    @media (min-width: 560px) {
-      .workspace-split.open {
-        flex-direction: row;
-        align-items: stretch;
-        gap: 10px;
-      }
-      .side-inspector {
-        display: flex;
-        width: clamp(264px, 44%, 376px);
-        flex-shrink: 0;
-      }
-      .inline-drawer { display: none !important; }
-    }
-
-    .toolbar { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; flex-shrink: 0; }
     .search-wrap {
       position: relative;
       flex: 1;
@@ -319,1069 +238,208 @@
     .search-ico {
       position: absolute;
       left: 9px;
-      width: 12px;
-      height: 12px;
+      width: 13px;
+      height: 13px;
       color: var(--muted);
-      opacity: 0.7;
       pointer-events: none;
     }
     .search {
-      width: 100%; height: 28px; border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--fg);
-      padding: 0 9px 0 26px; font-size: 11.5px; outline: none;
-      transition: border-color 0.14s, background 0.14s;
-    }
-    .search:focus {
-      border-color: var(--primary);
-      background: var(--card);
-    }
-    .batch-btn {
-      appearance: none; height: 28px; padding: 0 9px; border-radius: 7px;
-      border: 1px solid var(--danger-border); background: var(--danger-bg); color: var(--danger);
-      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
-      display: none; align-items: center; justify-content: center; gap: 4px;
-      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
-    }
-    .batch-btn.show { display: inline-flex; }
-    .batch-btn:hover:not(:disabled) { background: rgba(239, 68, 68, 0.15); }
-    .batch-btn:disabled { opacity: 0.48; cursor: default; border-color: var(--border); background: var(--card); color: var(--muted); }
-    .batch-retry-btn {
-      appearance: none; height: 28px; padding: 0 9px; border-radius: 7px;
-      border: 1px solid var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue);
-      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
-      display: none; align-items: center; justify-content: center; gap: 4px;
-      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
-    }
-    .batch-retry-btn.show { display: inline-flex; }
-    .batch-retry-btn:hover:not(:disabled) { background: rgba(37, 99, 235, 0.15); }
-    .batch-retry-btn:disabled { opacity: 0.48; cursor: default; }
-    .batch-warn-btn {
-      appearance: none; height: 28px; padding: 0 9px; border-radius: 7px;
-      border: 1px solid var(--warn-border); background: var(--warn-bg); color: var(--warn);
-      font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
-      display: none; align-items: center; justify-content: center; gap: 4px;
-      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
-    }
-    .batch-warn-btn.show { display: inline-flex; }
-    .batch-warn-btn:hover:not(:disabled) { background: rgba(245, 158, 11, 0.16); }
-    .batch-warn-btn:disabled { opacity: 0.48; cursor: default; }
-
-    /* List Status Icons & Work-Item Cards */
-    .tree-chevron {
-      width: 16px; height: 16px;
-      display: inline-flex; align-items: center; justify-content: center;
-      border-radius: 4px; flex-shrink: 0; color: var(--muted);
-      transition: transform 0.15s ease, color 0.14s;
-    }
-    .tree-chevron svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
-    .tree-chevron.expanded { transform: rotate(90deg); }
-    .head-status-ico {
-      width: 15px; height: 15px;
-      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-    }
-    .head-status-ico svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .head-status-ico.interrupted { color: var(--danger); }
-    .head-status-ico.needs_you { color: var(--warn); }
-    .head-status-ico.working { color: var(--ok); }
-    .head-status-ico.waiting_parent { color: var(--wait); }
-    .head-status-ico.just_done { color: var(--done); }
-    .head-status-ico.closable { color: var(--info); }
-    .head-status-ico.home_idle { color: var(--muted); }
-    .kind-badge {
-      display: inline-flex; align-items: center; gap: 3px;
-      font-size: 10px; font-weight: 500; padding: 0 5px; height: 18px; border-radius: 4px;
-      flex-shrink: 0; white-space: nowrap;
-      border: 1px solid var(--border); background: var(--card); color: var(--muted);
-    }
-    .kind-badge svg { width: 9.5px; height: 9.5px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .kind-badge.home { background: rgba(148, 163, 184, 0.14); border-color: transparent; color: var(--fg); font-weight: 600; }
-
-    .work-item-wrap {
-      display: flex;
-      flex-direction: column;
-      gap: 0;
       width: 100%;
-      min-width: 0;
-      max-width: 100%;
+      height: 29px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      box-shadow: var(--shadow-well);
+      color: var(--fg);
+      padding: 0 9px 0 28px;
+      font-size: 12px;
+      outline: none;
+      transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
+    }
+    .search::placeholder { color: var(--muted); }
+    .search:hover { background: var(--surface-hover); }
+    .search:focus {
+      background: var(--surface);
+      border-color: var(--accent-border);
+      box-shadow: 0 0 0 2px var(--accent-bg);
     }
 
-    .tree-item {
-      position: relative; width: 100%; min-width: 0; max-width: 100%; overflow: hidden;
-      padding: 9px 11px; border-radius: 8px;
-      border: 1px solid var(--border); background: var(--card); cursor: pointer;
-      transition: border-color 0.14s, background 0.14s;
+    .actions {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+      flex-shrink: 0;
     }
-    .tree-item:hover { border-color: var(--border); background: var(--card-hover); }
-    .tree-item.is-previewing {
-      border-color: var(--primary);
+    .icon-btn {
+      position: relative;
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      border-radius: var(--r-sm);
+      height: 28px;
+      width: 28px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: background 0.12s, color 0.12s, transform 0.1s;
     }
-    .tree-item.kind-temp { border-style: solid; }
-    .tree-item.kind-call-bot { border-style: solid; background: var(--bg); }
-    .tree-item.kind-worker { border-style: dashed; background: var(--bg); }
-
-    /* Clean Neutral Card Surface + Crisp 2.5px Left Semantic Rail (never tints whole card so cards never look falsely selected) */
-    .tree-item.interrupted {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--danger);
-      padding-left: 9.5px;
-      background: var(--card);
+    .icon-btn:hover { background: var(--surface-subtle); color: var(--fg); }
+    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn.active {
+      background: var(--accent-bg);
+      color: var(--accent);
     }
-    .tree-item.needs_you {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--warn);
-      padding-left: 9.5px;
-      background: var(--card);
-    }
-    .tree-item.waiting-parent {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--wait);
-      padding-left: 9.5px;
-      background: var(--card);
-    }
-    .tree-item.active-working {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--ok);
-      padding-left: 9.5px;
-      background: var(--card);
-    }
-    .tree-item.active-working:hover,
-    .tree-item.waiting-parent:hover,
-    .tree-item.interrupted:hover,
-    .tree-item.needs_you:hover,
-    .tree-item.just-done:hover {
-      background: var(--card-hover);
-    }
-    .working-scan-bar {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 2px;
-      border-radius: 8px 8px 0 0;
-      overflow: hidden;
-      pointer-events: none;
-    }
-    .working-scan-bar::after {
+    .icon-btn.notify-on { color: var(--fg); }
+    .icon-btn.notify-on::after {
       content: "";
       position: absolute;
-      inset: 0;
-      width: 44%;
-      background: linear-gradient(90deg, transparent, var(--ok), transparent);
-      opacity: 0.72;
-      animation: workingScan 2.1s ease-in-out infinite;
+      top: 5px;
+      right: 5px;
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--accent);
     }
-    @keyframes workingScan {
-      0% { transform: translateX(-110%); }
-      100% { transform: translateX(260%); }
-    }
-
-    .inline-bot-prefix {
-      font-size: 10px; font-weight: 600; color: var(--fg);
-      background: var(--pill-neutral-bg);
-      border: 1px solid var(--pill-neutral-border);
-      padding: 0 6px; height: 18px; line-height: 16px; border-radius: 4px;
-      flex-shrink: 0; white-space: nowrap; max-width: 104px;
-      overflow: hidden; text-overflow: ellipsis;
-    }
-    .inline-bot-prefix.root {
-      color: var(--fg);
-      background: var(--pill-neutral-bg);
-      border-color: var(--pill-neutral-border);
-      max-width: 110px;
-    }
-    .inline-bot-prefix.worker {
-      max-width: 152px;
-    }
-
-    .item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; }
-    .item-title { font-size: 12px; font-weight: 600; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
-    .item-msg {
-      margin-top: 5px; font-size: 11.5px; line-height: 1.5;
-      color: color-mix(in srgb, var(--fg) 72%, var(--muted));
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      padding-right: 2px;
-    }
-    .item-metrics {
-      margin-top: 7px; padding-top: 6px; border-top: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
-      font-size: 10.5px; color: var(--muted); height: 26px;
-    }
-    .item-metrics-tags {
-      display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap;
-    }
-    .item-foot {
-      margin-top: 6px;
-      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;
-      font-size: 10.5px; color: var(--muted); height: 24px;
-    }
-    .item-subinfo {
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      min-width: 0; flex: 1; font-size: 10.5px; color: var(--muted);
-      font-variant-numeric: tabular-nums;
-    }
-    .time-meta {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      white-space: nowrap;
-      overflow: hidden;
-      font-variant-numeric: tabular-nums;
-      min-width: 0;
-      flex: 1;
-      color: var(--muted);
-    }
-    .time-meta-txt {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      min-width: 0;
-    }
-    .time-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 1px 6px;
-      border-radius: 5px;
-      border: 1px solid var(--pill-neutral-border);
-      font-size: 10px;
-      line-height: 1.4;
-      font-weight: 500;
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      flex-shrink: 0;
-      background: var(--pill-neutral-bg);
-      color: var(--muted);
-    }
-    .time-pill.live {
-      background: var(--ok-bg);
-      border-color: var(--ok-border);
-      color: var(--ok);
-      font-weight: 600;
-    }
-    .time-pill.waiting {
-      background: var(--wait-bg);
-      border-color: var(--wait-border);
-      color: var(--wait);
-      font-weight: 600;
-    }
-    .time-pill.done {
-      background: var(--done-bg);
-      border-color: var(--done-border);
-      color: var(--done);
-      font-weight: 600;
-    }
-    .time-pill.warn {
-      background: var(--warn-bg);
-      border-color: var(--warn-border);
-      color: var(--warn);
-      font-weight: 600;
-    }
-    .time-pill.danger {
-      background: var(--danger-bg);
-      border-color: var(--danger-border);
-      color: var(--danger);
-      font-weight: 600;
-    }
-    .tag {
-      display: inline-flex; align-items: center;
-      padding: 1px 6px; border-radius: 5px; font-size: 10px; line-height: 1.4;
-      border: 1px solid var(--pill-neutral-border);
-      background: var(--pill-neutral-bg); color: var(--muted);
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-      max-width: 96px; flex-shrink: 0;
-    }
-    .tag.ctx-ok { color: var(--fg); background: var(--pill-neutral-bg); border-color: var(--pill-neutral-border); font-weight: 500; font-variant-numeric: tabular-nums; }
-    .tag.ctx-warn { color: var(--accent-blue); background: var(--accent-blue-bg); border-color: var(--accent-blue-border); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .tag.ctx-high { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .tag.ctx-critical { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); font-weight: 600; font-variant-numeric: tabular-nums; }
-    .tag.ctx-compacted { color: var(--done); background: var(--done-bg); border-color: var(--done-border); font-weight: 600; }
-    .item-ops { display: flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap; }
-
-    /* Dedicated fixed single-line subtask bar (neutral Orca surface, tiny dot carries status) */
-    .card-subbar {
-      appearance: none;
-      width: 100%;
-      margin-top: 6px;
-      padding: 0 9px;
-      height: 24px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--orca-accent, rgba(148, 163, 184, 0.08));
-      color: var(--muted);
-      font-size: 10.5px;
-      font-weight: 500;
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      flex-wrap: nowrap;
-      white-space: nowrap;
-      transition: background 0.14s, border-color 0.14s, color 0.14s;
-    }
-    .card-subbar:hover { background: var(--card-hover); color: var(--fg); }
-    .card-subbar.expanded { border-color: var(--primary); background: var(--card); color: var(--fg); }
-    .card-subbar.live {
-      color: var(--ok);
-      background: var(--ok-bg);
-      border-color: var(--ok-border);
-      font-weight: 600;
-    }
-    .card-subbar.live .dot.radar { color: var(--ok); }
-    .card-subbar.live:hover {
-      background: color-mix(in srgb, var(--ok) 22%, transparent);
-      border-color: var(--ok);
-    }
-    .card-subbar.urgent {
-      color: var(--warn);
-      background: var(--warn-bg);
-      border-color: var(--warn-border);
-      font-weight: 600;
-    }
-    .card-subbar.urgent:hover {
-      background: color-mix(in srgb, var(--warn) 24%, transparent);
-      border-color: var(--warn);
-    }
-    .card-subbar-left {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .card-subbar-right {
-      flex-shrink: 0;
-      font-size: 10px;
-      opacity: 0.85;
-      white-space: nowrap;
-    }
-
-    /* Outer-card Hover Preview Popover (100% unified with Orca-native flat theme — zero loud top stripes/gradients) */
-    .hover-card {
-      position: fixed;
-      left: 10px;
-      right: 10px;
-      z-index: 999;
-      pointer-events: none;
-      opacity: 0;
-      transform: translateY(3px);
-      transition: opacity 0.12s ease, transform 0.12s ease;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 13px 14px;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      max-height: 82vh;
-      overflow-y: auto;
-    }
-    .hover-card .hover-tree-list {
-      max-height: none;
-      overflow-y: visible;
-      padding-right: 0;
-    }
-    .hover-card.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
-    .hover-card.state-just-done,
-    .hover-card.state-closable,
-    .hover-card.state-working,
-    .hover-card.state-waiting,
-    .hover-card.state-needs,
-    .hover-card.state-interrupted {
-      border-color: var(--border);
-      background: var(--card);
-    }
-
-    .hover-done-banner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 7px 10px;
-      border-radius: 8px;
-      background: var(--ok-bg);
-      border: 1px solid var(--ok-border);
-      font-size: 11px;
-      color: var(--fg);
-      flex-wrap: nowrap;
-    }
-    .hover-done-banner.closable {
-      background: var(--surface-subtle);
-      border-color: var(--border);
-    }
-    .hover-done-left {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      min-width: 0;
-      flex: 1;
-      overflow: hidden;
-      white-space: nowrap;
-    }
-    .hover-done-icon {
-      width: 17px;
-      height: 17px;
+    .icon-btn.has-update::after {
+      content: "";
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 5.5px;
+      height: 5.5px;
       border-radius: 50%;
       background: var(--ok);
-      color: #fff;
-      font-size: 10px;
-      font-weight: 700;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
     }
-    .hover-done-banner.closable .hover-done-icon { background: var(--muted); }
-    .hover-done-text {
-      font-weight: 600;
-      color: var(--fg);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-    .hover-result-box {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-      border-left: 2px solid var(--ok);
-    }
-    .hover-result-box.closable {
-      background: var(--surface-subtle);
-      border-color: var(--border);
-      border-left-color: var(--muted);
-    }
-    .hover-result-label {
-      font-size: 10px;
-      font-weight: 600;
-      color: var(--ok);
-      letter-spacing: 0.2px;
-    }
-    .hover-result-box.closable .hover-result-label { color: var(--muted); }
-    .hover-result-box .hover-body {
-      color: var(--fg);
-      opacity: 0.92;
-      padding: 0;
-    }
+    .icon-btn svg { width: 14.5px; height: 14.5px; flex-shrink: 0; }
 
-    /* Non-occluding Inline Accordion Drawer (Narrow Mode) & Shared Detail/Hierarchy Styles */
-    .inline-drawer {
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-      padding: 12px 13px;
-      background: var(--card);
-      border: 1px solid rgba(148, 163, 184, 0.34);
-      border-top: 1px dashed var(--border);
-      border-radius: 0 0 9px 9px;
-    }
-    .work-item-wrap.active-working .inline-drawer {
-      border-color: var(--border);
-      border-left: 2px solid rgba(22, 163, 74, 0.55);
-      border-top: 1px dashed var(--border);
-      padding-left: 11px;
-    }
-    .work-item-wrap.waiting-parent .inline-drawer {
-      border-color: var(--border);
-      border-top: 1px dashed var(--border);
-    }
-    .work-item-wrap.interrupted .inline-drawer {
-      border-left: 2px solid rgba(239, 68, 68, 0.65);
-      padding-left: 11px;
-    }
-    .work-item-wrap.needs_you .inline-drawer {
-      border-left: 2px solid rgba(245, 158, 11, 0.65);
-      padding-left: 11px;
-    }
-    .hover-card > *,
-    .inline-drawer > *,
-    .side-inspector > *,
-    .hover-tree-list > * {
-      flex-shrink: 0;
-    }
-    .hover-head { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
-    .hover-head-left { display: flex; align-items: center; gap: 5px; min-width: 110px; flex: 1 1 auto; overflow: hidden; white-space: nowrap; }
-    .hover-head-left > span:not(.hover-bot) { flex-shrink: 0; white-space: nowrap; }
-    .hover-bot { font-weight: 600; color: var(--fg); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .hover-route { font-size: 11px; color: var(--info); line-height: 1.45; word-break: break-word; overflow-wrap: anywhere; }
-    .hover-title { font-size: 12.5px; font-weight: 600; color: var(--fg); line-height: 1.5; word-break: break-word; overflow-wrap: anywhere; }
-    .hover-human {
-      font-size: 11.5px; color: var(--fg); opacity: 0.92; line-height: 1.5;
-      padding: 7px 10px; border-radius: 7px;
-      background: var(--surface-subtle);
-      border-left: 2px solid var(--primary);
-      word-break: break-word; overflow-wrap: anywhere;
-    }
-    .hover-body {
-      font-size: 11.5px; color: var(--muted); line-height: 1.58; padding: 1px 2px;
-      word-break: break-word; overflow-wrap: anywhere;
-      display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
-    }
-    .hover-body.compact { -webkit-line-clamp: 3; }
-    .hover-tree {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 9px 10px;
-      border-radius: 8px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-    }
-    .hover-tree-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 2px 8px;
-      flex-wrap: wrap;
-      font-size: 10.5px;
-      font-weight: 600;
-      color: var(--muted);
-      padding: 0 2px 2px;
-    }
-    .hover-tree-head > span:first-child {
-      min-width: 0;
-    }
-    .hover-tree-hint { font-weight: 500; color: var(--accent-blue); opacity: 0.9; flex-shrink: 0; white-space: nowrap; }
-    .hover-tree-list {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-height: 240px;
-      overflow-y: auto;
-      padding-right: 2px;
-    }
-    .hover-tree-node {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      flex-shrink: 0;
-      overflow: hidden;
-      padding: 8px 10px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      cursor: pointer;
-      transition: background 0.12s, border-color 0.12s;
-    }
-    .hover-tree-node:hover {
-      background: var(--card-hover);
-      border-color: var(--accent-blue-border);
-    }
-    .hover-tree-node.active-working {
-      border-color: var(--border);
-      background: var(--card);
-    }
-    .hover-tree-node.active-working:hover { border-color: var(--border); background: var(--card-hover); }
-    .hover-tree-node.waiting-parent {
-      border-color: var(--border);
-      background: var(--card);
-    }
-    .hover-tree-row1 {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 4px 6px;
-      flex-wrap: wrap;
-      min-width: 0;
-    }
-    .hover-tree-left {
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      min-width: 100px;
-      flex: 1 1 auto;
-      overflow: hidden;
-      font-size: 11.5px;
-    }
-    .hover-tree-branch { color: var(--muted); font-size: 10.5px; flex-shrink: 0; opacity: 0.75; }
-    .hover-tree-name {
-      font-weight: 600;
-      color: var(--fg);
-      min-width: 0;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .hover-tree-title {
-      font-size: 11px;
-      line-height: 1.4;
-      color: var(--muted);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      min-width: 0;
-    }
-    .hover-tree-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; white-space: nowrap; }
-    .hover-tree-go { font-size: 10.5px; color: var(--muted); opacity: 0.6; transition: opacity 0.12s, color 0.12s; }
-    .hover-tree-node:hover .hover-tree-go { opacity: 1; color: var(--accent-blue); }
-    .hover-tree-node.inspecting {
-      border-color: var(--accent-blue-border);
-      box-shadow: 0 0 0 1px var(--accent-blue-border);
-      background: var(--card-hover);
-    }
-    .hover-tree-row2 {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 3px 6px;
-      flex-wrap: wrap;
-      font-size: 10.5px;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-      min-width: 0;
-    }
-    .hover-tree-sub {
-      min-width: 0;
-      flex: 1 1 auto;
-      line-height: 1.4;
-      display: inline-flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 2px 6px;
-    }
-    .hover-tree-sub-seg {
-      white-space: nowrap;
-    }
-    .hover-tree-tags {
-      display: inline-flex;
-      align-items: center;
-      gap: 5px;
-      flex-shrink: 0;
-    }
-    .hover-tree-row2.live .hover-tree-sub { color: var(--ok); font-weight: 500; }
-    .hover-tree-row2.waiting .hover-tree-sub { color: var(--muted); }
-    .hover-tree-row2.interrupted .hover-tree-sub { color: var(--danger); font-weight: 500; }
-    .hover-node-detail {
-      display: flex;
-      flex-direction: column;
-      gap: 7px;
-    }
-    .hover-node-detail.is-child {
-      padding: 10px 11px;
-      border-radius: 8px;
-      background: rgba(37, 99, 235, 0.06);
-      border: 1px solid var(--accent-blue-border);
-    }
-    .hover-detail-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      font-size: 11px;
-      color: var(--muted);
-    }
-    .hover-detail-who {
-      font-weight: 600;
-      color: var(--accent-blue);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      min-width: 0;
-    }
-    .hover-timing {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 9px 11px;
-      border-radius: 8px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
-    }
-    .hover-timing-grid {
-      display: grid;
-      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(48px, 0.7fr);
-      gap: 6px;
-    }
-    .hover-timing-cell {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-    }
-    .hover-timing-label {
-      font-size: 10px;
-      color: var(--muted);
-      line-height: 1.3;
-    }
-    .hover-timing-val {
-      font-size: 10.5px;
-      font-weight: 600;
-      color: var(--fg);
-      font-variant-numeric: tabular-nums;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      line-height: 1.35;
-    }
-    .hover-timing-val.live { color: var(--ok); }
-    .hover-timing-sub {
-      font-size: 10.5px;
-      color: var(--muted);
-      font-variant-numeric: tabular-nums;
-      padding-top: 6px;
-      border-top: 1px dashed var(--border);
-      line-height: 1.4;
-      white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .hover-timing-wait {
-      font-size: 10.5px;
-      font-weight: 600;
-      line-height: 1.45;
-      color: var(--wait);
-      padding-top: 6px;
-      border-top: 1px dashed var(--wait-border);
-    }
-    .hover-meta {
-      display: flex; flex-wrap: wrap; gap: 5px 8px; padding-top: 7px;
-      border-top: 1px solid var(--border); font-size: 10.5px; line-height: 1.45; color: var(--muted);
-      overflow-wrap: anywhere;
-    }
-
-    .badge {
-      display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 600; line-height: 1.3;
-      padding: 2px 7px; border-radius: 999px; flex-shrink: 0; white-space: nowrap;
-      border: 1px solid transparent;
-      font-variant-numeric: tabular-nums;
-    }
-    .badge.interrupted { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
-    .badge.needs_you { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
-    .badge.working { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
-    .badge.active-working {
-      background: var(--ok-bg);
-      border-color: var(--ok-border);
-      color: var(--ok);
-      font-weight: 600;
-    }
-    .badge.waiting-parent {
-      background: var(--wait-bg);
-      border-color: var(--wait-border);
-      color: var(--wait);
-      font-weight: 600;
-    }
-    .badge.waiting-parent .dot { color: var(--wait); }
-    .badge.just_done { background: var(--done-bg); border-color: var(--done-border); color: var(--done); }
-    .badge.just_done.aged { background: var(--pill-neutral-bg); border-color: var(--pill-neutral-border); color: var(--muted); }
-    .badge.closable { background: var(--info-bg); border-color: var(--info-border); color: var(--info); }
-    .badge.closable-home { background: var(--wait-bg); border-color: var(--wait-border); color: var(--wait); }
-    .badge.home_idle { background: var(--pill-neutral-bg); border-color: var(--pill-neutral-border); color: var(--muted); }
-    .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
-    .dot.pulse { animation: pulse 1.5s ease-in-out infinite; }
-    .dot.radar {
-      width: 6px; height: 6px;
-      box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.72);
-      animation: radarPing 1.5s cubic-bezier(0, 0, 0.2, 1) infinite;
-    }
-    @keyframes pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.3; transform: scale(0.7); } }
-    @keyframes radarPing {
-      0% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.72); }
-      70% { box-shadow: 0 0 0 5px rgba(34, 197, 94, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0); }
-    }
-
-    .mini-btn {
-      appearance: none; height: 22px; padding: 0 7px; border-radius: 6px;
-      border: 1px solid var(--border); background: var(--card); color: var(--fg);
-      font-size: 10px; font-weight: 500; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-      display: inline-flex; align-items: center; justify-content: center; gap: 3px;
-      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
-    }
-    .mini-btn:hover:not(:disabled) { background: var(--card-hover); }
-    .mini-btn:disabled { opacity: 0.48; cursor: default; }
-    .mini-btn.primary { border-color: var(--accent-blue-border); background: var(--accent-blue-bg); color: var(--accent-blue); }
-    .mini-btn.primary:hover:not(:disabled) { background: rgba(59, 130, 246, 0.18); }
-    .mini-btn.warn { border-color: rgba(245, 158, 11, 0.4); background: var(--warn-bg); color: var(--warn); }
-    .mini-btn.warn:hover:not(:disabled) { background: rgba(245, 158, 11, 0.22); }
-    .mini-btn.danger { border-color: rgba(239, 68, 68, 0.35); background: rgba(239, 68, 68, 0.09); color: var(--danger); }
-    .mini-btn.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.5); }
-
-    .fold-box { border: 1px dashed var(--border); border-radius: var(--radius); padding: 9px 11px; display: flex; flex-direction: column; gap: 7px; }
-    .fold-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--muted); cursor: pointer; user-select: none; }
-    .fold-head:hover { color: var(--fg); }
-
-    .empty { border: 1px dashed var(--border); border-radius: var(--radius); padding: 20px 10px; text-align: center; color: var(--muted); font-size: 12px; }
-    /* Settings View */
-    .settings-shell {
+    /* Toast */
+    .toast {
       display: none;
+      flex-shrink: 0;
+      padding: 7px 10px;
+      border-radius: var(--r-md);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      box-shadow: var(--shadow-card);
+      color: var(--fg);
+      font-size: 11.5px;
+      line-height: 1.4;
+    }
+    .toast.show { display: block; }
+
+    /* Master-Detail Workspace Split: Narrow = single list; Wide >=560px = Left List + Right Detail */
+    .workspace-split {
       flex: 1;
       min-height: 0;
-      overflow-y: auto;
-      flex-direction: column;
-      gap: 8px;
-      padding-right: 2px;
-    }
-    .settings-shell.open { display: flex; }
-    .settings-head {
-      display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      padding: 2px 2px 4px;
-    }
-    .settings-head-title { font-size: 13px; font-weight: 600; color: var(--fg); }
-    .settings-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px 13px;
-      display: flex;
-      flex-direction: column;
-      gap: 9px;
-    }
-    .settings-card-title {
-      font-size: 11px; font-weight: 600; color: var(--muted);
-      letter-spacing: 0.2px;
-      display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    }
-    .update-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-    .ver-pill {
-      display: inline-flex; align-items: center; gap: 5px;
-      font-size: 11.5px; font-weight: 600; color: var(--fg);
-      font-variant-numeric: tabular-nums;
-    }
-    .src-tag {
-      font-size: 10px; font-weight: 500; padding: 1px 6px; border-radius: 999px;
-      background: var(--card-hover); border: 1px solid var(--border); color: var(--muted);
-    }
-    .update-badge {
-      font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
-    }
-    .update-badge.latest { background: var(--ok-bg); color: var(--ok); }
-    .update-badge.available { background: var(--accent-blue-bg); color: var(--accent-blue); }
-    .update-badge.warn { background: var(--warn-bg); color: var(--warn); }
-    .update-badge.err { background: var(--danger-bg); color: var(--danger); }
-    .update-summary { font-size: 11.5px; color: var(--fg); line-height: 1.45; }
-    .update-meta {
-      font-size: 10.5px; color: var(--muted); line-height: 1.45;
-      word-break: break-all;
-    }
-    .update-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-    .set-btn {
-      appearance: none; border: 1px solid var(--border); background: var(--bg); color: var(--fg);
-      border-radius: 7px; height: 28px; padding: 0 11px;
-      font-size: 11.5px; font-weight: 500; cursor: pointer;
-      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
-    }
-    .set-btn:hover:not(:disabled) { background: var(--card-hover); }
-    .set-btn.primary {
-      background: var(--accent-blue); border-color: var(--accent-blue); color: #fff; font-weight: 600;
-    }
-    .set-btn.primary:hover:not(:disabled) { opacity: 0.9; }
-    .set-btn:disabled { opacity: 0.55; cursor: default; }
-    .approve-box {
-      display: none;
-      flex-direction: column;
-      gap: 6px;
-      padding: 8px;
-      border-radius: 7px;
-      background: var(--warn-bg);
-      border: 1px solid rgba(245, 158, 11, 0.35);
-      font-size: 11px;
-      color: var(--fg);
-    }
-    .approve-box.show { display: flex; }
-    .approve-cmd {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 10.5px;
-      padding: 5px 7px;
-      border-radius: 5px;
-      background: rgba(0, 0, 0, 0.25);
-      word-break: break-all;
-      user-select: all;
-    }
-    .setting-row {
-      display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      padding: 2px 0;
-    }
-    .setting-label-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-    .setting-label { font-size: 12px; color: var(--fg); font-weight: 500; }
-    .setting-desc { font-size: 10.5px; color: var(--muted); line-height: 1.35; }
-    .toggle {
-      position: relative; width: 34px; height: 19px; flex-shrink: 0;
-    }
-    .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
-    .toggle-track {
-      position: absolute; inset: 0; border-radius: 999px;
-      background: var(--border); cursor: pointer; transition: background 0.16s;
-    }
-    .toggle-track::after {
-      content: ""; position: absolute; top: 2px; left: 2px;
-      width: 15px; height: 15px; border-radius: 50%;
-      background: #fff; transition: transform 0.16s;
-    }
-    .toggle input:checked + .toggle-track { background: var(--accent-blue); }
-    .toggle input:checked + .toggle-track::after { transform: translateX(15px); }
-    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: 11px; color: var(--muted); }
-    .field input, .field select {
-      width: 100%; height: 28px; padding: 0 8px;
-      border-radius: 6px; border: 1px solid var(--border);
-      background: var(--bg); color: var(--fg); font-size: 11.5px;
-      outline: none;
-    }
-    .field input:focus, .field select:focus { border-color: var(--accent-blue); }
-    .icon-btn { position: relative; }
-    .icon-btn.has-update::after {
-      content: ""; position: absolute; top: 4px; right: 4px;
-      width: 6px; height: 6px; border-radius: 50%; background: var(--ok);
-    }
-
-    .footer { flex-shrink: 0; font-size: 10.5px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
-
-    /* Batch Clean Confirmation Modal */
-    .modal-backdrop {
-      position: fixed;
-      inset: 0;
-      z-index: 200;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      padding: 14px;
-      background: rgba(15, 23, 42, 0.42);
-      backdrop-filter: blur(3px);
-    }
-    .modal-backdrop.open { display: flex; }
-    .modal-card {
       width: 100%;
-      max-width: 380px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      box-shadow: 0 18px 42px rgba(0, 0, 0, 0.28);
-      padding: 14px 15px;
+      max-width: 100%;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      overflow: hidden;
+    }
+    .workspace-split.open { display: flex; }
+
+    .list-shell {
+      flex: 1;
+      min-height: 0;
+      min-width: 0;
+      width: 100%;
+      max-width: 100%;
       display: flex;
       flex-direction: column;
-      gap: 11px;
+      gap: 10px;
+      overflow-y: auto;
+      overflow-x: hidden;
     }
-    .modal-head {
+
+    .side-inspector {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+      overflow-y: auto;
+      overflow-x: hidden;
+      padding: 0 2px 16px 14px;
+      border-left: 1px solid var(--border);
+    }
+    .side-inspector-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-    }
-    .modal-title {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--fg);
-    }
-    .modal-section {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      padding: 9px 10px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-    }
-    .modal-section.disabled { opacity: 0.52; }
-    .modal-check-row {
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-      cursor: pointer;
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--fg);
-      line-height: 1.35;
-    }
-    .modal-check-row input[type="checkbox"] {
-      margin-top: 2px;
-      accent-color: var(--accent-blue);
-      cursor: pointer;
-      flex-shrink: 0;
-    }
-    .modal-sub {
-      font-size: 10.5px;
-      color: var(--muted);
-      line-height: 1.4;
-      padding-left: 21px;
-    }
-    .modal-bot-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-      padding-left: 21px;
-      margin-top: 2px;
-    }
-    .bot-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 2px 7px;
-      border-radius: 999px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--fg);
-      font-size: 10.5px;
-      cursor: pointer;
-      user-select: none;
-      transition: border-color 0.14s, background 0.14s, color 0.14s;
-    }
-    .bot-chip.selected {
-      border-color: rgba(139, 92, 246, 0.55);
-      background: rgba(139, 92, 246, 0.14);
-      color: #8b5cf6;
-      font-weight: 600;
-    }
-    .bot-chip-ctx {
-      font-size: 9.5px;
-      opacity: 0.78;
-      font-variant-numeric: tabular-nums;
-    }
-    .modal-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 8px;
-      padding-top: 2px;
-    }
-    .set-btn.danger {
-      background: var(--danger);
-      border-color: var(--danger);
-      color: #fff;
-      font-weight: 600;
-    }
-    .set-btn.danger:hover:not(:disabled) { opacity: 0.92; }
-
-    /* Separated Home Chats Dock (Borderless Section + Tactile 2x3 Compact Cards) */
-    .home-dock {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      width: 100%;
-      min-width: 0;
-      padding: 0 0 9px;
+      height: 33px;
+      padding-bottom: 9px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
-    .home-dock.collapsed { padding-bottom: 6px; }
-    .home-dock.hidden { display: none; }
-    .home-dock-head {
+    .side-inspector-label {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.1px;
+    }
+    .side-inspector-ops {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .side-inspector-empty {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 32px 16px;
+      line-height: 1.6;
+    }
+
+    @media (min-width: 560px) {
+      .workspace-split.open {
+        flex-direction: row;
+        align-items: stretch;
+        gap: 12px;
+      }
+      .list-shell {
+        flex: 1 1 0;
+        min-width: 300px;
+      }
+      .side-inspector {
+        display: flex;
+        width: clamp(276px, 44%, 396px);
+        flex-shrink: 0;
+      }
+    }
+
+    /* Unified Section Header Grammar (strictly locked 24px single-line height — zero vertical shift) */
+    .section-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 6px;
-      min-height: 22px;
-      padding: 0 1px;
+      height: 24px;
+      min-height: 24px;
+      max-height: 24px;
+      flex-wrap: nowrap;
+      overflow: hidden;
+      flex-shrink: 0;
     }
-    .home-dock-left {
+    .section-head-left {
       display: flex;
       align-items: center;
       gap: 6px;
       min-width: 0;
       flex: 1;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
+      overflow: hidden;
     }
-    .home-dock-toggle {
+    .section-toggle {
       appearance: none;
       border: none;
       background: transparent;
@@ -1391,83 +449,82 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      font-size: 11px;
-      font-weight: 650;
-      letter-spacing: 0.15px;
+      font-size: 11.5px;
+      font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
-      transition: opacity 0.14s;
+      transition: opacity 0.12s;
     }
-    .home-dock-toggle:hover { opacity: 0.8; }
-    .home-dock-toggle svg { width: 11.5px; height: 11.5px; flex-shrink: 0; color: var(--muted); }
-    .home-dock-count {
+    .section-toggle:hover { opacity: 0.78; }
+    .section-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--fg);
+      white-space: nowrap;
+    }
+    .section-count {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .section-meta-inline {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: nowrap;
+      overflow: hidden;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+    }
+    .section-stat {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .section-stat.danger { color: var(--danger); }
+    .section-stat.warn { color: var(--warn); }
+    .section-stat.live { color: var(--ok); }
+    .section-stat.wait { color: var(--wait); }
+    .section-stat.done { color: var(--done); }
+    .section-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .tree-chevron {
+      width: 14px;
+      height: 14px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-width: 16px;
-      height: 15px;
-      padding: 0 5px;
-      border-radius: 999px;
-      background: rgba(148, 163, 184, 0.14);
+      flex-shrink: 0;
       color: var(--muted);
-      font-size: 9.5px;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
+      transition: transform 0.15s ease;
     }
-    .home-dock-pills {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      flex-wrap: wrap;
-    }
-    .home-summary-pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 3px;
-      padding: 1px 6px;
-      border-radius: 999px;
-      border: 1px solid transparent;
-      font-size: 9.5px;
-      font-weight: 600;
-      white-space: nowrap;
-      font-variant-numeric: tabular-nums;
-    }
-    .home-summary-pill.danger { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
-    .home-summary-pill.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
-    .home-summary-pill.live { color: var(--ok); background: var(--ok-bg); border-color: var(--ok-border); }
-    .home-summary-pill.done { color: var(--done); background: var(--done-bg); border-color: var(--done-border); }
-    .home-summary-pill.heavy { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
-    .home-dock-actions {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
+    .tree-chevron svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+    .tree-chevron.expanded { transform: rotate(90deg); }
+
+    /* Separated Home Chats Dock */
+    .home-dock {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      width: 100%;
+      min-width: 0;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
-    .home-batch-btn {
-      appearance: none;
-      height: 21px;
-      padding: 0 7px;
-      border-radius: 6px;
-      border: 1px solid var(--border);
-      background: var(--card);
-      color: var(--muted);
-      font-size: 10px;
-      font-weight: 500;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.14s, border-color 0.14s, color 0.14s, opacity 0.14s;
-    }
-    .home-batch-btn:hover:not(:disabled) {
-      background: var(--card-hover);
-      color: var(--fg);
-    }
-    .home-batch-btn.running {
-      border-color: rgba(239, 68, 68, 0.4);
-      background: var(--danger-bg);
-      color: var(--danger);
-      font-weight: 600;
-    }
-    .home-batch-btn:disabled { opacity: 0.45; cursor: default; }
+    .home-dock.collapsed { padding-bottom: 8px; }
+    .home-dock.hidden { display: none; }
 
     .home-grid {
       display: grid;
@@ -1483,62 +540,52 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
-      padding: 7px 9px 9px;
-      border-radius: 8px;
+      padding: 8px 10px 9px 11px;
+      border-radius: var(--r-md);
       border: 1px solid var(--border);
-      background: var(--card);
+      background: var(--surface);
+      box-shadow: var(--shadow-card);
       cursor: pointer;
       min-width: 0;
-      transition: background 0.14s, border-color 0.14s, opacity 0.14s;
+      transition: background 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.1s, opacity 0.12s;
+    }
+    .home-tile::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: transparent;
+      pointer-events: none;
     }
     .home-tile:hover {
-      background: var(--card-hover);
+      background: var(--surface-hover);
+      border-color: var(--border-hover);
     }
+    .home-tile:active { transform: translateY(0.5px); }
+    .home-tile.active-working::before { background: var(--ok-bar); }
+    .home-tile.waiting-parent::before { background: var(--wait-bar); }
+    .home-tile.interrupted::before { background: var(--danger-bar); }
+    .home-tile.needs_you::before { background: var(--warn-bar); }
+    .home-tile.just_done::before { background: var(--done-bar); }
     .home-tile.is-previewing {
-      border-color: var(--primary);
+      background: var(--surface-selected);
+      border-color: var(--border-selected);
     }
-    .home-tile.search-dim { opacity: 0.38; }
-    .home-tile.active-working {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--ok);
-      padding-left: 7.5px;
-      background: var(--card);
-    }
-    .home-tile.waiting-parent {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--wait);
-      padding-left: 7.5px;
-      background: var(--card);
-    }
-    .home-tile.interrupted {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--danger);
-      padding-left: 7.5px;
-      background: var(--card);
-    }
-    .home-tile.needs_you {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--warn);
-      padding-left: 7.5px;
-      background: var(--card);
-    }
-    .home-tile.just_done {
-      border-color: var(--border);
-      border-left: 2.5px solid var(--done);
-      padding-left: 7.5px;
-      background: var(--card);
-    }
+    .home-tile.search-dim { opacity: 0.35; }
     .home-tile-row1 {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 4px;
+      gap: 5px;
+      height: 18px;
       min-width: 0;
     }
     .home-tile-ident {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       min-width: 0;
       flex: 1;
     }
@@ -1547,14 +594,14 @@
       height: 6.5px;
       border-radius: 50%;
       flex-shrink: 0;
-      background: rgba(100, 116, 139, 0.45);
+      background: color-mix(in srgb, var(--fg) 22%, transparent);
     }
-    .home-dot.working { background: var(--ok); box-shadow: 0 0 0 2px var(--ok-bg); }
-    .home-dot.waiting { background: var(--wait); box-shadow: 0 0 0 2px var(--wait-bg); }
-    .home-dot.interrupted { background: var(--danger); box-shadow: 0 0 0 2px var(--danger-bg); }
-    .home-dot.needs_you { background: var(--warn); box-shadow: 0 0 0 2px var(--warn-bg); }
+    .home-dot.working { background: var(--ok); animation: softBreath 1.8s ease-in-out infinite; }
+    .home-dot.waiting { background: var(--wait); }
+    .home-dot.interrupted { background: var(--danger); }
+    .home-dot.needs_you { background: var(--warn); }
     .home-dot.just_done { background: var(--done); }
-    .home-dot.closable { background: var(--wait); }
+    .home-dot.closable { background: color-mix(in srgb, var(--fg) 38%, transparent); }
     .home-tile-name {
       font-size: 11.5px;
       font-weight: 600;
@@ -1564,52 +611,49 @@
       text-overflow: ellipsis;
     }
     .home-tile-ctx {
-      font-size: 10px;
-      font-weight: 600;
+      font-size: 10.5px;
+      font-weight: 500;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
       flex-shrink: 0;
       color: var(--muted);
-      letter-spacing: -0.1px;
     }
-    .home-tile-ctx.warn { color: var(--accent-blue); }
-    .home-tile-ctx.high { color: var(--warn); }
+    .home-tile-ctx.warn { color: var(--accent); font-weight: 600; }
+    .home-tile-ctx.high { color: var(--warn); font-weight: 600; }
     .home-tile-ctx.critical { color: var(--danger); font-weight: 700; }
-    .home-tile-ctx.compact { color: var(--done); }
-    .home-tile-ctx.clean { opacity: 0.62; font-weight: 500; }
+    .home-tile-ctx.compact { color: var(--done); font-weight: 600; }
+    .home-tile-ctx.clean { opacity: 0.65; }
 
-    /* Ultra-thin bottom context meter bar */
     .home-ctx-meter {
       position: absolute;
       left: 0;
       right: 0;
       bottom: 0;
       height: 2.5px;
-      background: rgba(100, 116, 139, 0.14);
+      background: color-mix(in srgb, var(--fg) 7%, transparent);
       pointer-events: none;
     }
     .home-ctx-fill {
       height: 100%;
-      border-radius: 0 2px 2px 0;
-      background: rgba(100, 116, 139, 0.45);
+      background: color-mix(in srgb, var(--fg) 28%, transparent);
       transition: width 0.25s ease;
     }
-    .home-ctx-fill.warn { background: var(--accent-blue); }
-    .home-ctx-fill.high { background: var(--warn); }
-    .home-ctx-fill.critical { background: var(--danger); }
-    .home-ctx-fill.compact { background: var(--done); }
+    .home-ctx-fill.warn { background: var(--accent); }
+    .home-ctx-fill.high { background: var(--warn-bar); }
+    .home-ctx-fill.critical { background: var(--danger-bar); }
+    .home-ctx-fill.compact { background: var(--done-bar); }
 
     .home-tile-row2 {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 4px;
-      min-height: 17px;
+      height: 18px;
       min-width: 0;
     }
     .home-tile-snippet {
-      font-size: 10.5px;
-      color: color-mix(in srgb, var(--fg) 68%, var(--muted));
+      font-size: 11px;
+      color: var(--muted);
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1630,13 +674,13 @@
     }
     .home-mini-op {
       appearance: none;
-      height: 17px;
+      height: 18px;
       padding: 0 5px;
-      border-radius: 4px;
+      border-radius: var(--r-sm);
       border: 1px solid var(--border);
-      background: var(--card);
+      background: var(--surface);
       color: var(--muted);
-      font-size: 9.5px;
+      font-size: 10px;
       font-weight: 500;
       cursor: pointer;
       white-space: nowrap;
@@ -1644,130 +688,1071 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background 0.14s, border-color 0.14s, color 0.14s;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
     }
-    .home-mini-op.hover-reveal {
-      display: none;
-    }
+    .home-mini-op:active { transform: scale(0.95); }
+    .home-mini-op.hover-reveal { display: none; }
     .home-tile:hover .home-mini-op.hover-reveal,
     .home-tile:focus-within .home-mini-op.hover-reveal,
-    .home-mini-op.hover-reveal.keep-visible {
-      display: inline-flex;
-    }
+    .home-mini-op.hover-reveal.keep-visible { display: inline-flex; }
     .home-mini-op:hover:not(:disabled) {
-      background: var(--card-hover);
+      background: var(--surface-subtle);
       color: var(--fg);
-      border-color: rgba(148, 163, 184, 0.45);
+      border-color: var(--border-strong);
     }
     .home-mini-op.primary {
-      border-color: var(--accent-blue-border);
-      background: var(--accent-blue-bg);
-      color: var(--accent-blue);
+      border-color: transparent;
+      background: var(--accent-bg);
+      color: var(--accent);
       font-weight: 600;
     }
     .home-mini-op.danger {
-      border-color: rgba(239, 68, 68, 0.48);
-      background: rgba(239, 68, 68, 0.16);
+      border-color: transparent;
+      background: var(--danger-bg);
       color: var(--danger);
       font-weight: 600;
     }
     .home-mini-op.subbadge {
-      border-color: var(--pill-neutral-border);
-      background: var(--pill-neutral-bg);
-      color: var(--fg);
+      border-color: transparent;
+      background: var(--surface-subtle);
+      color: var(--fg-2);
       font-variant-numeric: tabular-nums;
     }
     .home-mini-op.subbadge.live {
-      border-color: var(--ok-border);
       background: var(--ok-bg);
       color: var(--ok);
       font-weight: 600;
     }
     .home-mini-op.subbadge.urgent {
-      border-color: var(--warn-border);
       background: var(--warn-bg);
       color: var(--warn);
       font-weight: 600;
     }
     .home-mini-op.subbadge.active {
-      border-color: var(--accent-blue-border);
-      background: var(--accent-blue-bg);
-      color: var(--accent-blue);
+      background: var(--accent-bg);
+      color: var(--accent);
       font-weight: 600;
     }
     .home-mini-op:disabled { opacity: 0.45; cursor: default; }
 
-    /* Sub-session Section Header & Parent Filter Pill */
-    .sub-section-head {
+    /* Recessed Inset Well Filter Strip + Crisp Elevated White Keycap Active Tab */
+    .filter-strip {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      padding: 1px 1px 0;
+      gap: 3px;
+      padding: 3px;
+      width: 100%;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      box-shadow: var(--shadow-well);
       flex-shrink: 0;
     }
-    .sub-section-title {
+    .kpi {
+      position: relative;
+      flex: 1 1 0;
+      min-width: 0;
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--fg-2);
+      border-radius: var(--r-sm);
+      height: 27px;
+      padding: 0 5px;
+      cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      justify-content: center;
+      gap: 4px;
       font-size: 11px;
-      font-weight: 650;
-      letter-spacing: 0.15px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s, transform 0.1s;
+    }
+    .kpi:not(.has-items):not(.selected) { color: var(--muted); }
+    .kpi.zero-hide { display: none; }
+    .kpi:hover:not(.selected) {
       color: var(--fg);
+      background: color-mix(in srgb, var(--fg) 4%, transparent);
     }
-    .sub-section-title svg { width: 11.5px; height: 11.5px; color: var(--muted); }
-    .sub-section-sub {
-      font-size: 10px;
-      color: var(--muted);
+    .kpi:active { transform: translateY(0.5px); }
+    .kpi.selected {
+      background: var(--surface);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-keycap);
+      color: var(--fg);
+      font-weight: 650;
+    }
+    .kpi-label {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .kpi-num {
+      font-size: 11px;
+      font-weight: 700;
       font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      opacity: 0.55;
     }
+    .kpi.has-items .kpi-num { opacity: 1; }
+    .kpi.all.selected .kpi-num { color: var(--fg); opacity: 1; }
+    .kpi.interrupted.has-items .kpi-num { color: var(--danger); }
+    .kpi.needs.has-items .kpi-num { color: var(--warn); }
+    .kpi.working.has-items .kpi-num { color: var(--ok); }
+    .kpi.working.waiting-only.has-items .kpi-num { color: var(--wait); }
+    .kpi.just-done.has-items .kpi-num { color: var(--done); }
+    .kpi.closable.has-items .kpi-num { color: var(--info); }
+
+    /* Parent Bot Filter Pill */
     .parent-filter-bar {
       display: none;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      padding: 5px 8px;
-      border-radius: 7px;
-      border: 1px solid var(--accent-blue-border);
-      background: var(--accent-blue-bg);
-      color: var(--accent-blue);
-      font-size: 11px;
+      padding: 5px 9px;
+      border-radius: var(--r-md);
+      background: var(--accent-bg);
+      color: var(--accent);
+      font-size: 11.5px;
       font-weight: 500;
       flex-shrink: 0;
     }
     .parent-filter-bar.show { display: flex; }
-    .origin-pill {
+
+    /* Contextual Batch Buttons (placed quietly on section headers) */
+    .batch-action-btn {
+      appearance: none;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg-2);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
+    }
+    .batch-action-btn.show { display: inline-flex; }
+    .batch-action-btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); color: var(--fg); }
+    .batch-action-btn:active:not(:disabled) { transform: scale(0.96); }
+    .batch-action-btn.primary { border-color: transparent; background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+    .batch-action-btn.warn { border-color: transparent; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+    .batch-action-btn.danger { border-color: transparent; background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+    .batch-action-btn:disabled { opacity: 0.45; cursor: default; }
+
+    .home-batch-btn {
+      appearance: none;
+      height: 22px;
+      padding: 0 8px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg-2);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
+    }
+    .home-batch-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--fg);
+    }
+    .home-batch-btn:active:not(:disabled) { transform: scale(0.96); }
+    .home-batch-btn.running {
+      border-color: transparent;
+      background: var(--danger-bg);
+      color: var(--danger);
+      font-weight: 600;
+    }
+    .home-batch-btn:disabled { opacity: 0.45; cursor: default; }
+
+    /* Work-Item Cards: 100% Unified Crisp Pure-White Surface matching Home Dock + Vivid Flush 3px Left Status Bar */
+    .work-item-wrap {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+    }
+    .tree-item {
+      position: relative;
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      padding: 10px 12px 10px 13px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow-card);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      transition: background 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.1s;
+    }
+    .tree-item::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background: transparent;
+      pointer-events: none;
+    }
+    .tree-item:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-hover);
+    }
+    .tree-item:active { transform: translateY(0.5px); }
+    .tree-item.kind-worker { border-style: dashed; }
+
+    /* Razor-sharp 3px flush left status bar on crisp clean white card — zero muddy pastel wash! */
+    .tree-item.active-working::before { background: var(--ok-bar); }
+    .tree-item.waiting-parent::before { background: var(--wait-bar); }
+    .tree-item.interrupted::before { background: var(--danger-bar); }
+    .tree-item.needs_you::before { background: var(--warn-bar); }
+    .tree-item.just-done::before { background: var(--done-bar); }
+    .tree-item.just-done.aged::before { background: color-mix(in srgb, var(--done-bar) 40%, transparent); }
+    .tree-item.closable::before { background: color-mix(in srgb, var(--info-bar) 42%, transparent); }
+
+    /* Wide Master-Detail Active Preview Selection (clean, harmonious with white card surface) */
+    .tree-item.is-previewing {
+      background: var(--surface-selected);
+      border-color: var(--border-selected);
+    }
+
+    .item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      height: 22px;
+      min-width: 0;
+    }
+    .item-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex: 1;
+    }
+    .item-kind-ico {
+      width: 13px;
+      height: 13px;
+      color: var(--muted);
+      flex-shrink: 0;
       display: inline-flex;
       align-items: center;
-      gap: 2px;
-      padding: 1px 5px;
-      border-radius: 4px;
-      font-size: 9.5px;
-      font-weight: 500;
-      color: var(--muted);
-      background: rgba(148, 163, 184, 0.13);
+      justify-content: center;
+    }
+    .item-kind-ico svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .item-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.4;
+      color: var(--fg);
       white-space: nowrap;
-      max-width: 110px;
       overflow: hidden;
       text-overflow: ellipsis;
+      min-width: 0;
+      flex: 1;
+    }
+
+    /* Crisp Soft-Tinted Borderless Status Pills (100% matching the Home Dock's refined badge aesthetic!) */
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.3;
+      padding: 2px 8px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      background: var(--surface-subtle);
+      color: var(--muted);
+    }
+    .status-chip.interrupted { background: var(--danger-bg); color: var(--danger); }
+    .status-chip.needs_you { background: var(--warn-bg); color: var(--warn); }
+    .status-chip.active-working { background: var(--ok-bg); color: var(--ok); }
+    .status-chip.waiting-parent { background: var(--wait-bg); color: var(--wait); }
+    .status-chip.just_done { background: var(--done-bg); color: var(--done); }
+    .status-chip.just_done.aged { background: var(--surface-subtle); color: var(--muted); font-weight: 500; }
+    .status-chip.closable { background: var(--info-bg); color: var(--info); }
+    .status-chip.closable-home { background: var(--wait-bg); color: var(--wait); }
+    .status-chip.home_idle { background: var(--surface-subtle); color: var(--muted); font-weight: 500; }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot.live { animation: softBreath 1.8s ease-in-out infinite; }
+    @keyframes softBreath {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.42; transform: scale(0.84); }
+    }
+
+    .item-msg {
+      height: 18px;
+      font-size: 11.5px;
+      line-height: 18px;
+      color: var(--fg-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .item-msg.placeholder {
+      color: var(--muted);
+      opacity: 0.72;
+    }
+
+    /* Clean Typographic Metadata Line (fixed 22px height whether action buttons appear or not!) */
+    .item-meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 2px;
+      height: 22px;
+      min-height: 22px;
+      max-height: 22px;
+      min-width: 0;
+    }
+    .meta-line {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .meta-seg {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .meta-seg.actor {
+      color: var(--fg-2);
+      font-weight: 500;
+      max-width: 112px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex-shrink: 1;
+    }
+    .meta-seg.tool {
+      max-width: 92px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex-shrink: 1;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px;
+    }
+    .meta-seg.live { color: var(--ok); font-weight: 600; }
+    .meta-seg.warn { color: var(--warn); font-weight: 600; }
+    .meta-seg.danger { color: var(--danger); font-weight: 600; }
+    .meta-seg.done { color: var(--done); font-weight: 600; }
+    .meta-sep {
+      color: color-mix(in srgb, var(--fg) 26%, transparent);
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .item-ops {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    /* Clean Recessed Subtask Jump Strip (harmonious with crisp white cards) */
+    .card-subbar {
+      appearance: none;
+      width: 100%;
+      margin-top: 4px;
+      padding: 0 9px;
+      height: 26px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      color: var(--fg-2);
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      white-space: nowrap;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
+    }
+    .card-subbar:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--fg);
+    }
+    .card-subbar:active { transform: translateY(0.5px); }
+    .card-subbar.live {
+      background: color-mix(in srgb, var(--ok-bar) 7%, var(--surface));
+      border-color: color-mix(in srgb, var(--ok-bar) 24%, transparent);
+      color: var(--ok);
+      font-weight: 600;
+    }
+    .card-subbar.live:hover {
+      background: color-mix(in srgb, var(--ok-bar) 13%, var(--surface));
+      border-color: var(--ok-border);
+    }
+    .card-subbar.urgent {
+      background: color-mix(in srgb, var(--warn-bar) 8%, var(--surface));
+      border-color: color-mix(in srgb, var(--warn-bar) 26%, transparent);
+      color: var(--warn);
+      font-weight: 600;
+    }
+    .card-subbar.urgent:hover {
+      background: color-mix(in srgb, var(--warn-bar) 14%, var(--surface));
+      border-color: var(--warn-border);
+    }
+    .card-subbar:hover .card-subbar-right { color: var(--accent); opacity: 1; }
+    .card-subbar-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .card-subbar-dot {
+      width: 6.5px;
+      height: 6.5px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: color-mix(in srgb, var(--fg) 30%, transparent);
+    }
+    .card-subbar.live .card-subbar-dot { background: var(--ok-bar); animation: softBreath 1.8s ease-in-out infinite; }
+    .card-subbar.urgent .card-subbar-dot { background: var(--warn-bar); }
+    .card-subbar-right {
+      flex-shrink: 0;
+      font-size: 10.5px;
+      color: var(--muted);
+      transition: color 0.12s;
+    }
+    .card-subbar.live .card-subbar-right { color: var(--ok); opacity: 0.85; }
+    .card-subbar.urgent .card-subbar-right { color: var(--warn); opacity: 0.88; }
+
+    /* Compact Buttons */
+    .mini-btn {
+      appearance: none;
+      height: 22px;
+      padding: 0 7px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--fg-2);
+      font-size: 10.5px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
+    }
+    .mini-btn svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .mini-btn:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--border-strong); color: var(--fg); }
+    .mini-btn:active:not(:disabled) { transform: scale(0.96); }
+    .mini-btn:disabled { opacity: 0.45; cursor: default; }
+    .mini-btn.primary { border-color: transparent; background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+    .mini-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+    .mini-btn.warn { border-color: transparent; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+    .mini-btn.danger { border-color: transparent; background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+    .mini-btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+
+    /* Zero-Occlusion Hover Preview Popover (Narrow Mode ONLY — mathematically guaranteed never to cover hovered card) */
+    .hover-card {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      z-index: 999;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity 0.12s ease, transform 0.12s ease;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-lg);
+      padding: 12px 13px;
+      box-shadow: var(--shadow-popover);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .hover-card.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .hover-card > *,
+    .side-inspector > *,
+    .hover-tree-list > * { flex-shrink: 0; }
+
+    /* Detail Content Styles (shared by Narrow Zero-Occlusion Popover & Wide Right Inspector) */
+    .detail-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .detail-head-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+    .detail-actor {
+      font-weight: 600;
+      color: var(--fg);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .detail-route {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.4;
+      word-break: break-word;
+    }
+    .detail-title {
+      font-size: 13.5px;
+      font-weight: 650;
+      color: var(--fg);
+      line-height: 1.42;
+      letter-spacing: -0.1px;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .hover-card .detail-title { font-size: 12.5px; }
+    .detail-human {
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      font-size: 11.5px;
+      color: var(--fg-2);
+      line-height: 1.5;
+      padding: 7px 10px 7px 11px;
+      border-radius: var(--r-sm);
+      background: var(--surface-subtle);
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .detail-human::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 2.5px;
+      background: var(--accent);
+      pointer-events: none;
+    }
+    .detail-human svg {
+      width: 13px;
+      height: 13px;
+      color: var(--muted);
+      flex-shrink: 0;
+      margin-top: 2px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    .detail-body {
+      font-size: 12px;
+      color: var(--fg-2);
+      line-height: 1.56;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-line-clamp: 5;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .hover-card .detail-body { font-size: 11.5px; -webkit-line-clamp: 3; }
+    .detail-body.compact { -webkit-line-clamp: 3; }
+
+    .detail-done-box {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 8px 10px;
+      border-radius: var(--r-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .detail-done-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--done);
+    }
+    .detail-done-box.closable .detail-done-label { color: var(--muted); }
+
+    /* Subtask Tree inside Detail */
+    .hover-tree {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 9px;
+      border-radius: var(--r-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .hover-tree-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--fg-2);
+    }
+    .hover-tree-hint { font-size: 10.5px; font-weight: 500; color: var(--accent); flex-shrink: 0; }
+    .hover-tree-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      max-height: 220px;
+      overflow-y: auto;
+    }
+    .hover-card .hover-tree-list { max-height: 168px; }
+    .hover-tree-node {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 7px 9px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      cursor: pointer;
+      transition: background 0.12s, border-color 0.12s;
+    }
+    .hover-tree-node:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+    .hover-tree-row1 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .hover-tree-left {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      font-size: 11.5px;
+    }
+    .hover-tree-branch { color: var(--muted); font-size: 10.5px; flex-shrink: 0; }
+    .hover-tree-name {
+      font-weight: 600;
+      color: var(--fg);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hover-tree-title {
+      font-size: 11px;
+      line-height: 1.4;
+      color: var(--fg-2);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .hover-tree-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .hover-tree-go { font-size: 11px; color: var(--muted); transition: color 0.12s; }
+    .hover-tree-node:hover .hover-tree-go { color: var(--accent); }
+    .hover-tree-row2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .hover-tree-row2.live { color: var(--ok); }
+    .hover-tree-row2.interrupted { color: var(--danger); }
+
+    /* Compact Deduplicated Timing & Meta Block */
+    .detail-timing {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: var(--r-md);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
+    .detail-timing-grid {
+      display: grid;
+      grid-template-columns: auto auto auto;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .detail-timing-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .detail-timing-label { font-size: 10px; color: var(--muted); }
+    .detail-timing-val {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--fg);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .detail-timing-val.live { color: var(--ok); }
+    .detail-timing-sub {
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      padding-top: 5px;
+      border-top: 1px solid var(--border);
+    }
+    .detail-timing-wait {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--wait);
+      padding-top: 5px;
+      border-top: 1px solid var(--border);
+    }
+    .detail-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px 10px;
+      padding-top: 7px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .empty {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--r-md);
+      padding: 24px 12px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    /* Settings View */
+    .settings-shell {
+      display: none;
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .settings-shell.open { display: flex; }
+    .settings-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 2px;
+    }
+    .settings-head-title { font-size: 13px; font-weight: 600; color: var(--fg); }
+    .settings-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      box-shadow: var(--shadow-card);
+      padding: 12px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .settings-card-title {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .update-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ver-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fg);
+      font-variant-numeric: tabular-nums;
+    }
+    .src-tag {
+      font-size: 10.5px;
+      font-weight: 500;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      color: var(--muted);
+    }
+    .update-badge {
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+    .update-badge.latest { background: var(--ok-bg); color: var(--ok); }
+    .update-badge.available { background: var(--accent-bg); color: var(--accent); }
+    .update-badge.warn { background: var(--warn-bg); color: var(--warn); }
+    .update-badge.err { background: var(--danger-bg); color: var(--danger); }
+    .update-summary { font-size: 11.5px; color: var(--fg-2); line-height: 1.48; }
+    .update-meta { font-size: 10.5px; color: var(--muted); line-height: 1.45; word-break: break-all; }
+    .update-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .set-btn {
+      appearance: none;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--fg);
+      border-radius: var(--r-sm);
+      height: 28px;
+      padding: 0 11px;
+      font-size: 11.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background 0.12s, border-color 0.12s, opacity 0.12s, transform 0.1s;
+    }
+    .set-btn:hover:not(:disabled) { background: var(--surface-subtle); }
+    .set-btn:active:not(:disabled) { transform: scale(0.97); }
+    .set-btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+      font-weight: 600;
+    }
+    .set-btn.primary:hover:not(:disabled) { opacity: 0.92; background: var(--accent); }
+    .set-btn.danger {
+      background: var(--danger);
+      border-color: var(--danger);
+      color: #fff;
+      font-weight: 600;
+    }
+    .set-btn.danger:hover:not(:disabled) { opacity: 0.92; background: var(--danger); }
+    .set-btn:disabled { opacity: 0.5; cursor: default; }
+
+    .approve-box {
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      padding: 9px 10px;
+      border-radius: var(--r-md);
+      background: var(--warn-bg);
+      font-size: 11px;
+      color: var(--fg);
+    }
+    .approve-box.show { display: flex; }
+    .approve-cmd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10.5px;
+      padding: 6px 8px;
+      border-radius: var(--r-sm);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      word-break: break-all;
+      user-select: all;
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 2px 0;
+    }
+    .setting-label-wrap { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+    .setting-label { font-size: 12px; color: var(--fg); font-weight: 500; }
+    .setting-desc { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    .toggle { position: relative; width: 34px; height: 19px; flex-shrink: 0; }
+    .toggle input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .toggle-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: var(--border-strong);
+      cursor: pointer;
+      transition: background 0.16s;
+    }
+    .toggle-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+      transition: transform 0.16s;
+    }
+    .toggle input:checked + .toggle-track { background: var(--accent); }
+    .toggle input:checked + .toggle-track::after { transform: translateX(15px); }
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); }
+    .field input, .field select {
+      width: 100%;
+      height: 29px;
+      padding: 0 8px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--fg);
+      font-size: 12px;
+      outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--accent); }
+
+    /* Batch Clean Confirmation Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(15, 23, 42, 0.36);
+      backdrop-filter: blur(4px);
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-popover);
+      padding: 15px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+    .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .modal-title { font-size: 13.5px; font-weight: 650; color: var(--fg); }
+    .modal-section {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 9px 10px;
+      border-radius: var(--r-md);
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+    .modal-section.disabled { opacity: 0.5; }
+    .modal-check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--fg);
+      line-height: 1.38;
+    }
+    .modal-check-row input[type="checkbox"] {
+      margin-top: 2px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .modal-sub { font-size: 11px; color: var(--muted); line-height: 1.42; padding-left: 21px; }
+    .modal-bot-chips { display: flex; flex-wrap: wrap; gap: 5px; padding-left: 21px; margin-top: 2px; }
+    .bot-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--fg-2);
+      font-size: 11px;
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.12s, background 0.12s, color 0.12s;
+    }
+    .bot-chip.selected {
+      border-color: var(--accent-border);
+      background: var(--accent-bg);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .bot-chip-ctx { font-size: 10px; opacity: 0.78; font-variant-numeric: tabular-nums; }
+    .modal-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding-top: 2px; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
     }
   </style>
 </head>
 <body>
   <div class="app">
-    <div class="header">
-      <div class="brand">
-        <span class="brand-icon" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 8V4H8" />
-            <rect width="16" height="12" x="4" y="8" rx="2" />
-            <path d="M2 14h2" />
-            <path d="M20 14h2" />
-            <path d="M15 13v2" />
-            <path d="M9 13v2" />
-          </svg>
-        </span>
-        <span class="brand-title">Bot 工作台</span>
+    <div class="topbar">
+      <div class="search-wrap">
+        <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <input id="searchInput" class="search" type="search" placeholder="搜索任务、Bot 或 Worker..." />
       </div>
       <div class="actions">
         <button id="btnNotify" class="icon-btn" title="开关桌面通知" aria-label="开关桌面通知"></button>
@@ -1778,74 +1763,62 @@
 
     <div id="toast" class="toast"></div>
 
-    <!-- Default: Responsive Workspace (Wide >=560px: Left Detail/Subtask Pane + Right List; Narrow: In-place Accordion) -->
+    <!-- Responsive Master-Detail: Narrow (<560px) = List + Zero-Occlusion Popover; Wide (>=560px) = Left List + Right Detail -->
     <div id="workspaceSplit" class="workspace-split open">
-      <aside id="sideInspector" class="side-inspector" aria-label="任务详情与子任务"></aside>
       <div id="listShell" class="list-shell">
         <section id="homeDock" class="home-dock hidden" aria-label="Bot 主会话"></section>
 
-        <div id="subSectionHead" class="sub-section-head">
-          <span class="sub-section-title">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 3v12" />
-              <circle cx="18" cy="6" r="3" />
-              <circle cx="6" cy="18" r="3" />
-              <path d="M18 9a9 9 0 0 1-9 9" />
-            </svg>
-            <span>子会话 / Worker</span>
-          </span>
-          <span id="subSectionHint" class="sub-section-sub">不含常驻主会话</span>
+        <div id="subSectionHead" class="section-head">
+          <div class="section-head-left">
+            <span class="section-title">子会话</span>
+            <span id="subSectionHint" class="section-count">0</span>
+          </div>
+          <div class="section-head-actions">
+            <button id="btnBatchRetry" class="batch-action-btn primary" title="一键批量重试所有异常中断的子会话">批量重试 (0)</button>
+            <button id="btnNextNeeds" class="batch-action-btn warn" title="一键跳转到下一条待确认子会话">去处理下一条</button>
+            <button id="btnAckAllDone" class="batch-action-btn primary" title="将所有未读完成子会话标记为已读">全部已读</button>
+            <button id="btnBatchClose" class="batch-action-btn danger" title="打开确认框：批量关闭已完成的子会话与 Worker（不影响主会话）">批量关闭 (0)</button>
+          </div>
         </div>
 
-        <div class="kpi-grid">
+        <div class="filter-strip" role="tablist" aria-label="按状态筛选子会话">
           <button class="kpi all selected" data-filter="all" title="查看全部子会话与 Worker">
-            <span id="kpiAll" class="kpi-num">0</span>
             <span class="kpi-label">全部</span>
+            <span id="kpiAll" class="kpi-num">0</span>
           </button>
-          <button class="kpi interrupted" data-filter="interrupted" title="异常中断的子会话与 Worker">
-            <span id="kpiInterrupted" class="kpi-num">0</span>
+          <button class="kpi interrupted zero-hide" data-filter="interrupted" title="异常中断的子会话与 Worker">
             <span class="kpi-label">异常</span>
+            <span id="kpiInterrupted" class="kpi-num">0</span>
           </button>
-          <button class="kpi needs" data-filter="needs_you" title="等待你确认的子会话与 Worker">
-            <span id="kpiNeeds" class="kpi-num">0</span>
+          <button class="kpi needs zero-hide" data-filter="needs_you" title="等待你确认的子会话与 Worker">
             <span class="kpi-label">待确认</span>
+            <span id="kpiNeeds" class="kpi-num">0</span>
           </button>
-          <button class="kpi working" data-filter="working" title="当前真正在干活的子会话 / Worker（含独立等待回流子任务）">
-            <span id="kpiWorking" class="kpi-num">0</span>
+          <button class="kpi working" data-filter="working" title="当前正在干活或等待回流的子会话 / Worker">
             <span id="kpiWorkingLabel" class="kpi-label">进行中</span>
+            <span id="kpiWorking" class="kpi-num">0</span>
           </button>
           <button class="kpi just-done" data-filter="just_done" title="上次进行中、未标记已读的已完成子会话">
-            <span id="kpiJustDone" class="kpi-num">0</span>
             <span class="kpi-label">新完成</span>
+            <span id="kpiJustDone" class="kpi-num">0</span>
           </button>
           <button class="kpi closable" data-filter="closable" title="已完成的可关闭子会话与 Worker（不含常驻主会话）">
-            <span id="kpiClosable" class="kpi-num">0</span>
             <span class="kpi-label">可关闭</span>
+            <span id="kpiClosable" class="kpi-num">0</span>
           </button>
         </div>
 
         <div id="parentFilterBar" class="parent-filter-bar">
           <span id="parentFilterText"></span>
-          <button type="button" class="mini-btn" data-action="clearParentFilter">显示全部子会话</button>
+          <button type="button" class="mini-btn" data-action="clearParentFilter">显示全部</button>
         </div>
 
-        <div class="toolbar">
-          <div class="search-wrap">
-            <svg class="search-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
-            <input id="searchInput" class="search" type="search" placeholder="搜子会话 / Worker / Bot..." />
-          </div>
-          <button id="btnBatchRetry" class="batch-retry-btn" title="一键批量重试所有异常中断的子会话">批量重试 (0)</button>
-          <button id="btnNextNeeds" class="batch-warn-btn" title="一键跳转到下一条待确认子会话">去处理下一条</button>
-          <button id="btnAckAllDone" class="batch-retry-btn" title="将所有未读完成子会话标记为已读">全部已读</button>
-          <button id="btnBatchClose" class="batch-btn" title="打开确认框：批量关闭已完成的子会话与 Worker（不影响主会话）">批量关闭 (0)</button>
-        </div>
-        <div id="treeContent" style="display:flex;flex-direction:column;gap:8px;padding-bottom:4px;width:100%;min-width:0;max-width:100%;overflow:hidden">
+        <div id="treeContent" style="display:flex;flex-direction:column;gap:7px;padding-bottom:6px;width:100%;min-width:0;max-width:100%;overflow:hidden">
           <div class="empty">正在扫描所有 Bot 对话状态...</div>
         </div>
       </div>
+
+      <aside id="sideInspector" class="side-inspector" aria-label="任务详情"></aside>
     </div>
 
     <!-- Settings View -->
@@ -1862,7 +1835,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.13.6</span>
+            <span id="setCurrentVer">v2.14.0</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -1940,11 +1913,6 @@
         </div>
       </div>
     </div>
-
-    <div class="footer">
-      <span id="footerInfo">主会话 · 子会话监测中</span>
-      <span id="footerTime">v2.13.6</span>
-    </div>
   </div>
   <div id="batchConfirmModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="batchModalTitle">
     <div class="modal-card">
@@ -1974,7 +1942,6 @@
     </div>
   </div>
   <div id="hoverCard" class="hover-card" aria-hidden="true"></div>
-
   <script>
     const state = {
       snapshot: null,
@@ -2030,12 +1997,32 @@
     let hoverActiveKey = null;
     let hoverPendingKey = null;
     let hoverPointerInsideCard = false;
+    let pointerOverList = false;
+    let frozenVisibleKeys = null;
+    let unfreezeTimer = null;
+    const stableAnchorByKey = new Map();
     let lastPointerX = -1;
     let lastPointerY = -1;
     let wideHoverTimer = null;
     let wideHoverPendingKey = null;
     let rootWorkKeys = [];
     let toastTimer = null;
+
+    function resetHoverFreeze() {
+      frozenVisibleKeys = null;
+      if (unfreezeTimer) { clearTimeout(unfreezeTimer); unfreezeTimer = null; }
+    }
+
+    function scheduleHoverUnfreeze() {
+      if (unfreezeTimer) clearTimeout(unfreezeTimer);
+      unfreezeTimer = setTimeout(() => {
+        unfreezeTimer = null;
+        if (!pointerOverList && !hoverPointerInsideCard && frozenVisibleKeys) {
+          frozenVisibleKeys = null;
+          render();
+        }
+      }, 160);
+    }
 
     function showToast(msg) {
       const el = $('toast');
@@ -2115,11 +2102,26 @@
       const pad = (n) => String(n).padStart(2, '0');
       const hms = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
       const diffDays = dayDiffFromToday(ts);
-      if (diffDays === 0) return `今天 ${hms}`;
-      if (diffDays === 1) return `昨日 ${hms}`;
+      if (diffDays === 0) return hms;
+      if (diffDays === 1) return `昨日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
       const nowYear = new Date().getFullYear();
       const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-      return d.getFullYear() === nowYear ? `${md} ${hms}` : `${d.getFullYear()}-${md} ${hms}`;
+      return d.getFullYear() === nowYear ? `${md} ${pad(d.getHours())}:${pad(d.getMinutes())}` : `${d.getFullYear()}-${md}`;
+    }
+
+    function cleanPreviewText(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/```[\s\S]*?```/g, ' [代码] ')
+        .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/^\s*[-*_]{3,}\s*$/gm, ' ')
+        .replace(/^\s*#{1,6}\s+/gm, '')
+        .replace(/\|/g, ' ')
+        .replace(/(^|\s)_([^_\n]+)_(\s|$)/g, '$1$2$3')
+        .replace(/[*`~]+/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
     }
 
     function fmtDuration(ms) {
@@ -2150,8 +2152,8 @@
       if (!e) return 9;
       if (e.bucket === 'interrupted') return 0;
       if (e.bucket === 'needs_you') return 1;
-      if (isActivelyWorking(e)) return 2;
-      if (isWaitingParent(e)) return 2.5;
+      // Actively working & waiting-parent share tier 2 so subagent wakes/waits never ping-pong card order
+      if (isActivelyWorking(e) || isWaitingParent(e)) return 2;
       if (e.bucket === 'just_done') return 3;
       if (e.bucket === 'closable') return 4;
       return 5;
@@ -2159,14 +2161,11 @@
 
     function entrySortAnchor(e) {
       if (!e) return 0;
-      // Active working entries anchor on turn start time so streaming output / tool updates never shuffle order
-      if (isActivelyWorking(e)) {
-        return resolveStartAt(e) || e.lastTurnStartedAt || e.firstTurnStartedAt || e.sessionCreatedAt || e.stateStartedAt || e.updatedAt || 0;
-      }
-      if (isWaitingParent(e)) {
-        return e.lastTurnCompletedAt || e.lastTurnStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
-      }
-      return e.lastTurnCompletedAt || e.justCompletedAt || e.lastTurnStartedAt || e.sessionCreatedAt || e.updatedAt || 0;
+      // Immutable first-seen/creation anchor so streaming turns, tool calls, or child updates NEVER shuffle order within the same status tier
+      if (stableAnchorByKey.has(e.key)) return stableAnchorByKey.get(e.key);
+      const anchor = e.sessionCreatedAt || e.firstTurnStartedAt || e.lastTurnStartedAt || e.lastTurnCompletedAt || e.updatedAt || Date.now();
+      stableAnchorByKey.set(e.key, anchor);
+      return anchor;
     }
 
     function matchesSearchQuery(e, q) {
@@ -2191,10 +2190,7 @@
     }
 
     function dotClassFor(e, fallbackBucket = '') {
-      if (e && isActivelyWorking(e)) return 'dot radar';
-      if (e && isWaitingParent(e)) return 'dot';
-      const b = e ? e.bucket : fallbackBucket;
-      if (b === 'needs_you' || b === 'interrupted') return 'dot pulse';
+      if (e && isActivelyWorking(e)) return 'dot live';
       return 'dot';
     }
 
@@ -2307,40 +2303,40 @@
 
       const startVal = startAt ? fmtDateTimeFull(startAt) : '—';
       const endVal = isWorking
-        ? '<span class="hover-timing-val live">工作中…</span>'
-        : `<span class="hover-timing-val">${esc(doneAt ? fmtDateTimeFull(doneAt) : '—')}</span>`;
+        ? '<span class="detail-timing-val live">进行中</span>'
+        : `<span class="detail-timing-val">${esc(doneAt ? fmtDateTimeFull(doneAt) : '—')}</span>`;
       const durText = durMs !== null ? fmtDuration(durMs) : '—';
       const durVal = isWorking
-        ? `<span class="hover-timing-val live">${esc(durText)}</span>`
-        : `<span class="hover-timing-val">${esc(durText)}</span>`;
+        ? `<span class="detail-timing-val live">${esc(durText)}</span>`
+        : `<span class="detail-timing-val">${esc(durText)}</span>`;
 
       let subLine = '';
       if ((e.turnCount || 0) > 1) {
         const subParts = [];
         const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
-        if (firstStart) subParts.push(`会话始于 ${fmtClockShort(firstStart)}`);
+        if (firstStart) subParts.push(`始于 ${fmtClockShort(firstStart)}`);
         subParts.push(`共 ${e.turnCount} 轮`);
         const totalMs = (e.totalActiveDurationMs || 0) + (isWorking && durMs ? durMs : 0);
-        if (totalMs > 0) subParts.push(`累计耗时 ${fmtDuration(totalMs)}`);
-        subLine = `<div class="hover-timing-sub">${esc(subParts.join(' · '))}</div>`;
+        if (totalMs > 0) subParts.push(`累计 ${fmtDuration(totalMs)}`);
+        subLine = `<div class="detail-timing-sub">${esc(subParts.join(' · '))}</div>`;
       }
       const waitLine = waiting
-        ? '<div class="hover-timing-wait">⏳ 当前处于等待回流状态，待调起的子任务完成后自动继续</div>'
+        ? '<div class="detail-timing-wait">等待子任务回流后自动继续</div>'
         : '';
 
       return `
-        <div class="hover-timing">
-          <div class="hover-timing-grid">
-            <div class="hover-timing-cell">
-              <span class="hover-timing-label">${startLabel}</span>
-              <span class="hover-timing-val">${esc(startVal)}</span>
+        <div class="detail-timing">
+          <div class="detail-timing-grid">
+            <div class="detail-timing-cell">
+              <span class="detail-timing-label">${startLabel}</span>
+              <span class="detail-timing-val">${esc(startVal)}</span>
             </div>
-            <div class="hover-timing-cell">
-              <span class="hover-timing-label">${endLabel}</span>
+            <div class="detail-timing-cell">
+              <span class="detail-timing-label">${endLabel}</span>
               ${endVal}
             </div>
-            <div class="hover-timing-cell">
-              <span class="hover-timing-label">${durLabel}</span>
+            <div class="detail-timing-cell">
+              <span class="detail-timing-label">${durLabel}</span>
               ${durVal}
             </div>
           </div>
@@ -2553,11 +2549,10 @@
       hoverEntryMap.set(e.key, e);
       const isWorker = Boolean(e.isDispatchedWorker || !e.isBot);
       const sessionKind = isWorker ? 'worker' : (isDelegatedChild ? 'call-bot' : (e.isHome ? 'home' : 'temp'));
-      const ctxTag = renderContextTag(e, false);
 
-      // Dedicated fixed single-line subtask bar — clicking jumps directly to the active/urgent/lead child session (no inline expand)
+      // Calm neutral embedded subtask jump strip (tiny status dot carries activity — zero neon clash)
       const wideMode = isWideLayout();
-      const isPreviewing = wideMode && state.widePinned && state.wideActiveKey === e.key;
+      const isPreviewing = Boolean(wideMode && state.wideActiveKey === e.key);
       let subbarHtml = '';
       if (Array.isArray(descendants) && descendants.length > 0) {
         const activeKids = descendants.filter(isActivelyWorking);
@@ -2566,31 +2561,27 @@
         const targetName = workerDisplayName(targetChild);
         const targetAttrs = `data-action="focus" data-key="${esc(targetChild.key)}" data-ws="${esc(targetChild.workspaceId || '')}" data-term="${esc(targetChild.terminalId || '')}" data-sid="${esc(targetChild.sessionId || '')}" data-bot="${esc(targetChild.botName || '')}"`;
         const barTip = descendants.length > 1
-          ? `点击直接跳转到子会话：${targetName}（悬停父卡片可查看全部 ${descendants.length} 项）`
+          ? `点击直接跳转到子会话：${targetName}（悬停卡片查看全部 ${descendants.length} 项）`
           : `点击直接跳转到子会话：${targetName}`;
         const rightText = descendants.length > 1 ? `共 ${descendants.length} 项 →` : '直达 →';
         if (urgentKids.length > 0) {
-          subbarHtml = `<button type="button" class="card-subbar urgent" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left">⚠ ${esc(targetName)} 待处理</span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          subbarHtml = `<button type="button" class="card-subbar urgent" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(targetName)} 待处理</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         } else if (activeKids.length > 0) {
           const leadText = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} 工作中`;
-          subbarHtml = `<button type="button" class="card-subbar live" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><span class="dot radar"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(leadText)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          subbarHtml = `<button type="button" class="card-subbar live" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(leadText)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         } else {
-          const summaryTxt = descendants.length === 1 ? `↳ 子任务：${targetName}` : `↳ ${targetName} 等 ${descendants.length} 个子任务`;
-          subbarHtml = `<button type="button" class="card-subbar" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left" style="overflow:hidden;text-overflow:ellipsis">${esc(summaryTxt)}</span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          const summaryTxt = descendants.length === 1 ? `子任务 · ${targetName}` : `${targetName} 等 ${descendants.length} 个子任务`;
+          subbarHtml = `<button type="button" class="card-subbar" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(summaryTxt)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         }
       }
 
       const actorLabel = workerDisplayName(e);
-      const isRootCard = !isDelegatedChild;
-      const inlinePrefix = actorLabel
-        ? `<span class="inline-bot-prefix${isRootCard ? ' root' : ''}${isWorker ? ' worker' : ''}" title="${esc(actorLabel)}">${esc(actorLabel)}</span>`
-        : '';
       const displayTitle = resolveHumanTitle(e);
       const rawBody =
-        e.lastMessage ||
-        (e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle ? `你：${e.lastHumanPrompt}` : '');
+        cleanPreviewText(e.lastMessage) ||
+        (e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle ? `你：${cleanPreviewText(e.lastHumanPrompt)}` : '');
       const displayBody = (e.bucket === 'interrupted' && e.interruptReason)
-        ? `⚠ ${e.interruptReason}${rawBody ? ` · ${rawBody}` : ''}`
+        ? `${e.interruptReason}${rawBody ? ` · ${rawBody}` : ''}`
         : rawBody;
 
       const ops = [];
@@ -2611,16 +2602,15 @@
         ops.push(`<button class="mini-btn" title="忽略本次异常提示（不发消息、不关会话）" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
         if (!e.isHome) {
           if (e.closeStrategy === 'manual_only') {
-            ops.push(`<button class="mini-btn" title="${esc(closeTipFor(e))}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭 →</button>`);
+            ops.push(`<button class="mini-btn" title="${esc(closeTipFor(e))}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭</button>`);
           } else {
-            ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} title="${esc(closeTipFor(e))}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中...' : '关闭'}</button>`);
+            ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} title="${esc(closeTipFor(e))}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中' : '关闭'}</button>`);
           }
         }
       } else if (e.bucket === 'needs_you') {
         ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
       } else if (e.bucket === 'just_done') {
-        ops.push(`<button class="mini-btn primary" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">查看</button>`);
-        ops.push(`<button class="mini-btn" title="标为已读后将进入可清理列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+        ops.push(`<button class="mini-btn" title="标为已读后将进入可关闭列表" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
       } else if ((e.bucket === 'home_idle' || e.bucket === 'closable') && e.isHome && Array.isArray(groupCloseKeys) && groupCloseKeys.length > 0) {
         const disabledAttr = state.batchProgress.running ? ' disabled' : '';
         ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键关闭该主对话名下已完成的 ${groupCloseKeys.length} 条支线子任务（不清空主对话）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关子任务 (${groupCloseKeys.length})</button>`);
@@ -2630,99 +2620,87 @@
           ops.push(`<button class="mini-btn danger"${disabledAttr} title="一键原生静默关闭整组已完成对话与子任务（共 ${groupCloseKeys.length} 条）" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
         } else {
           const isClosing = state.closingKeys.has(e.key);
-          const disabledAttr = isClosing ? ' disabled style="opacity:0.5;cursor:default"' : '';
+          const disabledAttr = isClosing ? ' disabled' : '';
           if (e.closeStrategy === 'manual_only') {
-            ops.push(`<button class="mini-btn" title="${esc(closeTipFor(e))}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭 →</button>`);
+            ops.push(`<button class="mini-btn" title="${esc(closeTipFor(e))}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭</button>`);
           } else {
-            ops.push(`<button class="mini-btn danger"${disabledAttr} title="${esc(closeTipFor(e))}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中...' : '关闭'}</button>`);
+            ops.push(`<button class="mini-btn danger"${disabledAttr} title="${esc(closeTipFor(e))}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中' : '关闭'}</button>`);
           }
         }
       }
 
-      const canResetHome =
-        e.isBot &&
-        e.isHome &&
-        !e.waitingOnChildren &&
-        e.bucket !== 'working' &&
-        e.bucket !== 'needs_you' &&
-        e.itemStatus !== 'needs_you' &&
-        e.itemStatus !== 'waiting';
-      if (canResetHome) {
-        const homeKey = e.key || `home:${e.botName || e.name}`;
-        const isResetting = state.resettingHomeKeys.has(homeKey);
-        const isConfirming = state.confirmResetHomeKey === homeKey;
-        const btnCls = isConfirming ? 'mini-btn danger' : 'mini-btn';
-        const btnLabel = isResetting ? '清空中...' : (isConfirming ? '确认清空？' : '清空重开');
-        const btnTip = isConfirming
-          ? '再次点击确认：归档旧主会话历史，原地换出 0 上下文全新主会话（保留 SOUL 与 MEMORY）'
-          : '清空该 Bot 主会话上下文并换出全新空白主会话（旧记录保留在历史中，需二次确认）';
-        ops.push(`<button class="${btnCls}"${isResetting ? ' disabled' : ''} title="${esc(btnTip)}" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(e.botName || e.name || '')}">${btnLabel}</button>`);
+      // Clean typographic metadata segments (middle-dot rhythm, zero bordered pills!)
+      const activeWork = isActivelyWorking(e);
+      const waitingParent = isWaitingParent(e);
+      const dur = resolveDurationMs(e);
+      const durStr = dur !== null ? fmtDuration(dur) : '';
+      const metaSegs = [];
+      if (actorLabel) {
+        metaSegs.push(`<span class="meta-seg actor" title="${esc(actorLabel)}">${esc(actorLabel)}</span>`);
       }
-
-      const metricTags = [];
       const originBotLabel = e.delegatedFrom
         ? shortNameOf(e.delegatedFrom)
         : (e._originHomeShortName || '');
-      if (!e.isHome && originBotLabel) {
-        metricTags.push(`<span class="origin-pill" title="派发来源：${esc(originBotLabel)}">← ${esc(originBotLabel)}</span>`);
+      if (!e.isHome && originBotLabel && originBotLabel !== actorLabel) {
+        metaSegs.push(`<span class="meta-seg" title="派发来源：${esc(originBotLabel)}">← ${esc(originBotLabel)}</span>`);
+      }
+      if (activeWork) {
+        const st = resolveStartAt(e);
+        if (st) metaSegs.push(`<span class="meta-seg">${esc(fmtClockShort(st))}</span>`);
+        if (durStr) metaSegs.push(`<span class="meta-seg live">已跑 ${esc(durStr)}</span>`);
+        if (e.toolName) metaSegs.push(`<span class="meta-seg tool" title="正在执行工具：${esc(e.toolName)}">${esc(e.toolName)}</span>`);
+      } else if (waitingParent) {
+        const ts = e.lastTurnCompletedAt || e.updatedAt;
+        if (ts) metaSegs.push(`<span class="meta-seg">${esc(fmtClockShort(ts))}</span>`);
+        if (durStr) metaSegs.push(`<span class="meta-seg">耗时 ${esc(durStr)}</span>`);
+      } else {
+        const doneAt = resolveCompletedAt(e);
+        const aged = isJustDoneAged(e);
+        const timeStr = (e.bucket === 'just_done' && aged)
+          ? fmtRelative(doneAt || e.updatedAt)
+          : (doneAt ? fmtClockShort(doneAt) : fmtRelative(e.updatedAt));
+        if (timeStr) metaSegs.push(`<span class="meta-seg">${esc(timeStr)}</span>`);
+        if (durStr) metaSegs.push(`<span class="meta-seg">耗时 ${esc(durStr)}</span>`);
       }
       if (e.itemNumber) {
-        if (e.itemStatus === 'needs_you') {
-          metricTags.push(`<span class="tag" style="color:var(--warn);background:var(--warn-bg)">#${esc(e.itemNumber)}</span>`);
-        } else {
-          metricTags.push(`<span class="tag">#${esc(e.itemNumber)}</span>`);
-        }
+        const itemCls = e.itemStatus === 'needs_you' ? ' warn' : '';
+        metaSegs.push(`<span class="meta-seg${itemCls}">#${esc(e.itemNumber)}</span>`);
       }
-      if (e.toolName && isActivelyWorking(e)) {
-        metricTags.push(`<span class="tag">⚙ ${esc(e.toolName)}</span>`);
+      if (e.justCompacted) {
+        metaSegs.push(`<span class="meta-seg done" title="刚刚完成上下文压缩">已压缩</span>`);
+      } else if (typeof e.contextTokens === 'number' && e.contextTokens > 0) {
+        const lvl = e.contextLevel || 'ok';
+        const ctxCls = lvl === 'critical' ? ' danger' : (lvl === 'high' ? ' warn' : '');
+        const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
+        const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
+        metaSegs.push(`<span class="meta-seg${ctxCls}" title="上下文约 ${esc(fmtTokens(e.contextTokens))}${esc(winStr)}${esc(pctStr)}">${esc(fmtTokens(e.contextTokens))}</span>`);
       }
-      if (ctxTag) metricTags.push(ctxTag);
 
-      const subInfoParts = [];
-      if (!originBotLabel && e.delegatedFrom) {
-        subInfoParts.push(`来自 ${shortNameOf(e.delegatedFrom)}`);
-      } else if (!originBotLabel && e.delegatedFromSessionId && e.isBot && !isWorker) {
-        subInfoParts.push('同 Bot 子会话');
-      }
-      if ((e.turnCount || 0) > 1) {
-        const totalMs = (e.totalActiveDurationMs || 0) + (isActivelyWorking(e) && resolveDurationMs(e) ? resolveDurationMs(e) : 0);
-        subInfoParts.push(totalMs > 0 ? `共 ${e.turnCount} 轮 · 累计 ${fmtDuration(totalMs)}` : `共 ${e.turnCount} 轮`);
-      } else if (e.agentType) {
-        subInfoParts.push(e.agentType);
-      }
-      if (subInfoParts.length === 0 && typeof e.contextPercent === 'number' && e.contextPercent > 0) {
-        subInfoParts.push(`上下文 ${e.contextPercent}%`);
-      }
-      const subInfoText = subInfoParts.join(' · ');
+      const workerIconHtml = isWorker
+        ? `<span class="item-kind-ico" title="Worker 子会话" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>`
+        : '';
 
       const agedDone = isJustDoneAged(e);
-      const activeWork = isActivelyWorking(e);
-      const waitingParent = isWaitingParent(e);
       const stateCls = activeWork ? ' active-working' : (waitingParent ? ' waiting-parent' : '');
-      const timeCls = activeWork ? ' live' : (waitingParent ? ' waiting' : '');
+      const msgFallback = activeWork ? '正在执行中…' : (waitingParent ? '等待子任务回流…' : '暂无回复摘要');
+      const msgHtml = displayBody
+        ? `<div class="item-msg">${esc(displayBody)}</div>`
+        : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
       return `
         <div class="work-item-wrap ${esc(e.bucket)}${stateCls}">
           <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}${stateCls}${isPreviewing ? ' is-previewing' : ''}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
-            ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
             <div class="item-top">
-              <div class="item-title" style="display:flex;align-items:center;gap:5px">
-                ${svgKindBadge(sessionKind)}
-                ${inlinePrefix}
-                <span style="overflow:hidden;text-overflow:ellipsis">${esc(displayTitle)}</span>
+              <div class="item-title-wrap">
+                ${workerIconHtml}
+                <span class="item-title">${esc(displayTitle)}</span>
               </div>
-              <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+              <span class="status-chip ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
             </div>
-            ${displayBody ? `<div class="item-msg">${esc(displayBody)}</div>` : ''}
-            <div class="item-metrics">
-              <span class="time-meta">${renderCardTimeMetaHtml(e)}</span>
-              ${metricTags.length > 0 ? `<span class="item-metrics-tags">${metricTags.join('')}</span>` : ''}
+            ${msgHtml}
+            <div class="item-meta-row">
+              <div class="meta-line">${metaSegs.join('<span class="meta-sep">·</span>')}</div>
+              ${ops.length > 0 ? `<div class="item-ops">${ops.join('')}</div>` : ''}
             </div>
-            ${ops.length > 0 ? `
-              <div class="item-foot">
-                <span class="item-subinfo">${esc(subInfoText)}</span>
-                <div class="item-ops">${ops.join('')}</div>
-              </div>
-            ` : ''}
             ${subbarHtml}
           </div>
         </div>
@@ -2821,7 +2799,7 @@
         if (isInterrupted) {
           tileStateCls = ' interrupted';
           dotCls = ' interrupted';
-          snippetText = e.interruptReason ? `⚠ ${e.interruptReason}` : '⚠ 异常中断';
+          snippetText = e.interruptReason || '异常中断';
           snippetCls = ' danger';
         } else if (isNeeds) {
           tileStateCls = ' needs_you';
@@ -2831,17 +2809,17 @@
         } else if (activeWork) {
           tileStateCls = ' active-working';
           dotCls = ' working';
-          snippetText = e.toolName ? `⚡ ${e.toolName}` : `⚡ ${resolveHumanTitle(e)}`;
+          snippetText = e.toolName ? `运行 ${e.toolName}` : resolveHumanTitle(e);
           snippetCls = ' live';
         } else if (waitingParent) {
           tileStateCls = ' waiting-parent';
           dotCls = ' waiting';
-          snippetText = childStat.count > 0 ? `⏳ 等 ${childStat.count} 子回流` : '⏳ 等待回流';
+          snippetText = childStat.count > 0 ? `等 ${childStat.count} 子回流` : '等待回流';
           snippetCls = ' waiting';
         } else if (isJustDone) {
           tileStateCls = ' just_done';
           dotCls = ' just_done';
-          snippetText = `✓ ${resolveHumanTitle(e)}`;
+          snippetText = `已完成 · ${resolveHumanTitle(e)}`;
           snippetCls = ' done';
         } else if (hasCtx) {
           dotCls = ' closable';
@@ -2850,7 +2828,7 @@
         }
 
         const homeKey = e?.key || `home:${bNode.name}`;
-        const isPreviewing = Boolean(wideMode && state.widePinned && e && state.wideActiveKey === e.key);
+        const isPreviewing = Boolean(wideMode && e && state.wideActiveKey === e.key);
         const searchDim = Boolean(q && !(
           bNode.shortName.toLowerCase().includes(q) ||
           bNode.name.toLowerCase().includes(q) ||
@@ -2888,7 +2866,6 @@
         const hoverAttr = e ? ` data-hover-entry="${esc(e.key)}"` : '';
         return `
           <div class="home-tile${tileStateCls}${isPreviewing ? ' is-previewing' : ''}${searchDim ? ' search-dim' : ''}"${hoverAttr} data-action="focus" data-key="${esc(e?.key || '')}" data-ws="${esc(e?.workspaceId || bNode.workspaceId)}" data-sid="${esc(e?.sessionId || '')}" data-bot="${esc(bNode.name)}">
-            ${activeWork ? '<span class="working-scan-bar" aria-hidden="true"></span>' : ''}
             <div class="home-tile-row1">
               <div class="home-tile-ident">
                 <span class="home-dot${dotCls}"></span>
@@ -2907,32 +2884,32 @@
 
       state.matchedClosableHomeEntries = resettableHomes;
 
-      const pills = [];
-      if (interruptedN > 0) pills.push(`<span class="home-summary-pill danger">${interruptedN} 异常</span>`);
-      if (needsN > 0) pills.push(`<span class="home-summary-pill warn">${needsN} 待确认</span>`);
-      if (workingN > 0) pills.push(`<span class="home-summary-pill live">${workingN} 进行中</span>`);
-      else if (waitingN > 0) pills.push(`<span class="home-summary-pill warn">${waitingN} 等回流</span>`);
-      if (justDoneN > 0) pills.push(`<span class="home-summary-pill done">${justDoneN} 新完成</span>`);
-      if (heavyN > 0) pills.push(`<span class="home-summary-pill heavy">${heavyN} 重上下文</span>`);
+      const stats = [];
+      if (interruptedN > 0) stats.push(`<span class="section-stat danger">${interruptedN} 异常</span>`);
+      if (needsN > 0) stats.push(`<span class="section-stat warn">${needsN} 待确认</span>`);
+      if (workingN > 0) stats.push(`<span class="section-stat live">${workingN} 进行中</span>`);
+      else if (waitingN > 0) stats.push(`<span class="section-stat wait">${waitingN} 等回流</span>`);
+      if (justDoneN > 0) stats.push(`<span class="section-stat done">${justDoneN} 新完成</span>`);
+      if (heavyN > 0) stats.push(`<span class="section-stat warn">${heavyN} 重上下文</span>`);
 
       const homeBatchRunning = state.batchProgress.running && state.batchModalMode === 'home';
-      const showHomeBatchBtn = homeBatchRunning || resettableHomes.length > 0;
+      // Never expose destructive bulk clear button while Home Dock is collapsed
+      const showHomeBatchBtn = homeBatchRunning || (!state.homeDockCollapsed && resettableHomes.length > 0);
       const batchBtnHtml = showHomeBatchBtn
         ? `<button type="button" class="home-batch-btn${homeBatchRunning ? ' running' : ''}" data-action="openHomeBatchModal" title="${homeBatchRunning ? '点击中止批量清空' : `批量选择清空 ${resettableHomes.length} 个有上下文的闲置主会话（不影响子会话）`}">${homeBatchRunning ? `停止 (${state.batchProgress.current}/${state.batchProgress.total})` : `批量清空 (${resettableHomes.length})`}</button>`
         : '';
 
       const nextDockHtml = `
-        <div class="home-dock-head">
-          <div class="home-dock-left">
-            <button type="button" class="home-dock-toggle" data-action="toggleHomeDock" title="${state.homeDockCollapsed ? '点击展开 6 个 Bot 主会话' : '点击收起主会话区'}">
+        <div class="section-head">
+          <div class="section-head-left">
+            <button type="button" class="section-toggle" data-action="toggleHomeDock" title="${state.homeDockCollapsed ? '点击展开 Bot 主会话' : '点击收起主会话区'}">
               ${svgChevron(!state.homeDockCollapsed)}
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
               <span>主会话</span>
-              <span class="home-dock-count">${botNodes.length}</span>
+              <span class="section-count">${botNodes.length}</span>
             </button>
-            ${pills.length > 0 ? `<span class="home-dock-pills">${pills.join('')}</span>` : ''}
+            ${stats.length > 0 ? `<span class="section-meta-inline">${stats.join('')}</span>` : ''}
           </div>
-          <div class="home-dock-actions">
+          <div class="section-head-actions">
             ${batchBtnHtml}
           </div>
         </div>
@@ -3180,6 +3157,7 @@
       let kpiJustDoneRootCount = 0;
       let kpiClosableRootCount = 0;
 
+      const allRootSubEntryByKey = new Map();
       for (const e of uniqueEntries) {
         if (isHomeEntry(e)) continue;
         if (subParentOfKey.has(e.key)) continue;
@@ -3188,6 +3166,7 @@
         const cls = classifyRootWorkItem(e, desc);
         const originBot = resolveOriginHomeBot(e);
         bumpHomeStat(originBot, cls.allNodes);
+        allRootSubEntryByKey.set(e.key, e);
 
         // Compute KPI counts scoped to current parentBotFilter (if active) so numbers ALWAYS match visible list!
         const inParentScope = !state.parentBotFilter || originBot === state.parentBotFilter;
@@ -3221,17 +3200,12 @@
         if (!matchesRootTaskFilter(e, desc, cls, originBot)) continue;
 
         let bestScore = 9;
-        let sortAnchor = 0;
         for (const n of cls.allNodes) {
           const sc = entrySortScore(n);
-          const anchor = entrySortAnchor(n);
-          if (sc < bestScore) {
-            bestScore = sc;
-            sortAnchor = anchor;
-          } else if (sc === bestScore && anchor > sortAnchor) {
-            sortAnchor = anchor;
-          }
+          if (sc < bestScore) bestScore = sc;
         }
+        // Always anchor within status tier strictly by root entry's immutable creation/first-seen timestamp
+        const sortAnchor = entrySortAnchor(e);
         const itemObj = { e, bestScore, sortAnchor };
         if (cls.allClosable) closableWorkItems.push(itemObj);
         else activeWorkItems.push(itemObj);
@@ -3251,10 +3225,10 @@
         }
       }
 
-      // Update sub-section header hint
+      // Update sub-section header count (matches unified section header grammar)
       const subHintEl = $('subSectionHint');
       if (subHintEl) {
-        subHintEl.textContent = kpiAllRootCount > 0 ? `共 ${kpiAllRootCount} 条` : '当前无活跃子会话';
+        subHintEl.textContent = String(kpiAllRootCount);
       }
 
       // Sync toolbar action buttons strictly to sub-sessions
@@ -3307,10 +3281,17 @@
       }
       document.querySelectorAll('.kpi').forEach((el) => {
         const f = el.getAttribute('data-filter');
-        el.classList.toggle('selected', state.filterBucket === f);
+        const isSel = state.filterBucket === f;
+        el.classList.toggle('selected', isSel);
         if (f === 'all') el.classList.toggle('has-items', kpiAllRootCount > 0);
-        if (f === 'interrupted') el.classList.toggle('has-items', kpiInterruptedRootCount > 0);
-        if (f === 'needs_you') el.classList.toggle('has-items', kpiNeedsRootCount > 0);
+        if (f === 'interrupted') {
+          el.classList.toggle('has-items', kpiInterruptedRootCount > 0);
+          el.classList.toggle('zero-hide', kpiInterruptedRootCount === 0 && !isSel);
+        }
+        if (f === 'needs_you') {
+          el.classList.toggle('has-items', kpiNeedsRootCount > 0);
+          el.classList.toggle('zero-hide', kpiNeedsRootCount === 0 && !isSel);
+        }
         if (f === 'working') {
           el.classList.toggle('has-items', kpiWorkingDisplayCount > 0);
           el.classList.toggle('waiting-only', isWorkingWaitingOnly);
@@ -3324,36 +3305,46 @@
         if (f === 'closable') el.classList.toggle('has-items', kpiClosableRootCount > 0);
       });
 
-      // Split footer: clean mid-dot formatting (zero nested parentheses clutter)
-      const homeDetail = homeStats.homeHeavyCount > 0
-        ? ` · ${homeStats.homeHeavyCount} 重上下文`
-        : '';
-      const subParts = [];
-      if (kpiWorkingDisplayCount > 0) subParts.push(`${kpiWorkingDisplayCount} 进行中`);
-      if (kpiClosableRootCount > 0) subParts.push(`${kpiClosableRootCount} 可关闭`);
-      const subDetail = subParts.length > 0 ? ` · ${subParts.join(' / ')}` : '';
-      $('footerInfo').textContent = homeStats.homeCount > 0
-        ? `主 ${homeStats.homeCount}${homeDetail}  |  子 ${kpiAllRootCount}${subDetail}`
-        : `子会话 ${kpiAllRootCount}${subDetail}`;
-
       activeWorkItems.sort((a, b) => (a.bestScore - b.bestScore) || (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
       closableWorkItems.sort((a, b) => (b.sortAnchor - a.sortAnchor) || a.e.key.localeCompare(b.e.key));
 
       const showAllClosable = state.showAllClosableItems || state.filterBucket === 'closable' || Boolean(q) || Boolean(state.parentBotFilter);
       const displayedClosable = showAllClosable ? closableWorkItems : closableWorkItems.slice(0, 6);
 
-      rootWorkKeys = [
-        ...activeWorkItems.map((i) => i.e.key),
-        ...displayedClosable.map((i) => i.e.key),
+      // Pointer-hover order freeze: while mouse hovers over the list/popover, keep existing card sequence & membership locked
+      // so background updates never shift a card out from under the cursor (status/text still updates live in place!).
+      let orderedEntriesToRender = [
+        ...activeWorkItems.map((i) => i.e),
+        ...displayedClosable.map((i) => i.e),
       ];
+      if ((pointerOverList || hoverPointerInsideCard) && Array.isArray(frozenVisibleKeys) && frozenVisibleKeys.length > 0) {
+        const freshMap = new Map(orderedEntriesToRender.map((entry) => [entry.key, entry]));
+        const locked = [];
+        const seen = new Set();
+        for (const fk of frozenVisibleKeys) {
+          const live = freshMap.get(fk) || allRootSubEntryByKey.get(fk);
+          if (live && !seen.has(fk)) {
+            locked.push(live);
+            seen.add(fk);
+          }
+        }
+        for (const entry of orderedEntriesToRender) {
+          if (!seen.has(entry.key)) {
+            locked.push(entry);
+            seen.add(entry.key);
+          }
+        }
+        orderedEntriesToRender = locked;
+      }
+
+      rootWorkKeys = orderedEntriesToRender.map((entry) => entry.key);
       // Clean stale expanded keys that disappeared
       for (const k of Array.from(state.expandedKeys)) {
         if (!byKey.has(k)) state.expandedKeys.delete(k);
       }
 
       const workItemHtmlParts = [];
-      for (const item of activeWorkItems) workItemHtmlParts.push(renderRootWorkItem(item.e));
-      for (const item of displayedClosable) workItemHtmlParts.push(renderRootWorkItem(item.e));
+      for (const entry of orderedEntriesToRender) workItemHtmlParts.push(renderRootWorkItem(entry));
 
       if (!showAllClosable && closableWorkItems.length > displayedClosable.length) {
         workItemHtmlParts.push(`
@@ -3449,14 +3440,12 @@
         $('btnNotify').innerHTML = nextNotifyHtml;
       }
       $('btnNotify').classList.remove('active');
-      $('btnNotify').classList.toggle('muted', !notifyOn);
+      $('btnNotify').classList.toggle('notify-on', notifyOn);
       $('btnNotify').title = notifyOn ? '桌面通知：已开启（点击静音）' : '桌面通知：已静音（点击开启）';
 
       const isSettings = state.view === 'settings';
       $('workspaceSplit').classList.toggle('open', !isSettings);
       $('settingsShell').classList.toggle('open', isSettings);
-
-      $('footerTime').textContent = snap.version ? `v${snap.version}` : '';
 
       if (isSettings) renderSettingsPanel(snap);
       else renderTreeList(snap);
@@ -3479,7 +3468,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.13.6';
+      const curVer = u?.currentVersion || snap?.version || '2.14.0';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -3897,6 +3886,7 @@
 
       const filter = target.getAttribute('data-filter');
       if (filter) {
+        resetHoverFreeze();
         state.filterBucket = filter === 'all' ? 'all' : (state.filterBucket === filter ? 'all' : filter);
         render();
         return;
@@ -3914,12 +3904,14 @@
       }
       if (action === 'toggleMoreClosable') {
         ev.stopPropagation();
+        resetHoverFreeze();
         state.showAllClosableItems = !state.showAllClosableItems;
         render();
         return;
       }
       if (action === 'toggleHomeDock') {
         ev.stopPropagation();
+        resetHoverFreeze();
         state.homeDockCollapsed = !state.homeDockCollapsed;
         hideHoverCard();
         render();
@@ -3939,6 +3931,7 @@
         ev.stopPropagation();
         const bName = target.getAttribute('data-bot') || '';
         if (!bName) return;
+        resetHoverFreeze();
         state.parentBotFilter = state.parentBotFilter === bName ? null : bName;
         if (state.parentBotFilter) state.filterBucket = 'all';
         render();
@@ -3946,12 +3939,14 @@
       }
       if (action === 'clearParentFilter') {
         ev.stopPropagation();
+        resetHoverFreeze();
         state.parentBotFilter = null;
         render();
         return;
       }
       if (action === 'ackOne') {
         ev.stopPropagation();
+        resetHoverFreeze();
         const key = target.getAttribute('data-key') || '';
         const snap = await rpc('ackJustCompleted', { key });
         if (snap) state.snapshot = snap;
@@ -4127,7 +4122,7 @@
       }
     });
 
-    $('searchInput').addEventListener('input', (ev) => { state.query = ev.target.value || ''; render(); });
+    $('searchInput').addEventListener('input', (ev) => { resetHoverFreeze(); state.query = ev.target.value || ''; render(); });
     $('chkCleanSide').addEventListener('change', (ev) => {
       state.batchModalSideSelected = Boolean(ev.target.checked);
       renderBatchConfirmModal();
@@ -4185,51 +4180,47 @@
       }, delayMs);
     }
 
+    // STRICT Zero-Occlusion Hover Positioning:
+    // Places the popover ONLY in the free space strictly below or strictly above the hovered anchor.
+    // NEVER slides back over [rect.top, rect.bottom] — mathematically impossible to cover the hovered element!
     function positionHoverCard(anchor) {
       const rect = anchor.getBoundingClientRect();
       const vh = window.innerHeight;
-      const gap = 6;
-      const pad = 10;
-      const spaceBelow = Math.max(0, vh - rect.bottom - gap - pad);
-      const spaceAbove = Math.max(0, rect.top - gap - pad);
-      const capMax = Math.max(260, Math.min(vh - pad * 2, Math.round(vh * 0.80)));
-      const minComfortH = Math.min(capMax, Math.max(360, Math.round(vh * 0.62)));
+      const gap = 8;
+      const pad = 8;
+      const spaceBelow = Math.floor(vh - rect.bottom - gap - pad);
+      const spaceAbove = Math.floor(rect.top - gap - pad);
+      const capMax = Math.max(120, Math.round(vh * 0.54));
 
+      // Measure natural height cleanly before locking to the chosen side
       hoverCardEl.style.top = '0px';
       hoverCardEl.style.bottom = 'auto';
       hoverCardEl.style.maxHeight = `${capMax}px`;
-      const naturalH = hoverCardEl.scrollHeight || hoverCardEl.offsetHeight || 240;
+      const naturalH = hoverCardEl.scrollHeight || hoverCardEl.offsetHeight || 180;
       const desiredH = Math.min(capMax, naturalH);
 
-      const preferBelow = spaceBelow >= desiredH || spaceBelow >= spaceAbove;
-      const bestSideSpace = preferBelow ? spaceBelow : spaceAbove;
-
-      if (bestSideSpace >= Math.min(desiredH, minComfortH)) {
-        // Plenty of room on the preferred side without overlapping the hovered card
-        const maxH = Math.min(capMax, Math.floor(bestSideSpace));
-        const actualH = Math.min(desiredH, maxH);
-        hoverCardEl.style.maxHeight = `${maxH}px`;
-        if (preferBelow) {
-          hoverCardEl.style.top = `${Math.round(rect.bottom + gap)}px`;
-        } else {
-          hoverCardEl.style.top = `${Math.max(pad, Math.round(rect.top - actualH - gap))}px`;
-        }
+      let side = 'below';
+      if (spaceBelow >= desiredH) {
+        side = 'below';
+      } else if (spaceAbove >= desiredH) {
+        side = 'above';
       } else {
-        // Card sits near vertical middle (e.g. below expanded Home Dock):
-        // guarantee a roomy popover (up to minComfortH / desiredH) instead of crushing it into a tiny slit
-        const maxH = Math.min(capMax, Math.max(bestSideSpace, minComfortH));
-        const actualH = Math.min(desiredH, maxH);
-        hoverCardEl.style.maxHeight = `${maxH}px`;
-        if (preferBelow) {
-          const idealTop = Math.round(rect.bottom + gap);
-          const clampedTop = Math.max(pad, Math.min(idealTop, vh - pad - actualH));
-          hoverCardEl.style.top = `${clampedTop}px`;
-        } else {
-          const idealTop = Math.round(rect.top - actualH - gap);
-          const clampedTop = Math.max(pad, Math.min(idealTop, vh - pad - actualH));
-          hoverCardEl.style.top = `${clampedTop}px`;
-        }
+        side = spaceBelow >= spaceAbove ? 'below' : 'above';
       }
+
+      const avail = side === 'below' ? spaceBelow : spaceAbove;
+      if (avail < 76) return false;
+
+      const maxH = Math.min(capMax, avail);
+      hoverCardEl.style.maxHeight = `${maxH}px`;
+      if (side === 'below') {
+        hoverCardEl.style.top = `${Math.ceil(rect.bottom + gap)}px`;
+        hoverCardEl.style.bottom = 'auto';
+      } else {
+        hoverCardEl.style.top = 'auto';
+        hoverCardEl.style.bottom = `${Math.ceil(vh - rect.top + gap)}px`;
+      }
+      return true;
     }
 
     function findHoverAnchorByKey(key) {
@@ -4258,65 +4249,67 @@
       return rows;
     }
 
+    function isTrivialHumanPrompt(text) {
+      const s = String(text || '').trim();
+      if (!s) return true;
+      // Hide meaningless short acks / option picks like "1", "2", "ok", "好的", "需要", "继续"
+      if (s.length <= 4) return true;
+      if (/^(ok|okay|yes|no|好的|好嘞|可以|行|没问题|需要|不需要|同意|确认|继续|收到|按方案\s*\d|方案\s*\d)[!！。.,~～]*$/i.test(s)) return true;
+      return false;
+    }
+
     function buildHoverHierarchyHtml(rootEntry) {
-      const rows = collectHoverTreeRows(rootEntry);
-      if (rows.length <= 1) return '';
+      const allRows = collectHoverTreeRows(rootEntry);
+      // Exclude depth===0 (rootEntry itself is already displayed as the detail header — don't repeat it!)
+      const rows = allRows.filter((r) => r.depth > 0);
+      if (rows.length === 0) return '';
       const activeN = rows.filter((r) => isActivelyWorking(r.node)).length;
       const waitN = rows.filter((r) => isWaitingParent(r.node)).length;
-      const statParts = [`共 ${rows.length} 项`];
+      const statParts = [`${rows.length} 项`];
       if (activeN > 0) statParts.push(`${activeN} 工作中`);
-      if (waitN > 0) statParts.push(`${waitN} 等待回流`);
+      if (waitN > 0) statParts.push(`${waitN} 等回流`);
 
       const nodesHtml = rows.map(({ node, depth, parentShort }) => {
         const isWork = isActivelyWorking(node);
         const isWait = isWaitingParent(node);
         const isInt = node.bucket === 'interrupted';
-        const cls = isWork ? ' active-working' : (isWait ? ' waiting-parent' : '');
-        const indentPx = 10 + Math.min(depth, 3) * 12;
-        const kind = (node.isDispatchedWorker || !node.isBot) ? 'worker' : (depth > 0 ? 'call-bot' : (node.isHome ? 'home' : 'temp'));
+        const indentPx = 9 + Math.min(Math.max(0, depth - 1), 3) * 12;
         const dur = resolveDurationMs(node);
         const doneAt = resolveCompletedAt(node);
         const subParts = [];
-        if (depth > 0 && parentShort) {
-          subParts.push(parentShort === shortNameOf(node.name) ? '由同 Bot 分配' : `由 ${parentShort} 分配`);
+        if (depth > 1 && parentShort) {
+          subParts.push(parentShort === shortNameOf(node.name) ? '同 Bot 分配' : `来自 ${parentShort}`);
         }
         if (isInt && node.interruptReason) {
-          subParts.push(`⚠ ${node.interruptReason}`);
+          subParts.push(node.interruptReason);
         } else if (isWork) {
-          subParts.push(dur !== null ? `⚡ 已跑 ${fmtDuration(dur)}` : '⚡ 正在干活');
-          if (node.toolName) subParts.push(`⚙ ${node.toolName}`);
+          subParts.push(dur !== null ? `已跑 ${fmtDuration(dur)}` : '正在干活');
+          if (node.toolName) subParts.push(node.toolName);
         } else if (isWait) {
-          subParts.push('⏳ 等待子任务回流');
+          subParts.push('等待子任务回流');
         } else {
           if (doneAt) subParts.push(`${fmtClockShort(doneAt)} 完成`);
           if (dur !== null) subParts.push(fmtDuration(dur));
         }
-        const nodeTags = [];
-        if (node.itemNumber) nodeTags.push(`<span class="tag">#${esc(node.itemNumber)}</span>`);
-        const nodeCtx = renderContextTag(node, false);
-        if (nodeCtx) nodeTags.push(nodeCtx);
-        const row2Cls = isInt ? ' interrupted' : (isWork ? ' live' : (isWait ? ' waiting' : ''));
+        if (typeof node.contextTokens === 'number' && node.contextTokens > 0) {
+          subParts.push(fmtTokens(node.contextTokens));
+        }
+        const row2Cls = isInt ? ' interrupted' : (isWork ? ' live' : '');
         const titleTxt = resolveHumanTitle(node);
         return `
-          <div class="hover-tree-node${cls}" style="padding-left:${indentPx}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}">
+          <div class="hover-tree-node" style="padding-left:${indentPx}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}">
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
-                ${depth > 0 ? '<span class="hover-tree-branch">└</span>' : ''}
-                ${svgKindBadge(kind)}
+                ${depth > 1 ? '<span class="hover-tree-branch">└</span>' : ''}
                 <span class="hover-tree-name" title="${esc(workerDisplayName(node))}">${esc(workerDisplayName(node))}</span>
               </div>
               <div class="hover-tree-right">
-                <span class="badge ${esc(badgeClassFor(node))}" style="padding:1px 6px;font-size:9.5px"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
+                <span class="status-chip ${esc(badgeClassFor(node))}" style="padding:1px 6px;font-size:10px"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
                 <span class="hover-tree-go">→</span>
               </div>
             </div>
             ${titleTxt ? `<div class="hover-tree-title">${esc(titleTxt)}</div>` : ''}
-            ${(subParts.length > 0 || nodeTags.length > 0) ? `
-              <div class="hover-tree-row2${row2Cls}">
-                <span class="hover-tree-sub">${subParts.map((sp) => `<span class="hover-tree-sub-seg">${esc(sp)}</span>`).join('')}</span>
-                ${nodeTags.length > 0 ? `<span class="hover-tree-tags">${nodeTags.join('')}</span>` : ''}
-              </div>
-            ` : ''}
+            ${subParts.length > 0 ? `<div class="hover-tree-row2${row2Cls}"><span>${esc(subParts.join(' · '))}</span></div>` : ''}
           </div>
         `;
       }).join('');
@@ -4324,7 +4317,7 @@
       return `
         <div class="hover-tree">
           <div class="hover-tree-head">
-            <span>任务层级链路（${esc(statParts.join(' · '))}）</span>
+            <span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">子任务（${esc(statParts.join(' · '))}）</span>
             <span class="hover-tree-hint">点击直达 ↗</span>
           </div>
           <div class="hover-tree-list">${nodesHtml}</div>
@@ -4332,13 +4325,25 @@
       `;
     }
 
-    function buildHoverMetaHtml(e) {
+    function buildHoverMetaHtml(e, compact = false) {
       const meta = [];
+      if (compact) {
+        const startAt = resolveStartAt(e);
+        const durMs = resolveDurationMs(e);
+        if (isActivelyWorking(e)) {
+          if (startAt) meta.push(`<span>${esc(fmtClockShort(startAt))} 开始</span>`);
+          if (durMs !== null) meta.push(`<span style="color:var(--ok);font-weight:600">已跑 ${esc(fmtDuration(durMs))}</span>`);
+        } else {
+          const doneAt = resolveCompletedAt(e);
+          if (doneAt) meta.push(`<span>${esc(fmtClockShort(doneAt))} 更新</span>`);
+          if (durMs !== null) meta.push(`<span>耗时 ${esc(fmtDuration(durMs))}</span>`);
+        }
+      }
       if (e.itemNumber) {
         meta.push(`<span>#${esc(e.itemNumber)}${e.itemTitle ? ` ${esc(e.itemTitle)}` : ''}</span>`);
       }
       if (e.interruptReason) {
-        meta.push(`<span style="color:var(--danger)">异常：${esc(e.interruptReason)}</span>`);
+        meta.push(`<span style="color:var(--danger);font-weight:600">异常：${esc(e.interruptReason)}</span>`);
       }
       if (e.toolName && isActivelyWorking(e)) {
         meta.push(`<span style="color:var(--ok);font-weight:600">工具：${esc(e.toolName)}</span>`);
@@ -4349,105 +4354,67 @@
       if (typeof e.contextTokens === 'number' && e.contextTokens > 0) {
         const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
         const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
-        meta.push(`<span>上下文：${esc(fmtTokens(e.contextTokens))}${esc(winStr)}${esc(pctStr)}</span>`);
+        const ctxColor = e.contextLevel === 'critical' ? 'color:var(--danger);font-weight:600' : (e.contextLevel === 'high' ? 'color:var(--warn);font-weight:600' : '');
+        meta.push(`<span${ctxColor ? ` style="${ctxColor}"` : ''}>上下文：${esc(fmtTokens(e.contextTokens))}${esc(winStr)}${esc(pctStr)}</span>`);
       } else if (e.justCompacted) {
         meta.push(`<span style="color:var(--done);font-weight:600">刚刚完成上下文压缩</span>`);
       }
-      return meta.length ? `<div class="hover-meta">${meta.join('')}</div>` : '';
+      return meta.length ? `<div class="detail-meta">${meta.join('')}</div>` : '';
     }
 
-    function buildEntryDetailHtml(e, mode = 'inline') {
+    function buildEntryDetailHtml(e, mode = 'side') {
       const isWorker = Boolean(e.isDispatchedWorker || !e.isBot);
       const kindText = isWorker
-        ? 'Worker 子会话'
-        : (e.isHome ? '主会话' : (e.delegatedFrom ? '调起子 Bot' : (e.delegatedFromSessionId ? '同 Bot 子会话' : '临时会话')));
+        ? 'Worker'
+        : (e.isHome ? '主会话' : (e.delegatedFrom ? '子 Bot' : (e.delegatedFromSessionId ? '同 Bot 子会话' : '子会话')));
       const isCompletedCard = e.bucket === 'just_done' || e.bucket === 'closable';
       const isFreshDone = e.bucket === 'just_done' && !isJustDoneAged(e);
       const doneAt = resolveCompletedAt(e);
-      const durMs = resolveDurationMs(e);
       const headTimeText = isActivelyWorking(e) || isWaitingParent(e)
         ? ''
         : fmtRelative(doneAt || e.updatedAt);
       const actorName = workerDisplayName(e);
       const routeHtml = e.delegatedFrom
-        ? `<div class="hover-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(actorName)}</div>`
-        : (e.delegatedFromSessionId && e.isBot && !isWorker
-          ? `<div class="hover-route">派发来源：同 Bot 子会话（${esc(actorName)}）</div>`
-          : '');
+        ? `<div class="detail-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(actorName)}</div>`
+        : '';
       const displayTitle = resolveHumanTitle(e);
+      const userSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>';
+      const cleanPrompt = cleanPreviewText(e.lastHumanPrompt);
       const humanHtml =
-        e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle
-          ? `<div class="hover-human">👤 ${esc(e.lastHumanPrompt)}</div>`
+        cleanPrompt && cleanPrompt !== displayTitle && !isTrivialHumanPrompt(cleanPrompt)
+          ? `<div class="detail-human">${userSvg}<span>${esc(cleanPrompt)}</span></div>`
           : '';
-      const rootCtxTag = renderContextTag(e, false);
       const treeHtml = buildHoverHierarchyHtml(e);
-      const timingHtml = buildTimingBlockHtml(e);
-      const metaHtml = buildHoverMetaHtml(e);
+      const isHoverMode = mode === 'hover';
+      const timingHtml = isHoverMode ? '' : buildTimingBlockHtml(e);
+      const metaHtml = buildHoverMetaHtml(e, isHoverMode);
 
-      const showHead = mode === 'side' || mode === 'hover';
-      let headBlock = '';
-      if (showHead && isCompletedCard) {
-        const doneSummaryParts = [];
-        if (doneAt) doneSummaryParts.push(`${fmtClockShort(doneAt)} 完成`);
-        else doneSummaryParts.push('已完成');
-        if (durMs !== null) doneSummaryParts.push(`耗时 ${fmtDuration(durMs)}`);
-        const bannerCls = isFreshDone ? '' : ' closable';
-        headBlock = `
-          <div class="hover-done-banner${bannerCls}">
-            <div class="hover-done-left">
-              <span class="hover-done-icon" aria-hidden="true">✓</span>
-              <span class="hover-done-text">${esc(doneSummaryParts.join(' · '))}</span>
-            </div>
-            <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
-              ${rootCtxTag}
-              <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
-            </span>
+      const headBlock = `
+        <div class="detail-head">
+          <div class="detail-head-left">
+            <span class="detail-actor">${esc(actorName)}</span>
+            <span>· ${kindText}</span>
+            ${headTimeText ? `<span>· ${esc(headTimeText)}</span>` : ''}
           </div>
-          <div class="hover-head">
-            <div class="hover-head-left">
-              <span class="hover-bot">${esc(actorName)}</span>
-              <span>· ${kindText}</span>
-              <span>· ${esc(headTimeText)}</span>
-            </div>
-          </div>
-          ${routeHtml}
-          <div class="hover-title">${esc(displayTitle)}</div>
-        `;
-      } else if (showHead) {
-        headBlock = `
-          <div class="hover-head">
-            <div class="hover-head-left">
-              <span class="hover-bot">${esc(actorName)}</span>
-              <span>· ${kindText}</span>
-              ${headTimeText ? `<span>· ${esc(headTimeText)}</span>` : ''}
-            </div>
-            <span style="display:inline-flex;align-items:center;gap:5px;flex-shrink:0">
-              ${rootCtxTag}
-              <span class="badge ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
-            </span>
-          </div>
-          ${routeHtml}
-          <div class="hover-title">${esc(displayTitle)}</div>
-        `;
-      } else {
-        headBlock = `
-          ${routeHtml}
-          <div class="hover-title">${esc(displayTitle)}</div>
-        `;
-      }
+          <span class="status-chip ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+        </div>
+        ${routeHtml}
+        <div class="detail-title">${esc(displayTitle)}</div>
+      `;
 
       let bodyBlock = '';
-      if (e.lastMessage) {
-        if (isCompletedCard) {
+      const cleanBody = cleanPreviewText(e.lastMessage);
+      if (cleanBody) {
+        if (isCompletedCard && !isHoverMode) {
           const resCls = isFreshDone ? '' : ' closable';
           bodyBlock = `
-            <div class="hover-result-box${resCls}">
-              <span class="hover-result-label">完成结果摘要</span>
-              <div class="hover-body${treeHtml ? ' compact' : ''}">${esc(e.lastMessage)}</div>
+            <div class="detail-done-box${resCls}">
+              <span class="detail-done-label">完成结果摘要</span>
+              <div class="detail-body${treeHtml ? ' compact' : ''}">${esc(cleanBody)}</div>
             </div>
           `;
         } else {
-          bodyBlock = `<div class="hover-body${treeHtml ? ' compact' : ''}">${esc(e.lastMessage)}</div>`;
+          bodyBlock = `<div class="detail-body${treeHtml ? ' compact' : ''}">${esc(cleanBody)}</div>`;
         }
       }
 
@@ -4461,57 +4428,47 @@
       `;
     }
 
-    function applyHoverCardStateClass(e) {
-      hoverCardEl.classList.remove(
-        'state-just-done',
-        'state-closable',
-        'state-working',
-        'state-waiting',
-        'state-needs',
-        'state-interrupted'
-      );
-      if (!e) return;
-      if (e.bucket === 'just_done') {
-        hoverCardEl.classList.add(isJustDoneAged(e) ? 'state-closable' : 'state-just-done');
-      } else if (e.bucket === 'closable') {
-        hoverCardEl.classList.add('state-closable');
-      } else if (isActivelyWorking(e)) {
-        hoverCardEl.classList.add('state-working');
-      } else if (isWaitingParent(e)) {
-        hoverCardEl.classList.add('state-waiting');
-      } else if (e.bucket === 'needs_you') {
-        hoverCardEl.classList.add('state-needs');
-      } else if (e.bucket === 'interrupted') {
-        hoverCardEl.classList.add('state-interrupted');
-      }
+    function applyHoverCardStateClass() {
+      // Unified neutral popover styling — status is carried cleanly inside .status-chip
     }
 
     function refreshOpenHoverCard() {
       if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
       const entry = hoverEntryMap.get(hoverActiveKey);
       if (!entry) return;
-      applyHoverCardStateClass(entry);
       const prevCardScroll = hoverCardEl.scrollTop;
       const prevTreeList = hoverCardEl.querySelector('.hover-tree-list');
       const prevTreeScroll = prevTreeList ? prevTreeList.scrollTop : 0;
       const nextHtml = buildEntryDetailHtml(entry, 'hover');
       if (hoverCardEl.innerHTML !== nextHtml) {
         hoverCardEl.innerHTML = nextHtml;
+        if (hoverAnchorEl && hoverAnchorEl.isConnected) {
+          const ok = positionHoverCard(hoverAnchorEl);
+          if (!ok) {
+            hideHoverCard();
+            return;
+          }
+        }
         hoverCardEl.scrollTop = prevCardScroll;
-        const nextTreeList = hoverCardEl.querySelector('.hover-tree-list');
-        if (nextTreeList) nextTreeList.scrollTop = prevTreeScroll;
+        const nextTree = hoverCardEl.querySelector('.hover-tree-list');
+        if (nextTree) nextTree.scrollTop = prevTreeScroll;
       }
     }
 
     function showHoverForEntry(key, anchor) {
-      if (!key || !hoverEntryMap.has(key) || !anchor || isWideLayout() || state.expandedKeys.has(key)) return;
+      if (!key || !hoverEntryMap.has(key) || !anchor || isWideLayout()) return;
       clearHoverTimers();
       const entry = hoverEntryMap.get(key);
       hoverAnchorEl = anchor;
       hoverActiveKey = key;
-      applyHoverCardStateClass(entry);
       hoverCardEl.innerHTML = buildEntryDetailHtml(entry, 'hover');
-      positionHoverCard(anchor);
+      const fits = positionHoverCard(anchor);
+      if (!fits) {
+        hoverAnchorEl = null;
+        hoverActiveKey = null;
+        hoverCardEl.classList.remove('show');
+        return;
+      }
       hoverCardEl.classList.add('show');
     }
 
@@ -4519,8 +4476,8 @@
       const wide = isWideLayout();
       $('listShell').querySelectorAll('[data-hover-entry]').forEach((el) => {
         const k = el.getAttribute('data-hover-entry');
-        // Only show selection outline when explicitly pinned in wide mode — never fake a selected card by default
-        el.classList.toggle('is-previewing', Boolean(wide && state.widePinned && state.wideActiveKey && k === state.wideActiveKey));
+        // Always reflect exact Left-List <-> Right-Inspector mapping in wide Master-Detail mode
+        el.classList.toggle('is-previewing', Boolean(wide && state.wideActiveKey && k === state.wideActiveKey));
       });
     }
 
@@ -4543,9 +4500,9 @@
       if (!targetKey || !hoverEntryMap.has(targetKey)) {
         const emptyHtml = `
           <div class="side-inspector-bar">
-            <span class="side-inspector-label">任务详情与子任务</span>
+            <span class="side-inspector-label">任务详情</span>
           </div>
-          <div class="side-inspector-empty">鼠标移入右侧任意任务卡片，这里实时展示任务详情、耗时与子任务层级。</div>
+          <div class="side-inspector-empty">鼠标移入左侧任意卡片，此处实时展示任务详情、耗时与子任务链路。</div>
         `;
         if (state.lastWideHtml !== emptyHtml) {
           state.lastWideHtml = emptyHtml;
@@ -4555,11 +4512,16 @@
       }
 
       const rootEntry = hoverEntryMap.get(targetKey);
-      const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${state.widePinned ? '已固定当前任务，点击恢复跟随鼠标悬停' : '固定当前任务，避免移动鼠标时切换'}">${state.widePinned ? '📌 已固定' : '📌 固定'}</button>`;
+      const pinSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+      const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${state.widePinned ? '已固定当前详情，点击恢复跟随悬停' : '固定当前详情，避免移动鼠标时切换'}">${pinSvg}${state.widePinned ? '已固定' : '固定'}</button>`;
+      const openBtn = `<button type="button" class="mini-btn primary" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" title="直接跳转到该会话">打开会话 →</button>`;
       const nextHtml = `
         <div class="side-inspector-bar">
-          <span class="side-inspector-label">任务详情与子任务</span>
-          ${pinBtn}
+          <span class="side-inspector-label">任务详情</span>
+          <div class="side-inspector-ops">
+            ${pinBtn}
+            ${openBtn}
+          </div>
         </div>
         ${buildEntryDetailHtml(rootEntry, 'side')}
       `;
@@ -4575,7 +4537,7 @@
       }
     }
 
-    // Outer task card hover handler (Narrow: #hoverCard popover; Wide: left #sideInspector pane; NO inner child hover!)
+    // Outer card hover handler (Narrow: strictly non-occluding popover; Wide: right #sideInspector pane)
     function handleOuterCardHover(ev) {
       if (state.view !== 'list') return;
       if (typeof ev.clientX === 'number' && typeof ev.clientY === 'number') {
@@ -4601,26 +4563,21 @@
             state.wideActiveKey = eKey;
             renderSideInspector(true);
           }
-        }, 500);
+        }, 120);
         return;
       }
 
-      // Narrow mode: outer card hover opens roomy #hoverCard (skip action buttons & already-expanded inline drawers)
-      if (elTarget.closest('.inline-drawer')) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(140, true);
-        return;
-      }
       if (elTarget.closest('button:not(.card-subbar)')) {
         scheduleHideHoverCard(140, true);
         return;
       }
       const target = elTarget.closest('[data-hover-entry]');
       if (!target) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(220);
+        if (!hoverPointerInsideCard) scheduleHideHoverCard(180);
         return;
       }
       const eKey = target.getAttribute('data-hover-entry');
-      if (!eKey || state.expandedKeys.has(eKey)) {
+      if (!eKey) {
         if (!hoverPointerInsideCard) scheduleHideHoverCard(120, true);
         return;
       }
@@ -4636,7 +4593,6 @@
       if (hoverShowTimer) clearTimeout(hoverShowTimer);
       hoverAnchorEl = target;
       hoverPendingKey = eKey;
-      const delayMs = 500;
       hoverShowTimer = setTimeout(() => {
         hoverShowTimer = null;
         if (hoverPendingKey !== eKey || state.view !== 'list' || isWideLayout()) return;
@@ -4644,27 +4600,38 @@
         const liveAnchor = (hoverAnchorEl && hoverAnchorEl.isConnected && hoverAnchorEl.getAttribute('data-hover-entry') === eKey)
           ? hoverAnchorEl
           : findHoverAnchorByKey(eKey);
-        if (liveAnchor && hoverEntryMap.has(eKey) && !state.expandedKeys.has(eKey)) {
+        if (liveAnchor && hoverEntryMap.has(eKey)) {
           showHoverForEntry(eKey, liveAnchor);
         }
-      }, delayMs);
+      }, 260);
     }
 
+    $('listShell').addEventListener('mouseenter', () => {
+      pointerOverList = true;
+      if (unfreezeTimer) { clearTimeout(unfreezeTimer); unfreezeTimer = null; }
+      if (!frozenVisibleKeys && rootWorkKeys.length > 0) {
+        frozenVisibleKeys = [...rootWorkKeys];
+      }
+    });
     $('listShell').addEventListener('mouseover', handleOuterCardHover);
     $('listShell').addEventListener('pointermove', handleOuterCardHover, { passive: true });
     $('listShell').addEventListener('mouseleave', () => {
+      pointerOverList = false;
       lastPointerX = -1;
       lastPointerY = -1;
-      scheduleHideHoverCard(260, true);
+      scheduleHideHoverCard(220, true);
+      scheduleHoverUnfreeze();
     });
     $('listShell').addEventListener('scroll', () => { if (!hoverPointerInsideCard) hideHoverCard(); }, { passive: true });
     hoverCardEl.addEventListener('mouseenter', () => {
       hoverPointerInsideCard = true;
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
+      if (unfreezeTimer) { clearTimeout(unfreezeTimer); unfreezeTimer = null; }
     });
     hoverCardEl.addEventListener('mouseleave', () => {
       hoverPointerInsideCard = false;
-      scheduleHideHoverCard(200);
+      scheduleHideHoverCard(180);
+      scheduleHoverUnfreeze();
     });
     document.addEventListener('mousedown', (ev) => {
       if (!ev.target.closest('#hoverCard, [data-action="toggleExpand"]')) hideHoverCard();
@@ -4821,10 +4788,22 @@
 
     function syncRadarTheme() {
       try {
-        const bg = getComputedStyle(document.body).backgroundColor || '';
-        const m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-        if (m) {
-          const lum = 0.299 * Number(m[1]) + 0.587 * Number(m[2]) + 0.114 * Number(m[3]);
+        const probe = document.createElement('span');
+        probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background:var(--orca-background,transparent)';
+        document.body.appendChild(probe);
+        const bg = getComputedStyle(probe).backgroundColor || '';
+        probe.remove();
+        let lum = null;
+        const mRgb = bg.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?/i);
+        if (mRgb && (mRgb[4] === undefined || Number(mRgb[4]) > 0.05)) {
+          lum = 0.299 * Number(mRgb[1]) + 0.587 * Number(mRgb[2]) + 0.114 * Number(mRgb[3]);
+        } else {
+          const mSrgb = bg.match(/color\(\s*srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+          if (mSrgb) {
+            lum = (0.299 * Number(mSrgb[1]) + 0.587 * Number(mSrgb[2]) + 0.114 * Number(mSrgb[3])) * 255;
+          }
+        }
+        if (lum !== null) {
           document.documentElement.dataset.radarTheme = lum < 135 ? 'dark' : 'light';
           return;
         }
