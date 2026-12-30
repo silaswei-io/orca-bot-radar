@@ -2423,7 +2423,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.15.2</span>
+            <span id="setCurrentVer">v2.15.3</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -4174,7 +4174,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.15.2';
+      const curVer = u?.currentVersion || snap?.version || '2.15.3';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
