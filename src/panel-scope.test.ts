@@ -326,7 +326,6 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       tickLiveTimers: () => tickLiveTimers(),
       renderChatItem: (entry, isDel, groupKeys, desc) => renderChatItem(entry, isDel, groupKeys, desc),
       resolveContextBarVisual: (entry) => resolveContextBarVisual(entry),
-      buildHoverPopoverHtml: (entry) => buildHoverPopoverHtml(entry),
       showHoverForEntry: (key, anchor) => showHoverForEntry(key, anchor),
       hideHoverCard: () => hideHoverCard(),
       positionHoverCard: (anchor) => positionHoverCard(anchor),
@@ -373,7 +372,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.5',
+    version: '2.16.6',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -631,10 +630,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.5', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.5');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.5';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.5</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.6', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.6');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.6';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.6</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -1746,61 +1745,64 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
   assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
 });
 
-test('Hover Popover visual hierarchy & placement contract: distinct light/dark elevation, directional caret (below/above), trigger card active highlight', () => {
-  // 1. CSS defines distinct popover surface/header/ring/dual-layer shadow tokens in BOTH light & dark themes (distinct from flat --surface list cards)
-  assert.match(PANEL_HTML, /--popover-bg:\s*#f6f8fc;/);
-  assert.match(PANEL_HTML, /--popover-bar-bg:\s*#ecf0f7;/);
-  assert.match(PANEL_HTML, /--popover-ring:\s*rgba\(15,\s*23,\s*42,\s*0\.22\);/);
-  assert.match(PANEL_HTML, /--shadow-hover-popover:\s*0 22px 48px/);
+test('Hover Popover v2.16.6 contract: preserves v2.16.4 exact size/surface/equal 6-tile grid with elevated shadow + smooth curved SVG beak (below/above)', () => {
+  // 1. Dedicated elevated floating shadow & seamless beak stroke tokens in BOTH light & dark themes
+  assert.match(PANEL_HTML, /--popover-beak-stroke:\s*rgba\(15,\s*23,\s*42,\s*0\.14\);/);
+  assert.match(PANEL_HTML, /--shadow-hover-popover:\s*0 0 0 1px rgba\(15,\s*23,\s*42,\s*0\.14\),\s*0 18px 42px/);
+  const darkHoverShadowMatches = PANEL_HTML.match(/--shadow-hover-popover:\s*0 0 0 1px rgba\(255,\s*255,\s*255,\s*0\.18\),/g) || [];
+  assert.equal(darkHoverShadowMatches.length, 2, 'dark --shadow-hover-popover must exist in both media-query and explicit dark theme');
+  const darkBeakMatches = PANEL_HTML.match(/--popover-beak-stroke:\s*rgba\(255,\s*255,\s*255,\s*0\.18\);/g) || [];
+  assert.equal(darkBeakMatches.length, 2, 'dark --popover-beak-stroke must exist in both media-query and explicit dark theme');
 
-  // Dark theme tokens appear in both prefers-color-scheme: dark AND [data-radar-theme="dark"]
-  const darkPopoverMatches = PANEL_HTML.match(/--popover-bg:\s*#1e2736;/g) || [];
-  assert.equal(darkPopoverMatches.length, 2, 'dark --popover-bg must exist in both media-query and explicit dark theme');
-  const darkRingMatches = PANEL_HTML.match(/--popover-ring:\s*rgba\(255,\s*255,\s*255,\s*0\.24\);/g) || [];
-  assert.equal(darkRingMatches.length, 2, 'dark --popover-ring must exist in both media-query and explicit dark theme');
+  // 2. Popover keeps exact v2.16.4 dimensions (11px), pure --surface, equal-width 3-col grid, no extra header bar, smooth SVG beak (zero filter/mask)
+  assert.match(PANEL_HTML, /\.hover-card\s*\{[^}]*left:\s*11px;[^}]*right:\s*11px;[^}]*background:\s*var\(--surface\);[^}]*box-shadow:\s*var\(--shadow-hover-popover\);[^}]*overflow:\s*visible;/s);
+  assert.match(PANEL_HTML, /\.hover-card-scroll\s*\{[^}]*padding:\s*13px 14px;[^}]*overflow-y:\s*auto;/s);
+  assert.match(PANEL_HTML, /\.hover-card-beak\s*\{[^}]*top:\s*-7px;/s);
+  assert.match(PANEL_HTML, /\.hover-card\[data-placement="above"\]\s+\.hover-card-beak\s*\{[^}]*bottom:\s*-7px;[^}]*scaleY\(-1\);/s);
+  assert.match(PANEL_HTML, /\.detail-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s);
+  assert.doesNotMatch(PANEL_HTML, /\.hover-card-header|\.hover-card\s+\.detail-stats-primary/);
 
-  // 2. Popover keeps overflow: visible for unclipped caret, inset width (18px), sticky tinted header bar, and active anchor highlight
-  assert.match(PANEL_HTML, /\.hover-card\s*\{[^}]*left:\s*18px;[^}]*right:\s*18px;[^}]*border:\s*1px solid var\(--popover-ring\);[^}]*box-shadow:\s*var\(--shadow-hover-popover\);[^}]*overflow:\s*visible;/s);
-  assert.match(PANEL_HTML, /\.hover-card-caret\s*\{[^}]*top:\s*-5\.5px;[^}]*transform:\s*rotate\(45deg\);/s);
-  assert.match(PANEL_HTML, /\.hover-card\[data-placement="above"\]\s+\.hover-card-caret\s*\{[^}]*bottom:\s*-5\.5px;/s);
-  assert.match(PANEL_HTML, /\.hover-card-scroll\s*\{[^}]*overflow-y:\s*auto;/s);
-  assert.match(PANEL_HTML, /\.hover-card-header\s*\{[^}]*background:\s*var\(--popover-bar-bg\);/s);
-  assert.match(PANEL_HTML, /\.tree-item\.is-hover-active\s*\{[^}]*background:\s*var\(--surface\);[^}]*--ring-ink/s);
-
-  // 3. Runtime positioning sets data-placement="below" when space below fits, flips to "above" near bottom, and binds/clears .is-hover-active
+  // 3. Runtime positioning covers sibling card edges horizontally & vertically (zero double-line peek) with smooth SVG beak (zero filter/mask)
   const h = createPanelHarness();
   h.setSnapshot(makeSampleSnapshot());
   const hoverEl = h.elements.get('hoverCard')!;
+  const listShellEl = h.elements.get('listShell')!;
 
   const topAnchor = new MockElement('card-top', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:1' });
   topAnchor.getBoundingClientRect = () => ({ top: 80, bottom: 150, left: 14, right: 306, width: 292, height: 70 });
+  const nextSibling = new MockElement('card-next', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:2' });
+  nextSibling.getBoundingClientRect = () => ({ top: 158, bottom: 230, left: 14, right: 306, width: 292, height: 72 });
+  const prevSibling = new MockElement('card-prev', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:3' });
+  prevSibling.getBoundingClientRect = () => ({ top: 530, bottom: 602, left: 14, right: 306, width: 292, height: 72 });
+  const bottomAnchor = new MockElement('card-bot', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:2' });
+  bottomAnchor.getBoundingClientRect = () => ({ top: 610, bottom: 690, left: 14, right: 306, width: 292, height: 80 });
+  listShellEl.querySelectorAll = () => [topAnchor, nextSibling, prevSibling, bottomAnchor];
 
   h.api.showHoverForEntry('sub:1', topAnchor);
   assert.equal(hoverEl.classList.contains('show'), true);
   assert.equal(hoverEl.getAttribute('data-placement'), 'below');
-  assert.equal(hoverEl.style.top, '160px'); // bottom(150) + gap(10)
+  // Horizontally covers sibling card + 2px ring/glow margin each side (left <= 12, right <= 12 on 320px viewport)
+  assert.equal(hoverEl.style.left, '12px');
+  assert.equal(hoverEl.style.right, '12px');
+  // Vertically strictly between topAnchor.bottom(150) and nextSibling.top - 2 (156) -> covers sibling top border completely
+  assert.equal(hoverEl.style.top, '156px');
   assert.equal(hoverEl.style.bottom, 'auto');
-  assert.equal(topAnchor.classList.contains('is-hover-active'), true);
-  assert.match(hoverEl.innerHTML, /class="hover-card-caret"/);
-  assert.match(hoverEl.innerHTML, /class="hover-card-surface"/);
-  assert.match(hoverEl.innerHTML, /class="hover-card-header"/);
+  assert.match(hoverEl.innerHTML, /<svg class="hover-card-beak"/);
+  assert.match(hoverEl.innerHTML, /class="hover-card-beak-fill"/);
+  assert.match(hoverEl.innerHTML, /class="hover-card-beak-stroke"/);
   assert.match(hoverEl.innerHTML, /class="hover-card-scroll"/);
+  assert.match(hoverEl.innerHTML, /class="detail-head"/);
+  assert.doesNotMatch(hoverEl.innerHTML, /<filter|<mask|hover-card-header/);
 
-  // Near bottom of 720px viewport -> must flip to data-placement="above" strictly above anchor top
-  const bottomAnchor = new MockElement('card-bot', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:2' });
-  bottomAnchor.getBoundingClientRect = () => ({ top: 610, bottom: 690, left: 14, right: 306, width: 292, height: 80 });
-
+  // Near bottom of 720px viewport -> flips to data-placement="above", covering prevSibling bottom border (602) completely
   h.api.showHoverForEntry('sub:2', bottomAnchor);
   assert.equal(hoverEl.classList.contains('show'), true);
   assert.equal(hoverEl.getAttribute('data-placement'), 'above');
   assert.equal(hoverEl.style.top, 'auto');
-  assert.equal(hoverEl.style.bottom, '120px'); // vh(720) - top(610) + gap(10)
-  assert.equal(bottomAnchor.classList.contains('is-hover-active'), true);
+  assert.equal(hoverEl.style.bottom, '116px'); // vh(720) - (610 - 6 = 604) -> hover bottom edge at 604 >= prevSibling.bottom(602) + 2
 
-  // Hiding clears show, placement, and trigger card active highlight
   h.api.hideHoverCard();
   assert.equal(hoverEl.classList.contains('show'), false);
-  assert.equal(bottomAnchor.classList.contains('is-hover-active'), false);
   assert.equal(hoverEl.getAttribute('data-placement'), null);
 });
 
