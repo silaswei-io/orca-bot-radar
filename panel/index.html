@@ -298,9 +298,12 @@
     ::selection { background: var(--accent-bg); color: var(--fg); }
 
     button, input, select { font-family: inherit; }
-    button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 1px;
+    button:focus-visible, [tabindex]:focus-visible {
+      outline: 1.5px solid var(--border-strong);
+      outline-offset: -1.5px;
+    }
+    input:focus-visible, select:focus-visible {
+      outline: none;
     }
 
     .app {
@@ -353,9 +356,10 @@
     }
     .search::placeholder { color: var(--muted); opacity: 0.85; }
     .search:hover { box-shadow: 0 0 0 1px var(--border-strong); }
-    .search:focus {
+    .search:focus, .search:focus-visible {
+      outline: none;
       background: var(--surface);
-      box-shadow: 0 0 0 1.5px var(--accent), 0 2px 8px -2px rgba(37, 99, 235, 0.16);
+      box-shadow: 0 0 0 1px var(--border-strong), 0 2px 6px -2px rgba(15, 23, 42, 0.08);
     }
 
     .actions {
@@ -987,7 +991,7 @@
       color: var(--muted);
       pointer-events: none;
     }
-    .sort-wrap.is-custom .sort-ico { color: var(--accent); }
+    .sort-wrap.is-custom .sort-ico { color: var(--fg); }
     .sort-caret {
       position: absolute;
       right: 5.5px;
@@ -996,7 +1000,7 @@
       color: var(--muted);
       pointer-events: none;
     }
-    .sort-wrap.is-custom .sort-caret { color: var(--accent); }
+    .sort-wrap.is-custom .sort-caret { color: var(--fg); }
     .sort-select {
       appearance: none;
       -webkit-appearance: none;
@@ -1010,13 +1014,21 @@
       font-weight: 600;
       cursor: pointer;
       outline: none;
-      transition: background 0.13s ease, color 0.13s ease;
+      transition: background 0.13s ease, color 0.13s ease, box-shadow 0.13s ease;
     }
     .sort-select:hover { background: var(--well-hover); color: var(--fg); }
+    .sort-select:focus { outline: none; background: var(--well-hover); color: var(--fg); }
+    .sort-select:focus-visible {
+      outline: none;
+      background: var(--well-hover);
+      color: var(--fg);
+      box-shadow: inset 0 0 0 1px var(--border-strong);
+    }
     .sort-wrap.is-custom .sort-select {
-      background: var(--accent-bg);
-      color: var(--accent);
+      background: var(--well-hover);
+      color: var(--fg);
       font-weight: 700;
+      box-shadow: inset 0 0 0 1px var(--hairline-strong);
     }
 
     /* Contextual Batch Buttons (placed quietly on section headers — borderless soft pills) */
@@ -2285,6 +2297,10 @@
             <span id="subSectionHint" class="section-count">0</span>
           </div>
           <div class="section-head-actions">
+            <button id="btnBatchRetry" class="batch-action-btn primary" title="一键批量重试所有异常中断的子会话">批量重试 (0)</button>
+            <button id="btnNextNeeds" class="batch-action-btn warn" title="一键跳转到下一条待确认子会话">去处理下一条</button>
+            <button id="btnAckAllDone" class="batch-action-btn primary" title="将所有未读完成子会话标记为已读">全部已读</button>
+            <button id="btnBatchClose" class="batch-action-btn danger" title="打开确认框：批量关闭已完成的子会话与 Worker（不影响主会话）">批量关闭 (0)</button>
             <div id="sortWrap" class="sort-wrap hidden">
               <svg class="sort-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>
@@ -2298,10 +2314,6 @@
                 <polyline points="6 9 12 15 18 9"/>
               </svg>
             </div>
-            <button id="btnBatchRetry" class="batch-action-btn primary" title="一键批量重试所有异常中断的子会话">批量重试 (0)</button>
-            <button id="btnNextNeeds" class="batch-action-btn warn" title="一键跳转到下一条待确认子会话">去处理下一条</button>
-            <button id="btnAckAllDone" class="batch-action-btn primary" title="将所有未读完成子会话标记为已读">全部已读</button>
-            <button id="btnBatchClose" class="batch-action-btn danger" title="打开确认框：批量关闭已完成的子会话与 Worker（不影响主会话）">批量关闭 (0)</button>
           </div>
         </div>
 
@@ -4775,6 +4787,7 @@
     $('sortSelect').addEventListener('change', (ev) => {
       const val = ev.target.value;
       state.sortMode = (val === 'context' || val === 'duration') ? val : 'default';
+      ev.target.blur();
       resetHoverFreeze();
       render();
     });
