@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -19,7 +19,16 @@ const execFileAsync = promisify(execFile);
 const DEFAULT_UPSTREAM_REPO = 'https://github.com/silaswei-io/orca-bot-radar.git';
 const RUNNING_PLUGIN_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-export type BucketKind = 'interrupted' | 'needs_you' | 'working' | 'just_done' | 'closable' | 'home_idle';
+export type BucketKind =
+  | 'interrupted'
+  | 'needs_you'
+  | 'working'
+  | 'scheduled_wait'
+  | 'just_done'
+  | 'stale_task_blocked'
+  | 'automation_bound'
+  | 'closable'
+  | 'home_idle';
 export type ContextLevel = 'ok' | 'warn' | 'high' | 'critical';
 export type SessionOriginKind = 'dispatched_worker' | 'bot_mail' | 'human' | 'unknown';
 export type CloseStrategy =
@@ -28,6 +37,7 @@ export type CloseStrategy =
   | 'terminal_native'
   | 'worktree_chat_gui'
   | 'home_reset_native'
+  | 'stale_task_blocked'
   | 'manual_only'
   | 'none';
 
@@ -42,6 +52,21 @@ export interface StaleOrchestrationTask {
   status: string;
 }
 
+export interface ScheduledWaitItem {
+  id: string;
+  name: string;
+  kind: 'once_wait' | 'recurring';
+  triggerAt: number | null;
+  rrule: string | null;
+}
+
+export interface SessionAutomationBinding {
+  enabledAutomations: ScheduledWaitItem[];
+  activeWaits: ScheduledWaitItem[];
+  nextWaitAt: number | null;
+  primaryWaitName: string | null;
+}
+
 export interface SessionLineage {
   originKind: SessionOriginKind;
   parentSessionId: string | null;
@@ -52,6 +77,7 @@ export interface SessionLineage {
   workerReleaseState: string | null;
   activeHomeDelegatorSid: string | null;
   hasPendingDecisionGate?: boolean;
+  isAutomationChat?: boolean;
   staleStoppedTasks?: StaleOrchestrationTask[];
 }
 
@@ -106,6 +132,15 @@ export interface RadarEntry {
   dispatchId?: string | null;
   canWorkerRelease?: boolean;
   hasPendingDecisionGate?: boolean;
+  isAutomationChat?: boolean;
+  hasActiveWait?: boolean;
+  hasEnabledAutomation?: boolean;
+  scheduledWaits?: ScheduledWaitItem[] | null;
+  enabledAutomations?: ScheduledWaitItem[] | null;
+  waitUntilAt?: number | null;
+  waitName?: string | null;
+  staleBlockedTasks?: StaleOrchestrationTask[] | null;
+  staleTaskRecoveryCommand?: string | null;
   inTabBar?: boolean;
   worktreeTabCount?: number;
   closeStrategy?: CloseStrategy;
@@ -176,9 +211,11 @@ export interface RadarSnapshot {
     needsYou: number;
     working: number;
     waiting: number;
+    scheduledWait?: number;
     closable: number;
     closableDirect: number;
     closableHomes: number;
+    staleTaskBlocked?: number;
     justCompleted: number;
     homeIdle: number;
     totalBots: number;
@@ -248,6 +285,7 @@ interface BotChatMeta {
   lastActivityAt?: number;
   lastAsked?: string | null;
   lastSaid?: string | null;
+  lastTurn?: { state?: string | null; outcome?: string | null; at?: number | null } | null;
   home?: boolean;
   closed?: boolean;
 }
@@ -285,6 +323,7 @@ const JUST_COMPLETED_TTL_MS = 24 * 60 * 60 * 1000;
 const JUST_DONE_FRESH_MS = 15 * 60 * 1000;
 const NOTIFY_COOLDOWN_MS = 30 * 1000;
 const BOT_ITEMS_CACHE_TTL_MS = 10 * 1000;
+const AUTOMATIONS_CACHE_TTL_MS = 10 * 1000;
 const CONTEXT_METRICS_CACHE_TTL_MS = 4 * 1000;
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -568,12 +607,13 @@ const BUCKET_PRIORITY: Record<BucketKind, number> = {
   interrupted: 0,
   needs_you: 1,
   working: 2,
+  scheduled_wait: 2.7,
   just_done: 3,
+  stale_task_blocked: 3.5,
+  automation_bound: 3.7,
   closable: 4,
   home_idle: 5,
 };
-
-const MODEL_ERROR_RE = /(rate.?limit|quota.?exceeded|insufficient_quota|429\b|502\b|503\b|504\b|overloaded|context_length_exceeded|token.?limit|timed?\s*out|econnreset|socket hang up|unexpected eof|api\s*error|internal server error|bad gateway|service unavailable|stream\s*(error|interrupted|aborted)|模型响应异常|额度不足|配额耗尽|请求超时|连接中断|生成中断)/i;
 
 export function detectInterruptReason(params: {
   rawState: string;
@@ -589,24 +629,19 @@ export function detectInterruptReason(params: {
     return null;
   }
   const out = (params.outcome || '').toLowerCase();
-  // User-initiated Stop/Cancel is intentional, never classify as an error
+  // Structured turn outcomes take sole authority — zero prose-text keyword regexes
   if (out === 'cancellation' || out === 'cancelled' || out === 'canceled') return null;
   if (out === 'failure') return '执行失败';
   if (out === 'interruption') return '会话中断';
   if (params.interrupted) return '会话异常中断';
-  // Confirmed normal completion — never misclassify technical replies mentioning "502"/"timeout" etc.
   if (out === 'success') return null;
-
-  const msg = (params.lastMessage || '').trim();
-  if (msg && MODEL_ERROR_RE.test(msg)) {
-    return '模型/接口响应异常';
-  }
 
   // Intentional silent finish (e.g. multi-bot reply ending with NO_REPLY) is not an empty-reply interruption
   const rawTrim = (params.rawLastMessage || '').trim();
   if (rawTrim === 'NO_REPLY') return null;
 
   // Non-home chat stopped in `done` with zero assistant reply and non-trivial prompt, while outcome is not confirmed success
+  const msg = (params.lastMessage || '').trim();
   const p = (params.prompt || '').trim();
   if (!params.isHome && s === 'done' && !msg && p && p !== 'Getting set up') {
     return '无回复异常中断';
@@ -829,56 +864,94 @@ export async function resolveAuthoritativeLineage(options: {
 
   // Layer 1 queries: orchestration.db + bot-items.sqlite (read-only)
   const orchDbExists = existsSync(resolveOrcaDbPath('orchestration.db', dbDir));
-  const [runsRows, dispatchRows, workerResRows, messageRows, dockRows, itemLinkRows, openTaskRows, pendingGateRows] = orchDbExists
+  const orchTableRows = orchDbExists
+    ? await queryOrcaSqliteRows('orchestration.db', `SELECT name FROM sqlite_master WHERE type = 'table'`, dbDir)
+    : null;
+  const orchTables = new Set(
+    (orchTableRows || [])
+      .map((r) => (typeof r.name === 'string' ? r.name.trim().toLowerCase() : ''))
+      .filter(Boolean)
+  );
+  const queryOrchIfExists = (tables: string[], sql: string) =>
+    orchDbExists && tables.every((t) => orchTables.has(t))
+      ? queryOrcaSqliteRows('orchestration.db', sql, dbDir)
+      : Promise.resolve(null);
+
+  const [
+    runsRows,
+    dispatchRows,
+    workerResRows,
+    messageRows,
+    dockRows,
+    itemLinkRows,
+    openTaskRows,
+    pendingGateRows,
+    openBotReqRows,
+    botReqRows,
+    botReqOutcomeRows,
+    automationActsRows,
+  ] = orchDbExists
     ? await Promise.all([
-        queryOrcaSqliteRows(
-          'orchestration.db',
-          `SELECT id, coordinator_orca_session_id, coordinator_orca_session_id_generation, consumer_generation, coordinator_pane_key, coordinator_handle FROM runs`,
-          dbDir
+        queryOrchIfExists(
+          ['runs'],
+          `SELECT id, coordinator_orca_session_id, coordinator_orca_session_id_generation, consumer_generation, coordinator_pane_key, coordinator_handle FROM runs`
         ),
-        queryOrcaSqliteRows(
-          'orchestration.db',
-          `SELECT dc.id AS id,
-                  dc.run_id AS run_id,
-                  dc.task_id AS task_id,
-                  dc.assignee_orca_session_id AS assignee_orca_session_id,
-                  dc.creator_orca_session_id AS creator_orca_session_id,
-                  dc.creator_dispatch_id AS creator_dispatch_id,
-                  dc.assignee_handle AS assignee_handle,
-                  dc.assignee_pane_key AS assignee_pane_key,
-                  dc.status AS status,
-                  dc.last_failure AS last_failure,
-                  dc.created_at AS created_at,
-                  wd.state AS wd_state,
-                  wd.worktree_id AS wd_worktree_id,
-                  wd.agent_terminal_handle AS wd_terminal_handle
-           FROM dispatch_contexts dc
-           LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
-           ORDER BY dc.created_at ASC, dc.rowid ASC`,
-          dbDir
+        queryOrchIfExists(
+          ['dispatch_contexts'],
+          orchTables.has('worker_dispatches')
+            ? `SELECT dc.id AS id,
+                      dc.run_id AS run_id,
+                      dc.task_id AS task_id,
+                      dc.assignee_orca_session_id AS assignee_orca_session_id,
+                      dc.creator_orca_session_id AS creator_orca_session_id,
+                      dc.creator_dispatch_id AS creator_dispatch_id,
+                      dc.assignee_handle AS assignee_handle,
+                      dc.assignee_pane_key AS assignee_pane_key,
+                      dc.status AS status,
+                      dc.last_failure AS last_failure,
+                      dc.created_at AS created_at,
+                      wd.state AS wd_state,
+                      wd.worktree_id AS wd_worktree_id,
+                      wd.agent_terminal_handle AS wd_terminal_handle
+               FROM dispatch_contexts dc
+               LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
+               ORDER BY dc.created_at ASC, dc.rowid ASC`
+            : `SELECT dc.id AS id,
+                      dc.run_id AS run_id,
+                      dc.task_id AS task_id,
+                      dc.assignee_orca_session_id AS assignee_orca_session_id,
+                      dc.creator_orca_session_id AS creator_orca_session_id,
+                      dc.creator_dispatch_id AS creator_dispatch_id,
+                      dc.assignee_handle AS assignee_handle,
+                      dc.assignee_pane_key AS assignee_pane_key,
+                      dc.status AS status,
+                      dc.last_failure AS last_failure,
+                      dc.created_at AS created_at,
+                      NULL AS wd_state,
+                      NULL AS wd_worktree_id,
+                      NULL AS wd_terminal_handle
+               FROM dispatch_contexts dc
+               ORDER BY dc.created_at ASC, dc.rowid ASC`
         ),
-        queryOrcaSqliteRows(
-          'orchestration.db',
+        queryOrchIfExists(
+          ['worker_terminal_resources'],
           `SELECT owner_dispatch_id, origin_dispatch_id, terminal_handle, pane_key, ownership_state, release_state, retained_reason
-           FROM worker_terminal_resources`,
-          dbDir
+           FROM worker_terminal_resources`
         ),
-        queryOrcaSqliteRows(
-          'orchestration.db',
+        queryOrchIfExists(
+          ['messages'],
           `SELECT * FROM (
-             SELECT id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to,
+             SELECT id, type, from_handle, to_handle, sender_pane_key, read, reply_to,
                     json_extract(payload, '$.requestId') AS request_id,
                     sequence, created_at
              FROM messages
              ORDER BY sequence DESC
              LIMIT 2500
-           ) ORDER BY sequence ASC`,
-          dbDir
+           ) ORDER BY sequence ASC`
         ),
-        queryOrcaSqliteRows(
-          'orchestration.db',
-          `SELECT source, target, last_at FROM worker_dock_delegations ORDER BY last_at ASC`,
-          dbDir
+        queryOrchIfExists(
+          ['worker_dock_delegations'],
+          `SELECT source, target, last_at FROM worker_dock_delegations ORDER BY last_at ASC`
         ),
         queryOrcaSqliteRows(
           'bot-items.sqlite',
@@ -890,22 +963,27 @@ export async function resolveAuthoritativeLineage(options: {
              AND i.chat_id != ''`,
           dbDir
         ),
-        queryOrcaSqliteRows(
-          'orchestration.db',
+        queryOrchIfExists(
+          ['tasks'],
           `SELECT id, run_id, status
            FROM tasks
-           WHERE LOWER(COALESCE(status, '')) NOT IN ('completed', 'failed', 'cancelled', 'canceled')`,
-          dbDir
+           WHERE LOWER(COALESCE(status, '')) NOT IN ('completed', 'failed', 'cancelled', 'canceled')`
         ),
-        queryOrcaSqliteRows(
-          'orchestration.db',
+        queryOrchIfExists(
+          ['decision_gates'],
           `SELECT id, run_id, task_id, status
            FROM decision_gates
-           WHERE LOWER(COALESCE(status, '')) = 'pending'`,
-          dbDir
+           WHERE LOWER(COALESCE(status, '')) = 'pending'`
+        ),
+        queryOrchIfExists(['open_bot_requests'], `SELECT from_handle, message_id FROM open_bot_requests`),
+        queryOrchIfExists(['bot_requests'], `SELECT message_id, taken_by, awaiting FROM bot_requests`),
+        queryOrchIfExists(['bot_request_outcomes'], `SELECT message_id, outcome FROM bot_request_outcomes`),
+        queryOrchIfExists(
+          ['bot_conversation_acts_for'],
+          `SELECT session_id FROM bot_conversation_acts_for WHERE automation_id IS NOT NULL AND TRIM(automation_id) != ''`
         ),
       ])
-    : [null, null, null, null, null, null, null, null];
+    : [null, null, null, null, null, null, null, null, null, null, null, null];
 
   const dbAvailable = Boolean(orchDbExists && (runsRows !== null || dispatchRows !== null || messageRows !== null));
 
@@ -1095,29 +1173,38 @@ export async function resolveAuthoritativeLineage(options: {
     if (tid) pendingGateTaskIds.add(tid);
   }
 
-  // Process messages (chronological ASC): replies, cancellations, inbound delegation & pending waits
+  // Process messages strictly using structured DB facts (open_bot_requests, bot_requests, bot_request_outcomes, reply_to, read)
+  // — zero natural-language keyword regex matching on subject/body!
   const repliedIds = new Set<string>();
-  const cancelledSeqByPair = new Map<string, number>();
   for (const m of messageRows || []) {
     const replyTo = typeof m.reply_to === 'string' ? m.reply_to.trim() : '';
     const reqId = typeof m.request_id === 'string' ? m.request_id.trim() : '';
     if (replyTo) repliedIds.add(replyTo);
     if (reqId) repliedIds.add(reqId);
+  }
 
-    const typ = typeof m.type === 'string' ? m.type.trim().toLowerCase() : '';
-    if (typ === 'handoff') {
-      const subjBody = `${typeof m.subject === 'string' ? m.subject : ''} ${typeof m.body === 'string' ? m.body : ''}`;
-      if (/撤回|取消|停止|stop|cancel/i.test(subjBody)) {
-        const fromSid = resolveHandleToSid(m.from_handle, m.sender_pane_key);
-        const toSid = resolveHandleToSid(m.to_handle);
-        const seq = Number(m.sequence) || 0;
-        if (fromSid && toSid && fromSid !== toSid) {
-          const pairKey = `${fromSid}->${toSid}`;
-          const prevSeq = cancelledSeqByPair.get(pairKey) ?? -1;
-          if (seq > prevSeq) cancelledSeqByPair.set(pairKey, seq);
-        }
-      }
-    }
+  const openBotReqIds = new Set<string>();
+  for (const r of openBotReqRows || []) {
+    const mid = typeof r.message_id === 'string' ? r.message_id.trim() : '';
+    if (mid) openBotReqIds.add(mid);
+    const fromSid = resolveHandleToSid(r.from_handle);
+    if (fromSid) pendingParentSids.add(fromSid);
+  }
+  const hasOpenBotReqTable = orchTables.has('open_bot_requests');
+  const botReqById = new Map<string, { awaiting: boolean }>();
+  for (const r of botReqRows || []) {
+    const mid = typeof r.message_id === 'string' ? r.message_id.trim() : '';
+    if (mid) botReqById.set(mid, { awaiting: r.awaiting !== null && r.awaiting !== undefined });
+  }
+  const settledBotReqOutcomeIds = new Set<string>();
+  for (const r of botReqOutcomeRows || []) {
+    const mid = typeof r.message_id === 'string' ? r.message_id.trim() : '';
+    if (mid) settledBotReqOutcomeIds.add(mid);
+  }
+  const automationChatSids = new Set<string>();
+  for (const r of automationActsRows || []) {
+    const sid = normalizeSessionUuid(typeof r.session_id === 'string' ? r.session_id : null);
+    if (sid) automationChatSids.add(sid);
   }
 
   const earliestMailParentByChild = new Map<string, string>();
@@ -1144,17 +1231,21 @@ export async function resolveAuthoritativeLineage(options: {
     }
 
     const msgId = typeof m.id === 'string' ? m.id.trim() : '';
-    const seq = Number(m.sequence) || 0;
-    const isCancelled = (cancelledSeqByPair.get(`${fromSid}->${toSid}`) ?? -1) > seq;
     const isUnread = Number(m.read) === 0;
     const isTargetOpen = !openSids || openSids.has(toSid);
+    const botReq = msgId ? botReqById.get(msgId) : undefined;
+    const isTrackedOpenReq = Boolean(msgId && openBotReqIds.has(msgId));
+    const isSettledOutcome = Boolean(msgId && settledBotReqOutcomeIds.has(msgId));
     const isUnrepliedQuestion =
       typ === 'question' &&
       Boolean(msgId) &&
       !repliedIds.has(msgId) &&
-      !isCancelled &&
-      (isUnread || isTargetOpen);
-    const isPendingHandoff = typ === 'handoff' && isUnread && !isCancelled && isTargetOpen;
+      !isSettledOutcome &&
+      (isTrackedOpenReq ||
+        Boolean(botReq?.awaiting) ||
+        (!hasOpenBotReqTable && (isUnread || isTargetOpen)) ||
+        (!botReq && isUnread));
+    const isPendingHandoff = typ === 'handoff' && isUnread && isTargetOpen;
 
     if (isUnrepliedQuestion || isPendingHandoff) {
       pendingParentSids.add(fromSid);
@@ -1288,6 +1379,7 @@ export async function resolveAuthoritativeLineage(options: {
     const mailParent = earliestMailParentByChild.get(sid) || dockDelegationParentByChild.get(sid) || null;
     const activeInbound = activeInboundDelegatorByTarget.get(sid) || null;
     const hasPendingDecisionGate = pendingGateCoordSids.has(sid);
+    const isAutomationChat = automationChatSids.has(sid);
     const staleStoppedTasks = staleStoppedTasksByCoordSid.get(sid);
     const wrInfo =
       (w1?.dispatchId ? workerResByDispatchId.get(w1.dispatchId) : undefined) ||
@@ -1310,6 +1402,7 @@ export async function resolveAuthoritativeLineage(options: {
         workerReleaseState: wrInfo?.releaseState || null,
         activeHomeDelegatorSid: null,
         hasPendingDecisionGate,
+        isAutomationChat,
         staleStoppedTasks,
       });
     } else if (b2.kind === 'dispatched_worker') {
@@ -1324,6 +1417,7 @@ export async function resolveAuthoritativeLineage(options: {
         workerReleaseState: wrInfo?.releaseState || null,
         activeHomeDelegatorSid: null,
         hasPendingDecisionGate,
+        isAutomationChat,
         staleStoppedTasks,
       });
     } else if (b2.kind === 'bot_mail') {
@@ -1338,6 +1432,7 @@ export async function resolveAuthoritativeLineage(options: {
         workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
         hasPendingDecisionGate,
+        isAutomationChat,
         staleStoppedTasks,
       });
     } else if (b2.kind === 'human') {
@@ -1351,6 +1446,7 @@ export async function resolveAuthoritativeLineage(options: {
         workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
         hasPendingDecisionGate,
+        isAutomationChat,
         staleStoppedTasks,
       });
     } else {
@@ -1365,6 +1461,7 @@ export async function resolveAuthoritativeLineage(options: {
         workerReleaseState: null,
         activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
         hasPendingDecisionGate,
+        isAutomationChat,
         staleStoppedTasks,
       });
     }
@@ -1378,25 +1475,145 @@ export async function resolveAuthoritativeLineage(options: {
 }
 
 /**
- * Read-only safety verification for orphaned stale `blocked` orchestration tasks on a Bot chat.
- * Returns `safeToCancelStaleTasks = true` ONLY when zero live turns, zero open blocking bot items,
- * zero unread messages, zero awaiting bot requests, zero pending decision gates, zero active dispatches,
- * and zero unreleased worker terminals exist — AND ≥1 orphaned `blocked` task whose workers already
- * stopped/failed & released is present.
+ * Build the official Orca terminal recovery command for cancelling orphaned `blocked` tasks
+ * left behind after `worker-stop` (since Orca's `KVs` access control forbids external plugins
+ * from declaring `--from orca_session_id:<chatId>`).
+ */
+export function buildStaleTaskRecoveryCommand(tasks: readonly StaleOrchestrationTask[]): string | null {
+  if (!Array.isArray(tasks) || tasks.length === 0) return null;
+  const byRun = new Map<string, string[]>();
+  for (const t of tasks) {
+    const rid = (t?.runId || '').trim();
+    const tid = (t?.taskId || '').trim();
+    if (!rid || !tid || !/^[a-z0-9_-]+$/i.test(rid) || !/^[a-z0-9_-]+$/i.test(tid)) continue;
+    const list = byRun.get(rid) || [];
+    if (!list.includes(tid)) list.push(tid);
+    byRun.set(rid, list);
+  }
+  if (byRun.size === 0) return null;
+  const segments: string[] = [];
+  for (const [runId, taskIds] of byRun.entries()) {
+    segments.push(`orca orchestration run-use --id ${runId}`);
+    for (const taskId of taskIds) {
+      segments.push(
+        `orca orchestration task-update --id ${taskId} --run ${runId} --status failed --result cancelled`
+      );
+    }
+  }
+  return segments.join(' && ');
+}
+
+/**
+ * Read-only structured check of Orca's `profile-state.db` to determine whether a session is
+ * currently the active tab in its workspace tab group or pinned (`isPinned === true`) —
+ * replaces fragile English refusal regexes with authoritative workspace state.
+ */
+export async function inspectSessionTabStateInProfileDb(
+  sessionId: string,
+  dbDir?: string
+): Promise<{ isActiveTab: boolean; isPinned: boolean }> {
+  const cleanSid = normalizeSessionUuid(sessionId);
+  if (!cleanSid) return { isActiveTab: false, isPinned: false };
+  const relPath = join('profiles', 'local-default', 'profile-state.db');
+  const fullPath = resolveOrcaDbPath(relPath, dbDir);
+  if (!existsSync(fullPath)) return { isActiveTab: false, isPinned: false };
+
+  const targetTabId = `structured-agent-session-${cleanSid}`;
+  const [groupRows, tabRows] = await Promise.all([
+    queryOrcaSqliteRows(
+      relPath,
+      `SELECT payload FROM profile_state_document_parts
+       WHERE domain = 'workspaceSession'
+         AND part_key LIKE '["tabGroups",%'
+         AND payload LIKE '%${cleanSid}%'`,
+      dbDir
+    ),
+    queryOrcaSqliteRows(
+      relPath,
+      `SELECT payload FROM profile_state_document_parts
+       WHERE domain = 'workspaceSession'
+         AND part_key LIKE '["unifiedTabs",%'
+         AND payload LIKE '%${cleanSid}%'`,
+      dbDir
+    ),
+  ]);
+
+  let isActiveTab = false;
+  for (const r of groupRows || []) {
+    if (typeof r.payload !== 'string') continue;
+    try {
+      const groups = JSON.parse(r.payload) as Array<{ activeTabId?: string | null }>;
+      if (Array.isArray(groups) && groups.some((g) => (g?.activeTabId || '').toLowerCase() === targetTabId)) {
+        isActiveTab = true;
+        break;
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  let isPinned = false;
+  for (const r of tabRows || []) {
+    if (typeof r.payload !== 'string') continue;
+    try {
+      const tabs = JSON.parse(r.payload) as Array<{ id?: string; entityId?: string; isPinned?: boolean }>;
+      if (
+        Array.isArray(tabs) &&
+        tabs.some(
+          (t) =>
+            Boolean(t?.isPinned) &&
+            ((t?.entityId || '').toLowerCase() === cleanSid || (t?.id || '').toLowerCase() === targetTabId)
+        )
+      ) {
+        isPinned = true;
+        break;
+      }
+    } catch {
+      // ignore malformed JSON
+    }
+  }
+
+  return { isActiveTab, isPinned };
+}
+
+export interface SessionCloseBlockersInspection {
+  safeToClose: boolean;
+  hasStaleBlockedTasks: boolean;
+  staleTasks: StaleOrchestrationTask[];
+  recoveryCommand: string | null;
+  activeBlockers: string[];
+  isPinnedTab: boolean;
+  isActiveTab: boolean;
+}
+
+/**
+ * 100% read-only structured DB inspection aligned with Orca's FIT + WIT + bot-items + tab-state checks.
+ * Covers `agent-session-domain.db`, `bot-items.sqlite`, `orchestration.db` (all FIT+WIT tables with
+ * missing-table tolerance), and `profile-state.db` (`isPinned` / `activeTabId`).
  */
 export async function inspectSessionStaleCloseBlockers(
   sessionId: string,
   dbDir?: string
-): Promise<{
-  safeToCancelStaleTasks: boolean;
-  staleTasks: StaleOrchestrationTask[];
-  activeBlockers: string[];
-}> {
+): Promise<SessionCloseBlockersInspection> {
   const cleanSid = normalizeSessionUuid(sessionId);
   if (!cleanSid) {
-    return { safeToCancelStaleTasks: false, staleTasks: [], activeBlockers: ['invalid_session_id'] };
+    return {
+      safeToClose: false,
+      hasStaleBlockedTasks: false,
+      staleTasks: [],
+      recoveryCommand: null,
+      activeBlockers: ['invalid_session_id'],
+      isPinnedTab: false,
+      isActiveTab: false,
+    };
   }
   const activeBlockers: string[] = [];
+
+  // 0. Check structured tab state (active / pinned) in profile-state.db (read-only)
+  const tabState = await inspectSessionTabStateInProfileDb(cleanSid, dbDir);
+  if (tabState.isPinned) {
+    activeBlockers.push('pinned_tab');
+  }
 
   // 1. Check live turn state in agent-session-domain.db (read-only)
   if (existsSync(resolveOrcaDbPath('agent-session-domain.db', dbDir))) {
@@ -1428,15 +1645,37 @@ export async function inspectSessionStaleCloseBlockers(
     }
   }
 
-  // 3. Check orchestration.db for bound runs, active dispatches, unreleased workers, unread mail, open requests, pending gates, and stale blocked tasks
+  // 3. Check orchestration.db for FIT + WIT structured blockers and orphaned worker-stop `blocked` tasks
   if (!existsSync(resolveOrcaDbPath('orchestration.db', dbDir))) {
-    return { safeToCancelStaleTasks: false, staleTasks: [], activeBlockers };
+    return {
+      safeToClose: activeBlockers.length === 0,
+      hasStaleBlockedTasks: false,
+      staleTasks: [],
+      recoveryCommand: null,
+      activeBlockers,
+      isPinnedTab: tabState.isPinned,
+      isActiveTab: tabState.isActiveTab,
+    };
   }
 
-  const runRows = await queryOrcaSqliteRows(
+  const tableRows = await queryOrcaSqliteRows(
     'orchestration.db',
-    `SELECT id FROM runs WHERE LOWER(COALESCE(coordinator_orca_session_id, '')) = '${cleanSid}'`,
+    `SELECT name FROM sqlite_master WHERE type = 'table'`,
     dbDir
+  );
+  const existingTables = new Set(
+    (tableRows || [])
+      .map((r) => (typeof r.name === 'string' ? r.name.trim().toLowerCase() : ''))
+      .filter(Boolean)
+  );
+  const queryIfTablesExist = (tables: string[], sql: string) =>
+    tables.every((t) => existingTables.has(t))
+      ? queryOrcaSqliteRows('orchestration.db', sql, dbDir)
+      : Promise.resolve(null);
+
+  const runRows = await queryIfTablesExist(
+    ['runs'],
+    `SELECT id FROM runs WHERE LOWER(COALESCE(coordinator_orca_session_id, '')) = '${cleanSid}'`
   );
   const boundRunIds = Array.from(
     new Set(
@@ -1445,72 +1684,148 @@ export async function inspectSessionStaleCloseBlockers(
         .filter((id) => /^[a-z0-9_-]+$/i.test(id))
     )
   );
-  if (boundRunIds.length === 0) {
-    return { safeToCancelStaleTasks: false, staleTasks: [], activeBlockers };
-  }
 
-  const runInSql = boundRunIds.map((id) => `'${id}'`).join(',');
   const runHandlesSql = [
     `'orca_session_id:${cleanSid}'`,
     `'${cleanSid}'`,
     ...boundRunIds.map((id) => `'run:${id}'`),
   ].join(',');
+  const hasBoundRuns = boundRunIds.length > 0;
+  const runInSql = boundRunIds.map((id) => `'${id}'`).join(',');
 
-  const [unreadRows, awaitingReqRows, gateRows, taskRows, dcRows, wrRows] = await Promise.all([
-    queryOrcaSqliteRows(
-      'orchestration.db',
+  const [
+    unreadRows,
+    awaitingReqRows,
+    openBotReqRows,
+    automationRows,
+    gateRows,
+    pendingQThreadRows,
+    remoteDispRows,
+    remoteLinkRows,
+    remoteQRows,
+    taskRows,
+    dcRows,
+    wrRows,
+  ] = await Promise.all([
+    queryIfTablesExist(
+      ['messages'],
       `SELECT id FROM messages
        WHERE read = 0
          AND LOWER(COALESCE(to_handle, '')) IN (${runHandlesSql})
-       LIMIT 1`,
-      dbDir
+       LIMIT 1`
     ),
-    queryOrcaSqliteRows(
-      'orchestration.db',
+    queryIfTablesExist(
+      ['bot_requests'],
       `SELECT message_id FROM bot_requests
        WHERE LOWER(COALESCE(taken_by, '')) = 'session:${cleanSid}'
          AND awaiting IS NOT NULL
-       LIMIT 1`,
-      dbDir
+       LIMIT 1`
     ),
-    queryOrcaSqliteRows(
-      'orchestration.db',
-      `SELECT id, run_id, task_id FROM decision_gates
-       WHERE run_id IN (${runInSql})
-         AND LOWER(COALESCE(status, '')) = 'pending'`,
-      dbDir
+    queryIfTablesExist(
+      ['open_bot_requests'],
+      `SELECT message_id FROM open_bot_requests
+       WHERE LOWER(COALESCE(from_handle, '')) IN (${runHandlesSql})
+       LIMIT 1`
     ),
-    queryOrcaSqliteRows(
-      'orchestration.db',
-      `SELECT id, run_id, status FROM tasks
-       WHERE run_id IN (${runInSql})
-         AND LOWER(COALESCE(status, '')) NOT IN ('completed', 'failed', 'cancelled', 'canceled')`,
-      dbDir
+    queryIfTablesExist(
+      ['bot_conversation_acts_for'],
+      `SELECT automation_id FROM bot_conversation_acts_for
+       WHERE LOWER(COALESCE(session_id, '')) = '${cleanSid}'
+         AND automation_id IS NOT NULL
+         AND TRIM(automation_id) != ''
+       LIMIT 1`
     ),
-    queryOrcaSqliteRows(
-      'orchestration.db',
-      `SELECT dc.id AS id, dc.run_id AS run_id, dc.task_id AS task_id, dc.status AS status, wd.state AS wd_state
-       FROM dispatch_contexts dc
-       LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
-       WHERE dc.run_id IN (${runInSql})`,
-      dbDir
-    ),
-    queryOrcaSqliteRows(
-      'orchestration.db',
-      `SELECT wr.owner_dispatch_id AS owner_dispatch_id, wr.ownership_state AS ownership_state, wr.release_state AS release_state
-       FROM worker_terminal_resources wr
-       JOIN dispatch_contexts dc ON dc.id = wr.owner_dispatch_id OR dc.id = wr.origin_dispatch_id
-       WHERE dc.run_id IN (${runInSql})
-         AND LOWER(COALESCE(wr.ownership_state, '')) = 'owned'
-         AND LOWER(COALESCE(wr.release_state, '')) != 'released'
-       LIMIT 1`,
-      dbDir
-    ),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['decision_gates'],
+          `SELECT id, run_id, task_id FROM decision_gates
+           WHERE run_id IN (${runInSql})
+             AND LOWER(COALESCE(status, '')) = 'pending'`
+        )
+      : Promise.resolve(null),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['question_threads'],
+          `SELECT message_id FROM question_threads
+           WHERE run_id IN (${runInSql})
+             AND LOWER(COALESCE(status, '')) = 'pending'
+           LIMIT 1`
+        )
+      : Promise.resolve(null),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['remote_dispatches'],
+          `SELECT dispatch_id FROM remote_dispatches
+           WHERE run_id IN (${runInSql})
+             AND LOWER(COALESCE(status, '')) IN ('pending', 'dispatched')
+             AND COALESCE(task_settled_here, 0) = 0
+           LIMIT 1`
+        )
+      : Promise.resolve(null),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['remote_run_links', 'remote_placements'],
+          `SELECT l.conversation_id FROM remote_run_links l
+           JOIN remote_placements rp ON rp.conversation_id = l.conversation_id
+           WHERE l.run_id IN (${runInSql})
+             AND LOWER(COALESCE(l.state, '')) = 'open'
+             AND LOWER(COALESCE(rp.state, '')) = 'reserved'
+           LIMIT 1`
+        )
+      : Promise.resolve(null),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['remote_owned_questions'],
+          `SELECT message_id FROM remote_owned_questions
+           WHERE run_id IN (${runInSql})
+             AND ended IS NULL
+           LIMIT 1`
+        )
+      : Promise.resolve(null),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['tasks'],
+          `SELECT id, run_id, status FROM tasks
+           WHERE run_id IN (${runInSql})
+             AND LOWER(COALESCE(status, '')) NOT IN ('completed', 'failed', 'cancelled', 'canceled')`
+        )
+      : Promise.resolve(null),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['dispatch_contexts'],
+          existingTables.has('worker_dispatches')
+            ? `SELECT dc.id AS id, dc.run_id AS run_id, dc.task_id AS task_id, dc.status AS status, wd.state AS wd_state
+               FROM dispatch_contexts dc
+               LEFT JOIN worker_dispatches wd ON wd.dispatch_id = dc.id
+               WHERE dc.run_id IN (${runInSql})`
+            : `SELECT dc.id AS id, dc.run_id AS run_id, dc.task_id AS task_id, dc.status AS status, NULL AS wd_state
+               FROM dispatch_contexts dc
+               WHERE dc.run_id IN (${runInSql})`
+        )
+      : Promise.resolve(null),
+    hasBoundRuns
+      ? queryIfTablesExist(
+          ['worker_terminal_resources', 'dispatch_contexts'],
+          `SELECT wr.owner_dispatch_id AS owner_dispatch_id, wr.ownership_state AS ownership_state, wr.release_state AS release_state
+           FROM worker_terminal_resources wr
+           JOIN dispatch_contexts dc ON dc.id = wr.owner_dispatch_id OR dc.id = wr.origin_dispatch_id
+           WHERE dc.run_id IN (${runInSql})
+             AND LOWER(COALESCE(wr.ownership_state, '')) = 'owned'
+             AND LOWER(COALESCE(wr.release_state, '')) != 'released'
+           LIMIT 1`
+        )
+      : Promise.resolve(null),
   ]);
 
   if (unreadRows && unreadRows.length > 0) activeBlockers.push('unread_mail');
   if (awaitingReqRows && awaitingReqRows.length > 0) activeBlockers.push('awaiting_bot_request');
+  if (openBotReqRows && openBotReqRows.length > 0) activeBlockers.push('open_bot_request');
+  if (automationRows && automationRows.length > 0) activeBlockers.push('automation_chat');
   if (gateRows && gateRows.length > 0) activeBlockers.push('pending_decision_gate');
+  if (pendingQThreadRows && pendingQThreadRows.length > 0) activeBlockers.push('pending_question_thread');
+  if (remoteDispRows && remoteDispRows.length > 0) activeBlockers.push('active_remote_dispatch');
+  if (remoteLinkRows && remoteLinkRows.length > 0) activeBlockers.push('reserved_remote_placement');
+  if (remoteQRows && remoteQRows.length > 0) activeBlockers.push('open_remote_question');
   if (wrRows && wrRows.length > 0) activeBlockers.push('unreleased_worker');
 
   const dispatchesByTask = new Map<string, Array<{ isActive: boolean; isStoppedOrFailed: boolean }>>();
@@ -1563,10 +1878,15 @@ export async function inspectSessionStaleCloseBlockers(
     }
   }
 
+  const hasStaleBlockedTasks = activeBlockers.length === 0 && staleTasks.length > 0;
   return {
-    safeToCancelStaleTasks: activeBlockers.length === 0 && staleTasks.length > 0,
+    safeToClose: activeBlockers.length === 0 && staleTasks.length === 0,
+    hasStaleBlockedTasks,
     staleTasks,
+    recoveryCommand: hasStaleBlockedTasks ? buildStaleTaskRecoveryCommand(staleTasks) : null,
     activeBlockers,
+    isPinnedTab: tabState.isPinned,
+    isActiveTab: tabState.isActiveTab,
   };
 }
 
@@ -1751,6 +2071,95 @@ export function resolveFocusPlan(params: {
 const LIVE_RAW_STATES = new Set(['working', 'running', 'blocked', 'waiting', 'permission']);
 
 /**
+ * Parse `orca automations list --json` items strictly using structured JSON fields,
+ * 100% aligned with Orca's `ZEo(listAutomations, botId, sessionIds)`:
+ * - `enabled === true`
+ * - `bot?.runsIn === 'chat'`
+ * - valid `bot?.chat?.sessionId`
+ * Separates one-shot active Waits (`once != null`) from recurring chat-bound automations (`once == null`).
+ */
+export function parseSessionAutomationsMap(
+  automations: readonly unknown[] | null | undefined
+): Map<string, SessionAutomationBinding> {
+  const bySid = new Map<string, SessionAutomationBinding>();
+  if (!Array.isArray(automations) || automations.length === 0) return bySid;
+
+  for (const raw of automations) {
+    if (!raw || typeof raw !== 'object') continue;
+    const a = raw as {
+      id?: unknown;
+      name?: unknown;
+      enabled?: unknown;
+      once?: { by?: unknown; at?: unknown } | null;
+      nextRunAt?: unknown;
+      rrule?: unknown;
+      bot?: {
+        botId?: unknown;
+        runsIn?: unknown;
+        chat?: { sessionId?: unknown; title?: unknown } | null;
+      } | null;
+    };
+    if (a.enabled !== true) continue;
+    if (typeof a.bot?.runsIn !== 'string' || a.bot.runsIn.trim().toLowerCase() !== 'chat') continue;
+    const sid = normalizeSessionUuid(typeof a.bot?.chat?.sessionId === 'string' ? a.bot.chat.sessionId : null);
+    if (!sid) continue;
+
+    const id = typeof a.id === 'string' ? a.id.trim() : '';
+    const name = typeof a.name === 'string' ? a.name.trim() : '';
+    const isOnceWait = Boolean(a.once && typeof a.once === 'object');
+    const rawTrigger = isOnceWait
+      ? (a.once?.by ?? a.once?.at ?? a.nextRunAt)
+      : a.nextRunAt;
+    const numTrigger = typeof rawTrigger === 'number' ? rawTrigger : Number(rawTrigger);
+    const triggerAt = Number.isFinite(numTrigger) && numTrigger > 0 ? numTrigger : null;
+    const rrule = typeof a.rrule === 'string' && a.rrule.trim() ? a.rrule.trim() : null;
+
+    const item: ScheduledWaitItem = {
+      id,
+      name: name || (isOnceWait ? '定时等待任务' : '自动化任务'),
+      kind: isOnceWait ? 'once_wait' : 'recurring',
+      triggerAt,
+      rrule,
+    };
+
+    let binding = bySid.get(sid);
+    if (!binding) {
+      binding = {
+        enabledAutomations: [],
+        activeWaits: [],
+        nextWaitAt: null,
+        primaryWaitName: null,
+      };
+      bySid.set(sid, binding);
+    }
+    binding.enabledAutomations.push(item);
+    if (isOnceWait) {
+      binding.activeWaits.push(item);
+    }
+  }
+
+  for (const binding of bySid.values()) {
+    binding.activeWaits.sort((x, y) => {
+      const tx = x.triggerAt ?? Number.MAX_SAFE_INTEGER;
+      const ty = y.triggerAt ?? Number.MAX_SAFE_INTEGER;
+      return tx - ty || x.name.localeCompare(y.name);
+    });
+    binding.enabledAutomations.sort((x, y) => {
+      if (x.kind !== y.kind) return x.kind === 'once_wait' ? -1 : 1;
+      const tx = x.triggerAt ?? Number.MAX_SAFE_INTEGER;
+      const ty = y.triggerAt ?? Number.MAX_SAFE_INTEGER;
+      return tx - ty || x.name.localeCompare(y.name);
+    });
+    if (binding.activeWaits.length > 0) {
+      binding.nextWaitAt = binding.activeWaits[0].triggerAt;
+      binding.primaryWaitName = binding.activeWaits[0].name;
+    }
+  }
+
+  return bySid;
+}
+
+/**
  * Single source of truth for non-Home session closability across list classification,
  * close strategy routing, single close (`closeOne`), and batch close (`closeAllClosable` / `clearRead`).
  */
@@ -1762,6 +2171,10 @@ export function evaluateEntryCloseGuard(
     bucket: BucketKind;
     rawState?: string | null;
     hasPendingDecisionGate?: boolean;
+    hasActiveWait?: boolean;
+    hasEnabledAutomation?: boolean;
+    waitName?: string | null;
+    staleBlockedTasks?: readonly StaleOrchestrationTask[] | null;
   },
   options?: { allowInterrupted?: boolean }
 ): EntryCloseGuardResult {
@@ -1771,12 +2184,29 @@ export function evaluateEntryCloseGuard(
   if (entry.waitingOnChildren || entry.hasPendingDecisionGate) {
     return { allowed: false, reason: '该对话仍在等待子任务回流或决策审批，已禁止关闭' };
   }
+  if (entry.hasActiveWait || entry.bucket === 'scheduled_wait') {
+    const label = entry.waitName ? `（${entry.waitName}）` : '';
+    return { allowed: false, reason: `该对话存在启用中的定时等待任务${label}，已禁止关闭` };
+  }
+  if (entry.hasEnabledAutomation || entry.bucket === 'automation_bound') {
+    return { allowed: false, reason: '该对话绑定了启用中的 Orca 自动化任务，已禁止关闭' };
+  }
   if (entry.itemStatus === 'needs_you' || entry.itemStatus === 'waiting') {
     return { allowed: false, reason: '该对话关联未完成的待办/Item，请先处理后再关闭' };
   }
   const normRaw = (entry.rawState || '').trim().toLowerCase();
   if (normRaw && LIVE_RAW_STATES.has(normRaw)) {
     return { allowed: false, reason: '该对话当前正在运行或等待确认，已禁止关闭' };
+  }
+  if (entry.bucket === 'stale_task_blocked' || (Array.isArray(entry.staleBlockedTasks) && entry.staleBlockedTasks.length > 0)) {
+    const tasks = entry.staleBlockedTasks || [];
+    const detail = tasks.length > 0
+      ? `（${tasks.map((t) => `${t.taskId} / ${t.runId}`).join('，')}）`
+      : '';
+    return {
+      allowed: false,
+      reason: `该对话存在已停止但未取消的残留任务${detail}，受 Orca 权限边界限制插件无法代取消，请复制终端恢复命令执行后再关闭`,
+    };
   }
   const allowInterrupted = options?.allowInterrupted ?? true;
   const allowedBucket =
@@ -1797,6 +2227,10 @@ export function resolveEntryCloseStrategy(params: {
   rawState?: string | null;
   waitingOnChildren: boolean;
   hasPendingDecisionGate?: boolean;
+  hasActiveWait?: boolean;
+  hasEnabledAutomation?: boolean;
+  waitName?: string | null;
+  staleBlockedTasks?: readonly StaleOrchestrationTask[] | null;
   itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
   sessionId: string | null;
   botName: string | null;
@@ -1813,6 +2247,8 @@ export function resolveEntryCloseStrategy(params: {
     if (
       params.waitingOnChildren ||
       params.hasPendingDecisionGate ||
+      params.hasActiveWait ||
+      params.bucket === 'scheduled_wait' ||
       params.itemStatus === 'needs_you' ||
       params.itemStatus === 'waiting' ||
       (normRaw && LIVE_RAW_STATES.has(normRaw))
@@ -1828,6 +2264,12 @@ export function resolveEntryCloseStrategy(params: {
       return 'home_reset_native';
     }
     return 'none';
+  }
+  if (
+    params.bucket === 'stale_task_blocked' ||
+    (Array.isArray(params.staleBlockedTasks) && params.staleBlockedTasks.length > 0 && params.bucket === 'closable')
+  ) {
+    return 'stale_task_blocked';
   }
   if (!evaluateEntryCloseGuard(params, { allowInterrupted: true }).allowed) {
     return 'none';
@@ -1862,159 +2304,336 @@ export function resolveEntryCloseStrategy(params: {
   return 'manual_only';
 }
 
-export function isViewingRefusalReason(reason: string | null | undefined): boolean {
-  if (!reason) return false;
-  return /(looking at|someone is viewing|currently viewing|currently open in|active tab)/i.test(reason);
-}
+export const ORCA_CALLER_IDENTITY_ENV_KEYS: readonly string[] = [
+  'ORCA_TERMINAL_HANDLE',
+  'ORCA_SESSION_ID',
+  'ORCA_AGENT_SESSION_ID',
+  'ORCA_PANE_KEY',
+  'ORCA_AGENT_PANE',
+  'ORCA_TAB_ID',
+  'ORCA_AGENT_LAUNCH_TOKEN',
+  'ORCA_AGENT_LAUNCH',
+  'ORCA_AGENT_SESSION_SPAWN_TOKEN',
+  'ORCA_AGENT_SESSION_TOOL_TOKEN',
+  'ORCA_BOT_TOOLS_TOKEN',
+  'ORCA_MCP_TOKEN',
+  'ORCA_ORCHESTRATION_COMPATIBILITY_HOST_KIND',
+  'ORCA_ORCHESTRATION_COMPATIBILITY_HOST_ID',
+  'ORCA_ORCHESTRATION_COMPATIBILITY_HOST_INCARNATION',
+  'ORCA_ORCHESTRATION_COMPATIBILITY_ATTACHMENT',
+];
 
-export function isPotentiallyStaleTaskRefusalReason(reason: string | null | undefined): boolean {
-  const r = (reason || '').trim();
-  if (!r) return false;
-  if (
-    /home chat|asking from|open items?|unread mail|\bmail\b|automation|slack|linear|github|another app|external|group|teammate|has no chat|not found/i.test(r) ||
-    isViewingRefusalReason(r)
-  ) {
-    return false;
+const ORCA_CALLER_IDENTITY_ENV_SET = new Set(ORCA_CALLER_IDENTITY_ENV_KEYS.map((k) => k.toUpperCase()));
+
+/**
+ * Strip Orca terminal/session caller attestation env vars from child CLI processes
+ * so plugin subprocess calls never inherit ambient caller identity bindings.
+ */
+export function sanitizeOrcaCallerIdentityEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const clean: NodeJS.ProcessEnv = {};
+  for (const [key, val] of Object.entries(env)) {
+    if (ORCA_CALLER_IDENTITY_ENV_SET.has(key.toUpperCase())) continue;
+    clean[key] = val;
   }
-  return /working|running|in progress|waits? for|\btasks?\b|\bworkers?\b|orchestration/i.test(r);
+  return clean;
 }
 
+/**
+ * Map structured DB blocker codes (from `inspectSessionStaleCloseBlockers`, aligned with Orca FIT+WIT + profile-state)
+ * to precise Chinese explanations — zero regex guessing on Orca's English refusal text.
+ */
+export function formatStructuredCloseBlockersReason(
+  activeBlockers: readonly string[],
+  staleTasks?: readonly StaleOrchestrationTask[] | null
+): string {
+  const labels: string[] = [];
+  const pushUnique = (label: string) => {
+    if (!labels.includes(label)) labels.push(label);
+  };
+
+  for (const raw of activeBlockers) {
+    const code = (raw || '').trim();
+    if (!code) continue;
+    if (code === 'pinned_tab') {
+      pushUnique('标签已固定（Pinned），请先取消固定');
+    } else if (code === 'live_turn_open') {
+      pushUnique('仍有进行中的回复轮次');
+    } else if (code === 'open_bot_item') {
+      pushUnique('关联未完成的待办/Item');
+    } else if (code === 'unread_mail') {
+      pushUnique('存在未读的跨 Bot 消息');
+    } else if (code === 'awaiting_bot_request') {
+      pushUnique('存在等待答复的跨 Bot 请求');
+    } else if (code === 'open_bot_request') {
+      pushUnique('存在尚未收回的对外 Bot 请求');
+    } else if (code === 'active_scheduled_wait') {
+      pushUnique('存在启用中的定时等待任务');
+    } else if (code === 'automation_chat') {
+      pushUnique('绑定了启用中的 Orca 自动化任务');
+    } else if (code === 'pending_question_thread') {
+      pushUnique('存在待回复的提问线程');
+    } else if (code === 'pending_decision_gate') {
+      pushUnique('存在待决决策门（Decision Gate）');
+    } else if (code === 'active_dispatch') {
+      pushUnique('存在运行中的 Worker 调度');
+    } else if (code === 'unreleased_worker') {
+      pushUnique('存在尚未释放的 Worker 终端');
+    } else if (code === 'active_remote_dispatch') {
+      pushUnique('存在运行中的远端 Worker 调度');
+    } else if (code === 'reserved_remote_placement') {
+      pushUnique('存在远端预留中的调度资源');
+    } else if (code === 'open_remote_question') {
+      pushUnique('存在未结束的远端提问');
+    } else if (code.startsWith('task_dispatched:')) {
+      pushUnique('存在已派发未结束的编排任务');
+    } else if (code.startsWith('open_task:')) {
+      pushUnique('存在未结束的编排任务');
+    }
+  }
+
+  if (labels.length > 0) {
+    return `该对话${labels.join('、')}，暂不可关闭`;
+  }
+  if (Array.isArray(staleTasks) && staleTasks.length > 0) {
+    const taskDesc = staleTasks.map((t) => `${t.taskId} / ${t.runId}`).join('，');
+    return `该对话存在已停止但未取消的残留任务（${taskDesc}），受 Orca 权限边界限制插件无法代取消，请复制终端恢复命令执行后再关闭`;
+  }
+  return 'Orca 保护策略阻止关闭该对话';
+}
+
+/**
+ * Pure display-only fallback translation for UI/identity/policy refusal strings returned by
+ * Orca's `bots.chats.close` (which returns `{ status: "refused", reason: string }` without a
+ * structured error code) ONLY AFTER structured DB inspection reports zero blockers and zero
+ * stale tasks. NEVER used for flow control, retries, remediation, or state classification.
+ */
 export function translateBotChatCloseReason(reason: string | null | undefined): string {
   const r = (reason || '').trim();
   if (!r) return 'Orca 保护策略阻止关闭该对话';
   if (/home chat/i.test(r)) return '这是 Bot 主入口（Home Chat），不可关闭';
   if (/asking from/i.test(r)) return '当前正从该对话发起请求，不可关闭';
-  if (isViewingRefusalReason(r)) return '当前正停留在该对话标签中，请先切到其他标签再关闭';
-  if (/open items?|item/i.test(r)) return '该对话关联未完成的待办/Item，请先结束 Item 后再关闭';
-  if (/\bworkers?\b/i.test(r)) return '该对话仍有运行中或未释放的 Worker，暂不可关闭';
-  if (/\btasks?\b|orchestration/i.test(r)) return '该对话关联未结束的编排任务，暂不可关闭';
-  if (/working|running|in progress|waits? for/i.test(r)) return '该对话仍在运行或等待回复，已禁止关闭';
-  if (/unread mail|mail/i.test(r)) return '该对话仍有未读的跨 Bot 消息，暂不可关闭';
-  if (/automation/i.test(r)) return '该对话绑定了 Orca 自动化任务，不可关闭';
+  if (/looking at|someone is viewing|currently viewing/i.test(r)) {
+    return '当前正停留在该对话标签中，请先切到其他标签再关闭';
+  }
   if (/slack|linear|github|another app|external/i.test(r)) return '该对话绑定了外部应用会话，不可关闭';
   if (/group/i.test(r)) return '群聊会话不可通过此处关闭';
   if (/teammate/i.test(r)) return '其他成员的会话不可关闭';
   if (/has no chat|not found/i.test(r)) return '该对话不属于该 Bot 的聊天列表（可能已归档或属于独立工作区）';
-  return r;
+  if (/work to continue after a restart/i.test(r)) return '该对话含重启待续任务，暂不可关闭';
+  if (/changed while it was being closed|cannot tell yet|could not close/i.test(r)) {
+    return '对话状态正在变化，请稍后重试关闭';
+  }
+  return 'Orca 保护策略阻止关闭该对话（请检查会话状态或进入标签手动关闭）';
 }
 
-export async function remediateStaleTasksForBotChatClose(params: {
-  bin: string;
-  botName: string;
-  sessionId: string;
-  rawRefusalReason: string;
-  dbDir?: string;
-  runCli?: (args: string[], timeoutMs?: number) => Promise<{ stdout: string }>;
-  sleepMs?: (ms: number) => Promise<void>;
-}): Promise<{
-  remediated: boolean;
-  closed: boolean;
-  cancelledTaskIds: string[];
-  errorMessage?: string;
+/**
+ * Native Bot Chat Closer (Orca 1.4+):
+ * Uses official `orca bot chats close <chat-id>... --bot <botName> --json` (up to 100 IDs per call).
+ * 100% structured DB fact-driven refusal diagnosis — ZERO regex matching on Orca's English refusal text for flow control:
+ * 1. On ANY refusal, runs read-only `inspectSessionStaleCloseBlockers` (covering `profile-state.db`,
+ *    `agent-session-domain.db`, `bot-items.sqlite`, and all `orchestration.db` FIT+WIT tables).
+ * 2. If `profile-state.db` proves the session is currently the active tab AND has zero DB blockers / zero stale tasks,
+ *    shifts focus to the Bot's Home Chat and retries `orca bot chats close` once natively.
+ * 3. Otherwise maps exact Chinese explanation from structured `activeBlockers` or `staleTasks` (Plan A recovery hint),
+ *    falling back to pure display-only `translateBotChatCloseReason` only when DB reports zero blockers.
+ */
+export async function closeBotChatsNative(
+  bin: string,
+  botName: string,
+  sessionIds: string[],
+  homeChatId?: string | null,
+  options?: {
+    dbDir?: string;
+    env?: NodeJS.ProcessEnv;
+    automationsBySid?: ReadonlyMap<string, SessionAutomationBinding> | null;
+    runCli?: (args: string[], timeoutMs?: number, env?: NodeJS.ProcessEnv) => Promise<{ stdout: string }>;
+    sleepMs?: (ms: number) => Promise<void>;
+  }
+): Promise<{
+  closedIds: Set<string>;
+  refused: Map<string, string>;
+  unsupportedCommand: boolean;
+  focusShifted: boolean;
+  initialRefusals: Map<string, string>;
+  staleBlockedTasksBySid: Map<string, StaleOrchestrationTask[]>;
+  error?: string;
 }> {
-  const cleanSid = normalizeSessionUuid(params.sessionId);
-  if (!cleanSid || !isPotentiallyStaleTaskRefusalReason(params.rawRefusalReason)) {
-    return { remediated: false, closed: false, cancelledTaskIds: [] };
+  const cleanSids = Array.from(
+    new Set(sessionIds.map((s) => normalizeSessionUuid(s)).filter((s): s is string => Boolean(s)))
+  );
+  const closedIds = new Set<string>();
+  const refused = new Map<string, string>();
+  const initialRefusals = new Map<string, string>();
+  const staleBlockedTasksBySid = new Map<string, StaleOrchestrationTask[]>();
+  if (!bin || !botName || cleanSids.length === 0) {
+    return {
+      closedIds,
+      refused,
+      unsupportedCommand: false,
+      focusShifted: false,
+      initialRefusals,
+      staleBlockedTasksBySid,
+      error: '缺少 Bot 名称或会话 ID',
+    };
   }
 
-  const check = await inspectSessionStaleCloseBlockers(cleanSid, params.dbDir);
-  if (!check.safeToCancelStaleTasks || check.staleTasks.length === 0) {
-    return { remediated: false, closed: false, cancelledTaskIds: [] };
-  }
-
+  const cleanEnv = sanitizeOrcaCallerIdentityEnv(options?.env ?? process.env);
   const execCli =
-    params.runCli ||
-    (async (args: string[], timeoutMs = 8000) => {
-      const { stdout } = await execFileAsync(params.bin, args, {
+    options?.runCli ||
+    (async (args: string[], timeoutMs = 10000, env = cleanEnv) => {
+      const { stdout } = await execFileAsync(bin, args, {
         timeout: timeoutMs,
         maxBuffer: 4 * 1024 * 1024,
+        env,
       });
       return { stdout };
     });
-  const wait = params.sleepMs || ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const wait = options?.sleepMs || ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
-  const cancelledTaskIds: string[] = [];
-  for (const t of check.staleTasks) {
+  const UNSUPPORTED_CMD_CODES = new Set(['unknown_command', 'command_not_found']);
+
+  const runChunk = async (chunk: string[]): Promise<{
+    parsed: ReturnType<typeof parseBotChatsCloseOutput> | null;
+    unsupported: boolean;
+    rawError?: string;
+  }> => {
+    const chatArgs = chunk.map((sid) => `chat:${sid}`);
     try {
       const { stdout } = await execCli(
-        [
-          'orchestration',
-          'task-update',
-          '--id',
-          t.taskId,
-          '--run',
-          t.runId,
-          '--from',
-          `orca_session_id:${cleanSid}`,
-          '--status',
-          'failed',
-          '--result',
-          'cancelled',
-          '--json',
-        ],
-        6000
+        ['bot', 'chats', 'close', ...chatArgs, '--bot', botName, '--json'],
+        10000,
+        cleanEnv
       );
-      const parsed = JSON.parse(stdout || '{}') as { ok?: boolean; error?: { message?: string } };
-      if (parsed && parsed.ok === false) {
-        return {
-          remediated: true,
-          closed: false,
-          cancelledTaskIds,
-          errorMessage: `该对话存在已停止但未取消的残留任务（${t.taskId}），自动清理失败：${parsed.error?.message || 'task-update 返回失败'}`,
-        };
-      }
-      cancelledTaskIds.push(t.taskId);
+      const parsed = parseBotChatsCloseOutput(stdout, chunk);
+      const unsupported = !parsed.ok && Boolean(parsed.errorCode && UNSUPPORTED_CMD_CODES.has(parsed.errorCode));
+      return { parsed, unsupported, rawError: parsed.errorMessage };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const e = err as { stdout?: string; stderr?: string; message?: string };
+      const stdout = (e.stdout || '').trim();
+      if (stdout.startsWith('{')) {
+        const parsed = parseBotChatsCloseOutput(stdout, chunk);
+        const unsupported = !parsed.ok && Boolean(parsed.errorCode && UNSUPPORTED_CMD_CODES.has(parsed.errorCode));
+        return { parsed, unsupported, rawError: parsed.errorMessage };
+      }
+      return { parsed: null, unsupported: false, rawError: e.stderr?.trim() || e.message || String(err) };
+    }
+  };
+
+  const refusedRawReasons = new Map<string, string>();
+  let focusShifted = false;
+  for (let i = 0; i < cleanSids.length; i += 100) {
+    const chunk = cleanSids.slice(i, i + 100);
+    const res = await runChunk(chunk);
+    if (res.unsupported) {
       return {
-        remediated: true,
-        closed: false,
-        cancelledTaskIds,
-        errorMessage: `该对话存在已停止但未取消的残留任务（${t.taskId}），自动清理失败：${msg}`,
+        closedIds,
+        refused,
+        unsupportedCommand: true,
+        focusShifted,
+        initialRefusals,
+        staleBlockedTasksBySid,
+        error: res.rawError,
       };
+    }
+    if (!res.parsed) {
+      for (const sid of chunk) refused.set(sid, res.rawError || '执行 orca bot chats close 失败');
+      continue;
+    }
+    if (!res.parsed.ok && res.parsed.closedIds.size === 0 && res.parsed.refused.size === 0) {
+      for (const sid of chunk) refused.set(sid, res.parsed.errorMessage || '关闭失败');
+      continue;
+    }
+    for (const id of res.parsed.closedIds) closedIds.add(id);
+    for (const [id, reason] of res.parsed.refused.entries()) {
+      initialRefusals.set(id, reason);
+      refusedRawReasons.set(id, reason);
     }
   }
 
-  await wait(120);
-  try {
-    const { stdout } = await execCli(
-      ['bot', 'chats', 'close', `chat:${cleanSid}`, '--bot', params.botName, '--json'],
-      10000
-    );
-    const parsed = parseBotChatsCloseOutput(stdout, [cleanSid]);
-    if (parsed.closedIds.has(cleanSid)) {
-      return { remediated: true, closed: true, cancelledTaskIds };
+  // Classify every refusal strictly via structured DB + automations inspection (ZERO regex gating on refusal text)
+  const activeTabRetryIds: string[] = [];
+  for (const [sid, rawReason] of refusedRawReasons.entries()) {
+    if (closedIds.has(sid)) continue;
+    const check = await inspectSessionStaleCloseBlockers(sid, options?.dbDir);
+    const autoBinding = options?.automationsBySid?.get(sid);
+    const mergedBlockers = [...check.activeBlockers];
+    if (autoBinding && autoBinding.activeWaits.length > 0 && !mergedBlockers.includes('active_scheduled_wait')) {
+      mergedBlockers.push('active_scheduled_wait');
+    } else if (autoBinding && autoBinding.enabledAutomations.length > 0 && !mergedBlockers.includes('automation_chat')) {
+      mergedBlockers.push('automation_chat');
     }
-    const retryReason = parsed.refused.get(cleanSid) || parsed.errorMessage || params.rawRefusalReason;
-    return {
-      remediated: true,
-      closed: false,
-      cancelledTaskIds,
-      errorMessage: translateBotChatCloseReason(retryReason),
-    };
-  } catch (err) {
-    const e = err as { stdout?: string; stderr?: string; message?: string };
-    const stdout = (e.stdout || '').trim();
-    if (stdout.startsWith('{')) {
-      const parsed = parseBotChatsCloseOutput(stdout, [cleanSid]);
-      if (parsed.closedIds.has(cleanSid)) {
-        return { remediated: true, closed: true, cancelledTaskIds };
-      }
-      const retryReason = parsed.refused.get(cleanSid) || parsed.errorMessage || params.rawRefusalReason;
-      return {
-        remediated: true,
-        closed: false,
-        cancelledTaskIds,
-        errorMessage: translateBotChatCloseReason(retryReason),
-      };
+    if (mergedBlockers.length > 0) {
+      refused.set(sid, formatStructuredCloseBlockersReason(mergedBlockers));
+    } else if (check.hasStaleBlockedTasks) {
+      staleBlockedTasksBySid.set(sid, check.staleTasks);
+      refused.set(sid, formatStructuredCloseBlockersReason([], check.staleTasks));
+    } else if (check.isActiveTab) {
+      activeTabRetryIds.push(sid);
+    } else {
+      refused.set(sid, translateBotChatCloseReason(rawReason));
     }
-    return {
-      remediated: true,
-      closed: false,
-      cancelledTaskIds,
-      errorMessage: e.stderr?.trim() || e.message || translateBotChatCloseReason(params.rawRefusalReason),
-    };
   }
+
+  // If `profile-state.db` proves a refused chat is currently the active tab (and has zero DB blockers / stale tasks),
+  // shift focus to the Bot's Home Chat and retry `orca bot chats close` once natively.
+  if (activeTabRetryIds.length > 0) {
+    const cleanHome = normalizeSessionUuid(homeChatId || null);
+    let shifted = false;
+    if (cleanHome) {
+      try {
+        await execCli(
+          ['bot', 'chats', 'open', `chat:${cleanHome}`, '--bot', botName, '--focus', '--json'],
+          5000,
+          cleanEnv
+        );
+        await wait(180);
+        shifted = true;
+        focusShifted = true;
+      } catch {
+        shifted = false;
+      }
+    }
+    if (shifted) {
+      const retryRes = await runChunk(activeTabRetryIds);
+      if (retryRes.parsed) {
+        for (const id of retryRes.parsed.closedIds) {
+          closedIds.add(id);
+          refused.delete(id);
+        }
+        for (const [id, reason] of retryRes.parsed.refused.entries()) {
+          initialRefusals.set(id, reason);
+          const postCheck = await inspectSessionStaleCloseBlockers(id, options?.dbDir);
+          if (postCheck.activeBlockers.length > 0) {
+            refused.set(id, formatStructuredCloseBlockersReason(postCheck.activeBlockers));
+          } else if (postCheck.hasStaleBlockedTasks) {
+            staleBlockedTasksBySid.set(id, postCheck.staleTasks);
+            refused.set(id, formatStructuredCloseBlockersReason([], postCheck.staleTasks));
+          } else if (postCheck.isActiveTab) {
+            refused.set(id, '当前正停留在该对话标签中，请先切到其他标签再关闭');
+          } else {
+            refused.set(id, translateBotChatCloseReason(reason));
+          }
+        }
+      } else {
+        for (const id of activeTabRetryIds) {
+          refused.set(id, '当前正停留在该对话标签中，切走后再试');
+        }
+      }
+    } else {
+      for (const id of activeTabRetryIds) {
+        refused.set(id, '当前正停留在该对话标签中，请先切到其他标签再关闭');
+      }
+    }
+  }
+
+  return {
+    closedIds,
+    refused,
+    unsupportedCommand: false,
+    focusShifted,
+    initialRefusals,
+    staleBlockedTasksBySid,
+  };
 }
 
 export function parseBotChatsCloseOutput(
@@ -2024,12 +2643,11 @@ export function parseBotChatsCloseOutput(
   ok: boolean;
   closedIds: Set<string>;
   refused: Map<string, string>;
-  viewingRefusedIds: Set<string>;
+  errorCode?: string;
   errorMessage?: string;
 } {
   const closedIds = new Set<string>();
   const refused = new Map<string, string>();
-  const viewingRefusedIds = new Set<string>();
   try {
     const parsed = JSON.parse(stdout) as {
       ok?: boolean;
@@ -2048,7 +2666,7 @@ export function parseBotChatsCloseOutput(
         ok: false,
         closedIds,
         refused,
-        viewingRefusedIds,
+        errorCode: typeof parsed?.error?.code === 'string' ? parsed.error.code.trim().toLowerCase() : undefined,
         errorMessage: parsed?.error?.message || 'orca bot chats close 返回失败',
       };
     }
@@ -2062,9 +2680,6 @@ export function parseBotChatsCloseOutput(
       } else {
         const reason = typeof row.reason === 'string' ? row.reason : '';
         refused.set(sid, reason);
-        if (isViewingRefusalReason(reason)) {
-          viewingRefusedIds.add(sid);
-        }
       }
     }
     // If Orca returned ok: true with an empty rows array, treat none as closed unless confirmed
@@ -2074,13 +2689,12 @@ export function parseBotChatsCloseOutput(
         if (norm) refused.set(norm, 'Orca 未返回关闭确认');
       }
     }
-    return { ok: true, closedIds, refused, viewingRefusedIds };
+    return { ok: true, closedIds, refused };
   } catch (err) {
     return {
       ok: false,
       closedIds,
       refused,
-      viewingRefusedIds,
       errorMessage: err instanceof Error ? err.message : String(err),
     };
   }
@@ -2137,6 +2751,7 @@ export default function activate(orca: OrcaWorkerApi) {
   const originBirthCache = new Map<string, { envelope: SessionBirthEnvelope; fetchedAt: number }>();
   const proseFallbackCache = new Map<string, { fetchedAt: number; text: string }>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
+  let automationsCache: { fetchedAt: number; bySid: Map<string, SessionAutomationBinding> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
   const transcriptTokenCache = new TranscriptTokenCache(256);
   let lastOpenAgentsMap: Map<string, OpenAgentItem> | null = null;
@@ -2157,7 +2772,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.16.3';
+  const PLUGIN_VERSION = '2.16.4';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -2166,9 +2781,11 @@ export default function activate(orca: OrcaWorkerApi) {
       needsYou: 0,
       working: 0,
       waiting: 0,
+      scheduledWait: 0,
       closable: 0,
       closableDirect: 0,
       closableHomes: 0,
+      staleTaskBlocked: 0,
       justCompleted: 0,
       homeIdle: 0,
       totalBots: 0,
@@ -2558,10 +3175,9 @@ export default function activate(orca: OrcaWorkerApi) {
       };
       const msgs = parsed?.result?.messages || [];
       const repliedIds = new Set<string>();
-      const cancelledPairs = new Set<string>();
       const originByChildSid = new Map<string, string>();
 
-      // Inbox returns newest-first; scan oldest-first for true origin & cancellation tracking
+      // Inbox returns newest-first; scan oldest-first strictly using structured requestId / handled fields
       const chronological = [...msgs].reverse();
       for (const m of chronological) {
         const reqId = m?.payload?.requestId;
@@ -2572,10 +3188,6 @@ export default function activate(orca: OrcaWorkerApi) {
           const typ = (m?.type || '').toLowerCase();
           if ((typ === 'question' || typ === 'handoff') && !originByChildSid.has(toSid)) {
             originByChildSid.set(toSid, fromSid);
-          }
-          const subjBody = `${m?.subject || ''} ${m?.body || ''}`;
-          if (typ === 'handoff' && /撤回|取消|停止|stop|cancel/i.test(subjBody)) {
-            cancelledPairs.add(`${fromSid}->${toSid}`);
           }
         }
       }
@@ -2595,7 +3207,6 @@ export default function activate(orca: OrcaWorkerApi) {
           typ === 'question' &&
           Boolean(m?.id) &&
           !repliedIds.has(m.id as string) &&
-          (!toSid || !cancelledPairs.has(`${fromSid}->${toSid}`)) &&
           (!openSids || !toSid || openSids.has(toSid));
 
         if (isUnhandled || isUnrepliedQuestion) {
@@ -2848,6 +3459,33 @@ export default function activate(orca: OrcaWorkerApi) {
     return nextByBot;
   }
 
+  async function fetchSessionAutomations(
+    cliPath: string,
+    force = false
+  ): Promise<Map<string, SessionAutomationBinding>> {
+    const now = Date.now();
+    if (!force && automationsCache && now - automationsCache.fetchedAt < AUTOMATIONS_CACHE_TTL_MS) {
+      return automationsCache.bySid;
+    }
+    const bin = resolveOrcaCli(cliPath);
+    if (!bin) return automationsCache?.bySid || new Map();
+    try {
+      const { stdout } = await execFileAsync(bin, ['automations', 'list', '--json'], {
+        timeout: 4500,
+        maxBuffer: 4 * 1024 * 1024,
+      });
+      const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { automations?: unknown[] } };
+      if (parsed?.ok && Array.isArray(parsed.result?.automations)) {
+        const bySid = parseSessionAutomationsMap(parsed.result.automations);
+        automationsCache = { fetchedAt: Date.now(), bySid };
+        return bySid;
+      }
+    } catch {
+      // Preserve previous cached automations on transient CLI error so close guards stay safe
+    }
+    return automationsCache?.bySid || new Map();
+  }
+
   async function loadJustCompleted(): Promise<void> {
     try {
       const saved = await orca.storage.get(JUST_COMPLETED_STORAGE_KEY);
@@ -2936,8 +3574,7 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   function isSystemMaintenanceChat(e: RadarEntry): boolean {
-    const t = `${e.title || ''} ${e.lastHumanPrompt || ''}`.trim();
-    return /^Tidy-up:/i.test(t) || /^memory tidy/i.test(t);
+    return Boolean(e.isAutomationChat) || e.title === 'Tidy-up';
   }
 
   async function maybeNotify(entries: RadarEntry[], settings: RadarSettings): Promise<boolean> {
@@ -2959,9 +3596,10 @@ export default function activate(orca: OrcaWorkerApi) {
         e.bucket === 'working' && !isActivelyWorkingEntry(e) ? 'waiting_parent' : e.bucket;
       lastKnownBucket.set(e.key, effectiveStateForTrack);
 
-      // If a task is working, waiting on children, needs attention, interrupted, or is a delegated/system chat, clear any stale just-completed badge
+      // If a task is working, scheduled_wait, waiting on children, needs attention, interrupted, or is a delegated/system chat, clear any stale just-completed badge
       if (
         (e.bucket === 'working' ||
+          e.bucket === 'scheduled_wait' ||
           e.bucket === 'needs_you' ||
           e.bucket === 'interrupted' ||
           e.waitingOnChildren ||
@@ -3017,7 +3655,17 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   async function updateStatusBar(snapshot: RadarSnapshot): Promise<void> {
-    const { interrupted, needsYou, working, waiting, closable, justCompleted, heavyContext, maxContextTokens } = snapshot.counts;
+    const {
+      interrupted,
+      needsYou,
+      working,
+      waiting,
+      scheduledWait = 0,
+      closable,
+      justCompleted,
+      heavyContext,
+      maxContextTokens,
+    } = snapshot.counts;
     const now = Date.now();
     const freshJustDone = snapshot.entries.filter((e) => {
       if (e.bucket !== 'just_done') return false;
@@ -3037,6 +3685,8 @@ export default function activate(orca: OrcaWorkerApi) {
       text = closable > 0 ? `${working} 工作中 · ${closable} 可清理` : `${working} 工作中`;
     } else if (waiting > 0) {
       text = `${waiting} 等待回流`;
+    } else if (scheduledWait > 0) {
+      text = `${scheduledWait} 定时等待`;
     } else if (closable > 0) {
       text = `${closable} 可清理`;
     }
@@ -3046,7 +3696,8 @@ export default function activate(orca: OrcaWorkerApi) {
         ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
         : '';
     const waitTip = waiting > 0 ? ` | 等待回流: ${waiting}` : '';
-    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip} | 未读完成: ${justCompleted} | 可清理: ${closable}${ctxTip}（点击刷新）`;
+    const schedTip = scheduledWait > 0 ? ` | 定时等待: ${scheduledWait}` : '';
+    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip}${schedTip} | 未读完成: ${justCompleted} | 可清理: ${closable}${ctxTip}（点击刷新）`;
     const sbKey = `${text}|${tooltip}`;
     if (sbKey === lastStatusBarKey) return;
     lastStatusBarKey = sbKey;
@@ -3062,7 +3713,7 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function doRefresh(forceItems = false): Promise<RadarSnapshot> {
     const settings = await readSettings();
-    const [wsResult, psResult, openAgentsMap, openTabsResult] = await Promise.all([
+    const [wsResult, psResult, openAgentsMap, openTabsResult, sessionAutomationsMap] = await Promise.all([
       orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({
         workspaces: [],
         truncated: false,
@@ -3070,6 +3721,7 @@ export default function activate(orca: OrcaWorkerApi) {
       fetchWorktreePs(settings.orcaCliPath),
       fetchOpenAgents(settings.orcaCliPath),
       fetchAuthoritativeOpenTabs(),
+      fetchSessionAutomations(settings.orcaCliPath, forceItems),
     ]);
 
     const psByPath = new Map<string, PsWorktree>();
@@ -3684,12 +4336,14 @@ export default function activate(orca: OrcaWorkerApi) {
         globalSeenSessions.add(sid);
 
         const isHome = Boolean(chatMeta?.home);
+        const tabRec = openTabsResult.tabsBySid.get(sid) || openTabsResult.liveBgBySid.get(sid);
         const rawState = (oa.state || 'done').toLowerCase();
         const rawLastMsg = oa.lastAssistantMessage || chatMeta?.lastSaid || null;
         const lastMsg = cleanSnippet(rawLastMsg);
+        const turnOutcome = chatMeta?.lastTurn?.outcome || tabRec?.lastTurnOutcome || null;
         const interruptReason = detectInterruptReason({
           rawState,
-          outcome: null,
+          outcome: turnOutcome,
           interrupted: false,
           lastMessage: lastMsg,
           rawLastMessage: rawLastMsg,
@@ -3731,7 +4385,7 @@ export default function activate(orca: OrcaWorkerApi) {
           title: rawTitle,
           bucket,
           rawState,
-          outcome: null,
+          outcome: turnOutcome,
           interruptReason,
           justCompletedAt: justCompletedMap[key] || null,
           waitingOnChildren: false,
@@ -3925,6 +4579,10 @@ export default function activate(orca: OrcaWorkerApi) {
       const isBotFolder = Boolean(e.isBotFolder ?? (e.isBot || botFolderWorkspaceIds.has(e.workspaceId)));
       e.isBotFolder = isBotFolder;
       e.hasPendingDecisionGate = Boolean(lin?.hasPendingDecisionGate);
+      e.isAutomationChat = Boolean(lin?.isAutomationChat);
+      const staleTasks = lin?.staleStoppedTasks && lin.staleStoppedTasks.length > 0 ? lin.staleStoppedTasks : null;
+      e.staleBlockedTasks = staleTasks;
+      e.staleTaskRecoveryCommand = staleTasks ? buildStaleTaskRecoveryCommand(staleTasks) : null;
       e.inTabBar = Boolean(cleanSid && openTabsResult.tabsBySid.has(cleanSid)) || Boolean(e.inTabBar);
       if (lin?.originKind === 'dispatched_worker') {
         e.originKind = 'dispatched_worker';
@@ -4107,7 +4765,41 @@ export default function activate(orca: OrcaWorkerApi) {
       entries.push(...botOnlyEntries);
     }
 
-    // Ensure delegated sub-bot chats, code workers, waiting parents, system Tidy-up chats & active/error entries never carry a stale justCompletedAt badge,
+    // Attach structured `orca automations list --json` bindings (ZEo-aligned):
+    // - Active one-shot Wait (`enabled: true && once != null`) -> `scheduled_wait` (distinct from `waitingOnChildren`!)
+    // - Recurring enabled chat-bound automation (`enabled: true && once == null`) -> blocks `closable` (`automation_bound`)
+    for (const e of entries) {
+      const cleanSid = normalizeSessionUuid(e.sessionId);
+      const binding = cleanSid ? sessionAutomationsMap.get(cleanSid) : undefined;
+      if (binding && binding.enabledAutomations.length > 0) {
+        e.hasEnabledAutomation = true;
+        e.enabledAutomations = binding.enabledAutomations;
+        if (binding.activeWaits.length > 0) {
+          e.hasActiveWait = true;
+          e.scheduledWaits = binding.activeWaits;
+          e.waitUntilAt = binding.nextWaitAt;
+          e.waitName = binding.primaryWaitName;
+          if (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') {
+            e.bucket = 'scheduled_wait';
+            e.justCompletedAt = null;
+          }
+        } else {
+          e.hasActiveWait = false;
+          e.scheduledWaits = null;
+          e.waitUntilAt = null;
+          e.waitName = null;
+        }
+      } else {
+        e.hasEnabledAutomation = false;
+        e.hasActiveWait = false;
+        e.scheduledWaits = null;
+        e.enabledAutomations = null;
+        e.waitUntilAt = null;
+        e.waitName = null;
+      }
+    }
+
+    // Ensure delegated sub-bot chats, code workers, waiting parents, scheduled waits, system Tidy-up chats & active/error entries never carry a stale justCompletedAt badge,
     // and any unread just-completed top-level chat stays in `just_done` (NEVER `closable` until marked read!)
     for (const e of entries) {
       if (
@@ -4115,8 +4807,10 @@ export default function activate(orca: OrcaWorkerApi) {
         e.delegatedFrom ||
         e.delegatedFromSessionId ||
         e.waitingOnChildren ||
+        e.hasActiveWait ||
         isSystemMaintenanceChat(e) ||
         e.bucket === 'working' ||
+        e.bucket === 'scheduled_wait' ||
         e.bucket === 'needs_you' ||
         e.bucket === 'interrupted'
       ) {
@@ -4254,6 +4948,26 @@ export default function activate(orca: OrcaWorkerApi) {
         e.hasHomeContext = false;
       }
 
+      // Plan A & ZEo alignment:
+      // 1. Chats bound to enabled recurring automations (`ZEo`) must never enter `closable`.
+      // 2. Chats with orphaned worker-stop `blocked` tasks enter `stale_task_blocked` (`残留任务阻断`).
+      if (
+        !e.isHome &&
+        e.bucket === 'closable' &&
+        !e.waitingOnChildren &&
+        !e.hasPendingDecisionGate &&
+        e.itemStatus !== 'needs_you' &&
+        e.itemStatus !== 'waiting'
+      ) {
+        if (e.hasActiveWait) {
+          e.bucket = 'scheduled_wait';
+        } else if (e.hasEnabledAutomation) {
+          e.bucket = 'automation_bound';
+        } else if (Array.isArray(e.staleBlockedTasks) && e.staleBlockedTasks.length > 0) {
+          e.bucket = 'stale_task_blocked';
+        }
+      }
+
       // Finalize authoritative closeStrategy & worktreeTabCount AFTER all bucket/context/home transitions
       const normWsId = normalizeWorkspaceIdKey(e.workspaceId);
       const psMatch = wsById.get(e.workspaceId) ? psByPath.get(normalizeFsPath(wsById.get(e.workspaceId)?.path)) : undefined;
@@ -4278,6 +4992,10 @@ export default function activate(orca: OrcaWorkerApi) {
         rawState: e.rawState,
         waitingOnChildren: e.waitingOnChildren,
         hasPendingDecisionGate: Boolean(e.hasPendingDecisionGate),
+        hasActiveWait: Boolean(e.hasActiveWait),
+        hasEnabledAutomation: Boolean(e.hasEnabledAutomation),
+        waitName: e.waitName || null,
+        staleBlockedTasks: e.staleBlockedTasks,
         itemStatus: e.itemStatus,
         sessionId: cleanSid || null,
         botName: e.botName,
@@ -4302,7 +5020,10 @@ export default function activate(orca: OrcaWorkerApi) {
       if (e.bucket === 'needs_you') return 1;
       if (isActivelyWorkingEntry(e)) return 2;
       if (e.bucket === 'working') return 2.5;
+      if (e.bucket === 'scheduled_wait') return 2.7;
       if (e.bucket === 'just_done') return 3;
+      if (e.bucket === 'stale_task_blocked') return 3.5;
+      if (e.bucket === 'automation_bound') return 3.7;
       if (e.bucket === 'closable') return 4;
       return 5;
     };
@@ -4326,6 +5047,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const closableEntries = entries.filter((e) => e.bucket === 'closable');
     const activeWorkingCount = entries.filter(isActivelyWorkingEntry).length;
     const waitingParentCount = entries.filter((e) => e.bucket === 'working' && !isActivelyWorkingEntry(e)).length;
+    const scheduledWaitCount = entries.filter((e) => e.bucket === 'scheduled_wait').length;
 
     const snapshot: RadarSnapshot = {
       version: PLUGIN_VERSION,
@@ -4335,9 +5057,11 @@ export default function activate(orca: OrcaWorkerApi) {
         needsYou: entries.filter((e) => e.bucket === 'needs_you').length,
         working: activeWorkingCount,
         waiting: waitingParentCount,
+        scheduledWait: scheduledWaitCount,
         closable: closableEntries.length,
         closableDirect: closableEntries.filter((e) => e.canDirectClose).length,
         closableHomes: closableEntries.filter((e) => e.isHome).length,
+        staleTaskBlocked: entries.filter((e) => e.bucket === 'stale_task_blocked').length,
         justCompleted: entries.filter((e) => e.bucket === 'just_done').length,
         homeIdle: entries.filter((e) => e.bucket === 'home_idle').length,
         totalBots: botWorkspaceIds.size,
@@ -4754,148 +5478,19 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
-  /**
-   * Native Bot Chat Closer (Orca 1.4+):
-   * Uses official `orca bot chats close <chat-id>... --bot <botName> --json` (up to 100 IDs per call).
-   * Zero GUI focus hijacking, zero osascript/Cmd+W, zero macOS Accessibility permission required.
-   * If Orca refuses ONLY because the user is currently viewing that exact tab, switches focus to the Bot's
-   * Home Chat and retries `orca bot chats close` natively.
-   */
-  async function closeBotChatsNative(
+  async function closeBotChatsNativeForWorker(
     bin: string,
     botName: string,
     sessionIds: string[],
     homeChatId?: string | null
-  ): Promise<{
-    closedIds: Set<string>;
-    refused: Map<string, string>;
-    unsupportedCommand: boolean;
-    focusShifted: boolean;
-    error?: string;
-  }> {
-    const cleanSids = Array.from(
-      new Set(sessionIds.map((s) => normalizeSessionUuid(s)).filter((s): s is string => Boolean(s)))
+  ) {
+    return closeBotChatsNative(
+      bin,
+      botName,
+      sessionIds,
+      homeChatId || latestBotHomeChatIds.get(botName) || null,
+      { sleepMs: sleep, automationsBySid: automationsCache?.bySid || null }
     );
-    const closedIds = new Set<string>();
-    const refused = new Map<string, string>();
-    if (!bin || !botName || cleanSids.length === 0) {
-      return { closedIds, refused, unsupportedCommand: false, focusShifted: false, error: '缺少 Bot 名称或会话 ID' };
-    }
-
-    const runChunk = async (chunk: string[]): Promise<{
-      parsed: ReturnType<typeof parseBotChatsCloseOutput> | null;
-      unsupported: boolean;
-      rawError?: string;
-    }> => {
-      const chatArgs = chunk.map((sid) => `chat:${sid}`);
-      try {
-        const { stdout } = await execFileAsync(
-          bin,
-          ['bot', 'chats', 'close', ...chatArgs, '--bot', botName, '--json'],
-          { timeout: 10000, maxBuffer: 4 * 1024 * 1024 }
-        );
-        return { parsed: parseBotChatsCloseOutput(stdout, chunk), unsupported: false };
-      } catch (err) {
-        const e = err as { stdout?: string; stderr?: string; message?: string };
-        const stdout = (e.stdout || '').trim();
-        const combined = `${stdout}\n${e.stderr || ''}\n${e.message || ''}`;
-        if (/unknown command|did you mean/i.test(combined)) {
-          return { parsed: null, unsupported: true, rawError: combined };
-        }
-        if (stdout.startsWith('{')) {
-          return { parsed: parseBotChatsCloseOutput(stdout, chunk), unsupported: false };
-        }
-        return { parsed: null, unsupported: false, rawError: e.stderr?.trim() || e.message || String(err) };
-      }
-    };
-
-    const viewingRetryIds: string[] = [];
-    const staleTaskCandidates = new Map<string, string>();
-    let focusShifted = false;
-    for (let i = 0; i < cleanSids.length; i += 100) {
-      const chunk = cleanSids.slice(i, i + 100);
-      const res = await runChunk(chunk);
-      if (res.unsupported) {
-        return { closedIds, refused, unsupportedCommand: true, focusShifted, error: res.rawError };
-      }
-      if (!res.parsed) {
-        for (const sid of chunk) refused.set(sid, res.rawError || '执行 orca bot chats close 失败');
-        continue;
-      }
-      if (!res.parsed.ok && res.parsed.closedIds.size === 0 && res.parsed.refused.size === 0) {
-        for (const sid of chunk) refused.set(sid, res.parsed.errorMessage || '关闭失败');
-        continue;
-      }
-      for (const id of res.parsed.closedIds) closedIds.add(id);
-      for (const [id, reason] of res.parsed.refused.entries()) {
-        if (res.parsed.viewingRefusedIds.has(id)) {
-          viewingRetryIds.push(id);
-        } else {
-          refused.set(id, translateBotChatCloseReason(reason));
-          if (isPotentiallyStaleTaskRefusalReason(reason)) {
-            staleTaskCandidates.set(id, reason);
-          }
-        }
-      }
-    }
-
-    // If any chat was refused ONLY because the user is currently looking at it, shift focus to Home Chat and retry natively
-    if (viewingRetryIds.length > 0) {
-      const cleanHome = normalizeSessionUuid(homeChatId || latestBotHomeChatIds.get(botName) || null);
-      let shifted = false;
-      if (cleanHome) {
-        try {
-          await execFileAsync(
-            bin,
-            ['bot', 'chats', 'open', `chat:${cleanHome}`, '--bot', botName, '--focus', '--json'],
-            { timeout: 5000 }
-          );
-          await sleep(180);
-          shifted = true;
-          focusShifted = true;
-        } catch {
-          shifted = false;
-        }
-      }
-      if (shifted) {
-        const retryRes = await runChunk(viewingRetryIds);
-        if (retryRes.parsed) {
-          for (const id of retryRes.parsed.closedIds) closedIds.add(id);
-          for (const [id, reason] of retryRes.parsed.refused.entries()) {
-            refused.set(id, translateBotChatCloseReason(reason));
-            if (isPotentiallyStaleTaskRefusalReason(reason)) {
-              staleTaskCandidates.set(id, reason);
-            }
-          }
-        } else {
-          for (const id of viewingRetryIds) refused.set(id, '当前正停留在该对话标签中，切走后再试');
-        }
-      } else {
-        for (const id of viewingRetryIds) {
-          refused.set(id, '当前正停留在该对话标签中，请先切到其他标签再关闭');
-        }
-      }
-    }
-
-    // If a settled chat was refused only because of an orphaned `blocked` task left behind by `worker-stop`,
-    // verify zero live blockers read-only, cancel the stale task via official `orca orchestration task-update`, and retry close once.
-    for (const [sid, rawReason] of staleTaskCandidates.entries()) {
-      if (closedIds.has(sid)) continue;
-      const rem = await remediateStaleTasksForBotChatClose({
-        bin,
-        botName,
-        sessionId: sid,
-        rawRefusalReason: rawReason,
-      });
-      if (rem.closed) {
-        closedIds.add(sid);
-        refused.delete(sid);
-      } else if (rem.remediated && rem.errorMessage) {
-        refused.set(sid, rem.errorMessage);
-      }
-    }
-
-    return { closedIds, refused, unsupportedCommand: false, focusShifted };
   }
 
   /**
@@ -4984,8 +5579,16 @@ export default function activate(orca: OrcaWorkerApi) {
       if (!parsed?.ok) {
         return { ok: false, fallbackToWorktreeGui: true, error: parsed?.error?.message || 'worker-release 返回失败' };
       }
-      const st = String(parsed.result?.releaseState || parsed.result?.terminalState || parsed.result?.action || '').toLowerCase();
-      if (st.includes('retained')) {
+      const RETAINED_RELEASE_STATES = new Set([
+        'retained',
+        'retained_active',
+        'retained_by_user',
+        'retained_unsettled',
+      ]);
+      const st = String(parsed.result?.releaseState || parsed.result?.terminalState || parsed.result?.action || '')
+        .trim()
+        .toLowerCase();
+      if (RETAINED_RELEASE_STATES.has(st)) {
         return { ok: false, fallbackToWorktreeGui: true, error: parsed.result?.reason || 'Orca 保留了该 Worker 标签' };
       }
       // Verify tab actually disappeared from agent_session_tabs (handles already_released historical tabs)
@@ -5506,7 +6109,7 @@ export default function activate(orca: OrcaWorkerApi) {
       if (!cleanSid || !bName) {
         return { snapshot: fresh, closed: false, error: '缺少 Bot 名称或会话 ID' };
       }
-      const nativeRes = await closeBotChatsNative(bin, bName, [cleanSid], latestBotHomeChatIds.get(bName));
+      const nativeRes = await closeBotChatsNativeForWorker(bin, bName, [cleanSid], latestBotHomeChatIds.get(bName));
       if (nativeRes.focusShifted) focusShifted = true;
       if (nativeRes.unsupportedCommand) {
         // Fallback ONLY for legacy Orca builds lacking `orca bot chats close`
@@ -5641,7 +6244,7 @@ export default function activate(orca: OrcaWorkerApi) {
           const sids = botEntries
             .map((e) => normalizeSessionUuid(e.sessionId))
             .filter((id): id is string => Boolean(id));
-          const res = await closeBotChatsNative(bin, bName, sids, latestBotHomeChatIds.get(bName));
+          const res = await closeBotChatsNativeForWorker(bin, bName, sids, latestBotHomeChatIds.get(bName));
           if (res.focusShifted) focusShifted = true;
           if (res.unsupportedCommand) {
             legacyFallbackTargets.push(...botEntries);
@@ -6248,11 +6851,16 @@ export default function activate(orca: OrcaWorkerApi) {
         if (e.stdout && e.stdout.trim().startsWith('{')) parsedErr = JSON.parse(e.stdout.trim());
       } catch {}
 
-      const errCode = String((parsedErr?.error as Record<string, unknown> | undefined)?.code || '');
-      const fpMatch = raw.match(/ap1-[a-f0-9]+/i);
-      if (e.code === 3 || errCode === 'approval_required' || errCode === 'approval_stale' || fpMatch) {
-        const approveCommand = fpMatch
-          ? `orca plugin update ${pluginKey} --approve ${fpMatch[0]}`
+      const errObj = parsedErr?.error as { code?: string; message?: string; data?: { approvalFingerprint?: string } } | undefined;
+      const errCode = String(errObj?.code || '').trim().toLowerCase();
+      const rawDataFp = typeof errObj?.data?.approvalFingerprint === 'string' ? errObj.data.approvalFingerprint.trim() : '';
+      const structuredFp = /^ap1-[a-f0-9]+$/i.test(rawDataFp) ? rawDataFp : null;
+      const approvalRequired =
+        e.code === 3 || errCode === 'approval_required' || errCode === 'approval_stale' || Boolean(structuredFp);
+      if (approvalRequired) {
+        const fp = structuredFp || (raw.match(/ap1-[a-f0-9]+/i)?.[0] ?? null);
+        const approveCommand = fp
+          ? `orca plugin update ${pluginKey} --approve ${fp}`
           : `orca plugin update ${pluginKey}`;
         return {
           ok: false,
@@ -6263,7 +6871,7 @@ export default function activate(orca: OrcaWorkerApi) {
       }
 
       const errMsg = String(
-        (parsedErr?.error as Record<string, unknown> | undefined)?.message
+        errObj?.message
         || e.stderr?.trim()
         || e.message
         || '更新失败'
@@ -6273,6 +6881,53 @@ export default function activate(orca: OrcaWorkerApi) {
         error: errMsg,
       };
     }
+  });
+
+  orca.panels.handle('copyToClipboard', async (payload: unknown) => {
+    const p = (payload || {}) as { text?: string };
+    const text = typeof p.text === 'string' ? p.text : '';
+    if (!text) return { ok: false, error: '没有可复制的内容' };
+
+    const writeViaSpawn = (cmd: string, args: string[]): Promise<boolean> =>
+      new Promise((resolve) => {
+        try {
+          const child = spawn(cmd, args, { stdio: ['pipe', 'ignore', 'ignore'] });
+          let settled = false;
+          const finish = (ok: boolean) => {
+            if (settled) return;
+            settled = true;
+            resolve(ok);
+          };
+          const timer = setTimeout(() => {
+            try { child.kill(); } catch {}
+            finish(false);
+          }, 3000);
+          child.on('error', () => {
+            clearTimeout(timer);
+            finish(false);
+          });
+          child.on('close', (code: number | null) => {
+            clearTimeout(timer);
+            finish(code === 0);
+          });
+          child.stdin.end(text, 'utf8');
+        } catch {
+          resolve(false);
+        }
+      });
+
+    if (process.platform === 'darwin') {
+      const ok = await writeViaSpawn('pbcopy', []);
+      return ok ? { ok: true } : { ok: false, error: 'pbcopy 写入剪贴板失败' };
+    }
+    if (process.platform === 'win32') {
+      const ok = await writeViaSpawn('clip', []);
+      return ok ? { ok: true } : { ok: false, error: 'clip 写入剪贴板失败' };
+    }
+    const okWl = await writeViaSpawn('wl-copy', []);
+    if (okWl) return { ok: true };
+    const okXclip = await writeViaSpawn('xclip', ['-selection', 'clipboard']);
+    return okXclip ? { ok: true } : { ok: false, error: '剪贴板写入失败' };
   });
 
   orca.commands.register('botRadar.refresh', async () => {
@@ -6327,7 +6982,7 @@ export default function activate(orca: OrcaWorkerApi) {
     if (bin) {
       await mapWithConcurrency(Array.from(byBot.entries()), 6, async ([bName, list]) => {
         const sids = list.map((x) => normalizeSessionUuid(x.sessionId)).filter((id): id is string => Boolean(id));
-        const res = await closeBotChatsNative(bin, bName, sids, latestBotHomeChatIds.get(bName));
+        const res = await closeBotChatsNativeForWorker(bin, bName, sids, latestBotHomeChatIds.get(bName));
         for (const x of list) {
           const sid = normalizeSessionUuid(x.sessionId);
           if (sid && res.closedIds.has(sid)) {

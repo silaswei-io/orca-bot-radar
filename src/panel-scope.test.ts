@@ -366,7 +366,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.3',
+    version: '2.16.4',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -624,10 +624,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.3', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.3');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.3';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.3</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.4', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.4');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.4';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.4</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -1498,4 +1498,240 @@ test('Finalized UI contract: outer card shows Bot + Context + Total Token + Cach
   assert.match(noTokDetailHtml, /class="detail-timing-line"/);
   assert.doesNotMatch(noTokDetailHtml, /detail-stats-tokens|本轮消耗|缓存命中|会话累计|0%/);
   assert.doesNotMatch(noTokDetailHtml, /最新进展|你的提问|完成结果/);
+});
+
+test('Plan A UI: stale_task_blocked shows 残留任务阻断 + runId/taskId + 复制恢复命令 (NO red Close button, excluded from 可关闭 & batch close)', async () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+  const recoveryCmd =
+    'orca orchestration run-use --id run_9762fe8f72a3 && orca orchestration task-update --id task_d762c0565e6a --run run_9762fe8f72a3 --status failed --result cancelled';
+
+  const staleBlockedEntry = {
+    key: 'sub:ff25de35',
+    workspaceId: 'folder:bot4',
+    sessionId: 'ff25de35-ecb4-4ea9-a17c-a0d4ca313864',
+    name: 'MacMini-04-功能开发⚙️',
+    botName: 'MacMini-04-功能开发⚙️',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: false,
+    closeStrategy: 'stale_task_blocked',
+    title: 'Bot 工作台新增 AGY Token 用量统计模块',
+    bucket: 'stale_task_blocked',
+    rawState: 'done',
+    waitingOnChildren: false,
+    staleBlockedTasks: [{ runId: 'run_9762fe8f72a3', taskId: 'task_d762c0565e6a', status: 'blocked' }],
+    staleTaskRecoveryCommand: recoveryCmd,
+    lastMessage: '',
+    updatedAt: now - 60_000,
+    lastTurnCompletedAt: now - 60_000,
+    lastTurnDurationMs: 32_000,
+    turnCount: 3,
+    contextTokens: 58_000,
+    contextLevel: 'ok',
+  };
+
+  const normalClosable = {
+    key: 'sub:normal-closable',
+    workspaceId: 'folder:bot4',
+    sessionId: '11111111-1111-4111-8111-111111111199',
+    name: 'MacMini-04-功能开发⚙️',
+    botName: 'MacMini-04-功能开发⚙️',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    closeStrategy: 'bot_chat_native',
+    title: '真正可关闭子会话',
+    bucket: 'closable',
+    rawState: 'done',
+    waitingOnChildren: false,
+    lastMessage: '已完结',
+    updatedAt: now - 120_000,
+    contextTokens: 20_000,
+    contextLevel: 'ok',
+  };
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [staleBlockedEntry, normalClosable],
+  });
+
+  // 1. Excluded from 可关闭 KPI & batch close targets (only normalClosable is counted)
+  assert.equal(h.elements.get('kpiClosable')!.textContent, '1');
+  assert.deepEqual(Array.from(h.api.getState().matchedClosableSideKeys), ['sub:normal-closable']);
+
+  // 2. Switching to 可关闭 filter MUST hide stale_task_blocked completely
+  const kpiClosableBtn = h.kpiButtons.find((k) => k.getAttribute('data-filter') === 'closable')!;
+  await h.clickEl(kpiClosableBtn);
+  const closableListHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.doesNotMatch(closableListHtml, /ff25de35|残留任务阻断|task_d762c0565e6a/);
+  assert.match(closableListHtml, /sub:normal-closable/);
+
+  // 3. Back in 全部, card shows 残留任务阻断, runId/taskId, 复制恢复命令 button, and NO closeOne button
+  const kpiAllBtn = h.kpiButtons.find((k) => k.getAttribute('data-filter') === 'all')!;
+  await h.clickEl(kpiAllBtn);
+  const cardHtml: string = h.api.renderChatItem(staleBlockedEntry, false, null, []);
+  assert.match(cardHtml, /class="status-chip stale-blocked"/);
+  assert.match(cardHtml, />残留任务阻断<\/span>/);
+  assert.match(cardHtml, /task_d762c0565e6a/);
+  assert.match(cardHtml, /run_9762fe8f72a3/);
+  assert.match(cardHtml, /data-action="copyRecoveryCmd"/);
+  assert.match(cardHtml, />复制恢复命令<\/button>/);
+  assert.doesNotMatch(cardHtml, /data-action="closeOne"|mini-btn danger/);
+
+  // 4. Hover & side detail render .detail-stale-box with exact IDs, command, and complete timing stats
+  for (const mode of ['hover', 'side'] as const) {
+    const detailHtml: string = h.api.buildEntryDetailHtml(staleBlockedEntry, mode);
+    assert.match(detailHtml, /class="detail-stale-box"/);
+    assert.match(detailHtml, /runId: run_9762fe8f72a3/);
+    assert.match(detailHtml, /taskId: task_d762c0565e6a/);
+    assert.match(detailHtml, /orca orchestration run-use --id run_9762fe8f72a3/);
+    assert.match(detailHtml, /detail-stats-primary/);
+    assert.match(detailHtml, />3 轮<\/span>/);
+  }
+
+  // 5. Clicking 复制恢复命令 triggers reliable copy (native worker copyToClipboard fallback) & switches button to ✓ 已复制
+  const copyBtn = new MockElement('', 'BUTTON', 'mini-btn primary', {
+    'data-action': 'copyRecoveryCmd',
+    'data-key': 'sub:ff25de35',
+    'data-cmd': recoveryCmd,
+  });
+  await h.clickEl(copyBtn);
+  const copyRpc = h.rpcCalls.find((c) => c.method === 'copyToClipboard');
+  if (!copyRpc) throw new Error('must invoke copyToClipboard native fallback when browser clipboard is unavailable');
+  assert.equal((copyRpc.data as { text?: string })?.text, recoveryCmd);
+  assert.equal(h.api.getState().copiedCmdKey, 'sub:ff25de35');
+  assert.match(h.elements.get('toast')!.textContent, /已复制终端恢复命令/);
+  const copiedCardHtml: string = h.api.renderChatItem(staleBlockedEntry, false, null, []);
+  assert.match(copiedCardHtml, /class="mini-btn copied"[^>]*>✓ 已复制<\/button>/);
+});
+
+test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时等待 (NOT 等待回流) and blocks 可关闭; recurring enabled automation blocks 可关闭 without entering 进行中', async () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+  const triggerAt = now + 15 * 60 * 1000;
+
+  const scheduledWaitEntry = {
+    key: 'sub:da5b1fd3',
+    workspaceId: 'folder:bot1',
+    sessionId: 'da5b1fd3-37b7-400c-95d3-69e05b22dd25',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: false,
+    closeStrategy: 'none',
+    title: '星流UI优化',
+    bucket: 'scheduled_wait',
+    rawState: 'done',
+    waitingOnChildren: false,
+    hasActiveWait: true,
+    hasEnabledAutomation: true,
+    waitUntilAt: triggerAt,
+    waitName: '客户端v2.0.3打包结束后立即接棒去毛边锐化',
+    scheduledWaits: [
+      {
+        id: 'auto-wait-1',
+        name: '客户端v2.0.3打包结束后立即接棒去毛边锐化',
+        kind: 'once_wait',
+        triggerAt,
+        rrule: null,
+      },
+    ],
+    enabledAutomations: [
+      {
+        id: 'auto-wait-1',
+        name: '客户端v2.0.3打包结束后立即接棒去毛边锐化',
+        kind: 'once_wait',
+        triggerAt,
+        rrule: null,
+      },
+    ],
+    lastMessage: '',
+    updatedAt: now - 30_000,
+    contextTokens: 74_000,
+    contextLevel: 'ok',
+  };
+
+  const recurringAutoEntry = {
+    key: 'sub:recur-auto',
+    workspaceId: 'folder:bot1',
+    sessionId: '22222222-2222-4222-8222-222222222222',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: false,
+    closeStrategy: 'none',
+    title: '每小时安全巡检专窗',
+    bucket: 'automation_bound',
+    rawState: 'done',
+    waitingOnChildren: false,
+    hasActiveWait: false,
+    hasEnabledAutomation: true,
+    enabledAutomations: [
+      {
+        id: 'auto-recur-1',
+        name: '首尔安全巡检',
+        kind: 'recurring',
+        triggerAt: now + 3_600_000,
+        rrule: 'FREQ=HOURLY;BYMINUTE=0',
+      },
+    ],
+    lastMessage: '巡检正常',
+    updatedAt: now - 180_000,
+    contextTokens: 32_000,
+    contextLevel: 'ok',
+  };
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [scheduledWaitEntry, recurringAutoEntry],
+  });
+
+  // 1. 进行中 KPI counts scheduledWaitEntry ONLY (1), NOT recurringAutoEntry; 可关闭 KPI is 0
+  assert.equal(h.elements.get('kpiWorking')!.textContent, '1');
+  assert.equal(h.elements.get('kpiWorkingLabel')!.textContent, '定时等待');
+  assert.equal(h.elements.get('kpiClosable')!.textContent, '0');
+  assert.deepEqual(Array.from(h.api.getState().matchedClosableSideKeys), []);
+
+  // 2. Clicking 进行中 filter shows 星流UI优化 and hides recurringAutoEntry
+  const kpiWorkingBtn = h.kpiButtons.find((k) => k.getAttribute('data-filter') === 'working')!;
+  await h.clickEl(kpiWorkingBtn);
+  const workingHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(workingHtml, /星流UI优化/);
+  assert.doesNotMatch(workingHtml, /每小时安全巡检专窗/);
+
+  // 3. Outer card for scheduled_wait shows 定时等待 (NEVER 等待回流!), displays wait task name, NO closeOne, and collapses empty footer
+  const waitCardHtml: string = h.api.renderChatItem(scheduledWaitEntry, false, null, []);
+  assert.match(waitCardHtml, /class="status-chip scheduled-wait"/);
+  assert.match(waitCardHtml, /定时等待/);
+  assert.doesNotMatch(waitCardHtml, /等待回流/);
+  assert.match(waitCardHtml, /客户端v2\.0\.3打包结束后立即接棒去毛边锐化/);
+  assert.doesNotMatch(waitCardHtml, /data-action="closeOne"|class="item-foot"/);
+
+  // 4. Hover & side detail show .detail-wait-box with exact wait name & trigger time
+  for (const mode of ['hover', 'side'] as const) {
+    const detailHtml: string = h.api.buildEntryDetailHtml(scheduledWaitEntry, mode);
+    assert.match(detailHtml, /class="detail-wait-box"/);
+    assert.match(detailHtml, /定时等待 · 等待触发/);
+    assert.match(detailHtml, /客户端v2\.0\.3打包结束后立即接棒去毛边锐化/);
+    assert.match(detailHtml, /截至 /);
+  }
+
+  // 5. Recurring enabled automation card shows 定时任务, NO closeOne, empty footer collapsed, and detail box shows rule
+  const recurCardHtml: string = h.api.renderChatItem(recurringAutoEntry, false, null, []);
+  assert.match(recurCardHtml, /class="status-chip automation-bound"/);
+  assert.match(recurCardHtml, />定时任务<\/span>/);
+  assert.doesNotMatch(recurCardHtml, /data-action="closeOne"|class="item-foot"/);
+  const recurDetailHtml: string = h.api.buildEntryDetailHtml(recurringAutoEntry, 'hover');
+  assert.match(recurDetailHtml, /class="detail-wait-box"/);
+  assert.match(recurDetailHtml, /首尔安全巡检/);
+  assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
 });

@@ -99,6 +99,18 @@
       --info-ring: rgba(14, 165, 233, 0.18);
       --info-glow: rgba(14, 165, 233, 0.08);
 
+      /* 7. 定时等待 Scheduled Wait (Teal — distinct from Purple 等待回流) */
+      --sched: #0f766e;
+      --sched-bar: #14b8a6;
+      --sched-bg: #e6f7f5;
+      --sched-ring: rgba(20, 184, 166, 0.22);
+
+      /* 8. 残留任务阻断 Stale Task Blocked (Warm Burnt-Orange) */
+      --blocked: #c2410c;
+      --blocked-bar: #ea580c;
+      --blocked-bg: #fff1e6;
+      --blocked-ring: rgba(234, 88, 12, 0.22);
+
       /* Radius Scale */
       --r-sm: 8px;
       --r-md: 11px;
@@ -185,6 +197,16 @@
         --info-bg: rgba(56, 189, 248, 0.16);
         --info-ring: rgba(56, 189, 248, 0.28);
         --info-glow: rgba(56, 189, 248, 0.12);
+
+        --sched: #5eead4;
+        --sched-bar: #2dd4bf;
+        --sched-bg: rgba(20, 184, 166, 0.17);
+        --sched-ring: rgba(45, 212, 191, 0.28);
+
+        --blocked: #fb923c;
+        --blocked-bar: #f97316;
+        --blocked-bg: rgba(249, 115, 22, 0.17);
+        --blocked-ring: rgba(251, 146, 60, 0.30);
       }
     }
 
@@ -267,6 +289,16 @@
       --info-bg: rgba(56, 189, 248, 0.16);
       --info-ring: rgba(56, 189, 248, 0.28);
       --info-glow: rgba(56, 189, 248, 0.12);
+
+      --sched: #5eead4;
+      --sched-bar: #2dd4bf;
+      --sched-bg: rgba(20, 184, 166, 0.17);
+      --sched-ring: rgba(45, 212, 191, 0.28);
+
+      --blocked: #fb923c;
+      --blocked-bar: #f97316;
+      --blocked-bg: rgba(249, 115, 22, 0.17);
+      --blocked-ring: rgba(251, 146, 60, 0.30);
     }
 
     * { box-sizing: border-box; }
@@ -652,6 +684,9 @@
     .scope-tab-dot.wait {
       background: var(--wait-bar);
     }
+    .scope-tab-dot.sched {
+      background: var(--sched-bar);
+    }
     .section-head-actions {
       display: inline-flex;
       align-items: center;
@@ -721,6 +756,7 @@
     .kpi.needs.has-items .kpi-num { color: var(--warn); }
     .kpi.working.has-items .kpi-num { color: var(--ok); }
     .kpi.working.waiting-only.has-items .kpi-num { color: var(--wait); }
+    .kpi.working.sched-only.has-items .kpi-num { color: var(--sched); }
     .kpi.just-done.has-items .kpi-num { color: var(--done); }
     .kpi.closable.has-items .kpi-num { color: var(--info); }
 
@@ -1025,6 +1061,9 @@
     .status-chip.needs_you { background: var(--warn-bg); color: var(--warn); }
     .status-chip.active-working { background: var(--ok-bg); color: var(--ok); }
     .status-chip.waiting-parent { background: var(--wait-bg); color: var(--wait); }
+    .status-chip.scheduled-wait { background: var(--sched-bg); color: var(--sched); }
+    .status-chip.stale-blocked { background: var(--blocked-bg); color: var(--blocked); }
+    .status-chip.automation-bound { background: var(--well-bg); color: var(--fg-2); }
     .status-chip.just_done { background: var(--done-bg); color: var(--done); }
     .status-chip.just_done.aged { background: var(--info-bg); color: var(--info); }
     .status-chip.closable { background: var(--info-bg); color: var(--info); }
@@ -1221,6 +1260,9 @@
     }
     .card-subbar.live .card-subbar-dot { background: var(--ok-bar); animation: softBreath 1.8s ease-in-out infinite; }
     .card-subbar.waiting-parent .card-subbar-dot { background: var(--wait-bar); }
+    .card-subbar.scheduled_wait .card-subbar-dot { background: var(--sched-bar); }
+    .card-subbar.stale_task_blocked .card-subbar-dot { background: var(--blocked-bar); }
+    .card-subbar.automation_bound .card-subbar-dot { background: var(--muted); }
     .card-subbar.just_done .card-subbar-dot { background: var(--done-bar); }
     .card-subbar.closable .card-subbar-dot { background: var(--info-bar); }
     .card-subbar.needs_you .card-subbar-dot,
@@ -1280,6 +1322,82 @@
     .mini-btn.warn { background: var(--warn-bg); box-shadow: none; color: var(--warn); font-weight: 650; }
     .mini-btn.danger { background: var(--danger-bg); box-shadow: none; color: var(--danger); font-weight: 650; }
     .mini-btn.danger:hover:not(:disabled) { background: var(--danger); color: #ffffff; }
+    .mini-btn.copied { background: var(--ok-bg); box-shadow: none; color: var(--ok); font-weight: 650; }
+
+    /* Plan A: Stale Blocked Task recovery card & Scheduled Wait info card inside Hover/Side Detail */
+    .detail-stale-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--blocked-bg);
+      box-shadow: inset 0 0 0 1px var(--blocked-ring);
+      font-size: 11px;
+      color: var(--fg-2);
+    }
+    .detail-stale-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .detail-stale-title {
+      font-weight: 700;
+      color: var(--blocked);
+      font-size: 11px;
+    }
+    .detail-stale-ids {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      color: var(--fg-2);
+    }
+    .detail-stale-cmd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 10px;
+      line-height: 1.45;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: var(--surface);
+      box-shadow: 0 0 0 1px var(--hairline-strong);
+      color: var(--fg);
+      word-break: break-all;
+      user-select: all;
+    }
+    .detail-wait-box {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--sched-bg);
+      box-shadow: inset 0 0 0 1px var(--sched-ring);
+      font-size: 11px;
+      color: var(--fg-2);
+    }
+    .detail-wait-title {
+      font-weight: 700;
+      color: var(--sched);
+      font-size: 11px;
+    }
+    .detail-wait-item {
+      display: flex;
+      flex-direction: column;
+      gap: 1.5px;
+    }
+    .detail-wait-name {
+      font-weight: 600;
+      color: var(--fg);
+      word-break: break-word;
+    }
+    .detail-wait-meta {
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
 
     /* Zero-Occlusion Hover Preview Popover (Narrow Mode ONLY) */
     .hover-card {
@@ -2313,7 +2431,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.3</span>
+            <span id="setCurrentVer">v2.16.4</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -2456,6 +2574,8 @@
       resettingHomeKeys: new Set(),
       confirmResetHomeKey: null,
       confirmResetHomeTimer: null,
+      copiedCmdKey: null,
+      copiedCmdTimer: null,
       batchModalOpen: false,
       batchModalMode: 'side',
       batchModalSideKeys: [],
@@ -2645,6 +2765,10 @@
       return Boolean(e && e.bucket === 'working' && (e.waitingOnChildren || e.itemStatus === 'waiting'));
     }
 
+    function isScheduledWait(e) {
+      return Boolean(e && e.bucket === 'scheduled_wait');
+    }
+
     function isActivelyWorking(e) {
       return Boolean(e && e.bucket === 'working' && !e.waitingOnChildren && e.itemStatus !== 'waiting');
     }
@@ -2655,7 +2779,10 @@
       if (e.bucket === 'needs_you') return 1;
       // Actively working & waiting-parent share tier 2 so subagent wakes/waits never ping-pong card order
       if (isActivelyWorking(e) || isWaitingParent(e)) return 2;
+      if (e.bucket === 'scheduled_wait') return 2.7;
       if (e.bucket === 'just_done') return 3;
+      if (e.bucket === 'stale_task_blocked') return 3.5;
+      if (e.bucket === 'automation_bound') return 3.7;
       if (e.bucket === 'closable') return 4;
       return 5;
     }
@@ -2685,6 +2812,9 @@
       const b = e ? e.bucket : fallbackBucket;
       if (e && isActivelyWorking(e)) return 'working active-working';
       if (e && isWaitingParent(e)) return 'working waiting-parent';
+      if (b === 'scheduled_wait') return 'scheduled-wait';
+      if (b === 'stale_task_blocked') return 'stale-blocked';
+      if (b === 'automation_bound') return 'automation-bound';
       if (e && isJustDoneAged(e)) return 'just_done aged';
       if (e && b === 'closable' && e.isHome) return 'closable-home';
       return b;
@@ -2998,6 +3128,12 @@
         if (waitingOnChildren || itemStatus === 'waiting' || isWaitingParent(entry)) return '等待回流';
         return '工作中';
       }
+      if (bucket === 'scheduled_wait') {
+        const triggerStr = entry?.waitUntilAt ? fmtClockShort(entry.waitUntilAt) : '';
+        return triggerStr ? `定时等待 ${triggerStr}` : '定时等待';
+      }
+      if (bucket === 'stale_task_blocked') return '残留任务阻断';
+      if (bucket === 'automation_bound') return '定时任务';
       if (bucket === 'just_done') {
         const doneAt = entry ? resolveCompletedAt(entry) : null;
         if (doneAt && Date.now() - doneAt >= JUST_DONE_FRESH_MS) {
@@ -3182,8 +3318,10 @@
         const needsKids = descendants.filter((d) => d.bucket === 'needs_you');
         const activeKids = descendants.filter(isActivelyWorking);
         const waitingKids = descendants.filter(isWaitingParent);
+        const schedKids = descendants.filter(isScheduledWait);
         const freshDoneKids = descendants.filter((d) => d.bucket === 'just_done' && !isJustDoneAged(d));
-        const targetChild = interruptedKids[0] || needsKids[0] || activeKids[0] || waitingKids[0] || freshDoneKids[0] || descendants[0];
+        const blockedKids = descendants.filter((d) => d.bucket === 'stale_task_blocked');
+        const targetChild = interruptedKids[0] || needsKids[0] || activeKids[0] || waitingKids[0] || schedKids[0] || freshDoneKids[0] || blockedKids[0] || descendants[0];
         const targetName = workerDisplayName(targetChild);
         const targetAttrs = `data-action="focus" data-key="${esc(targetChild.key)}" data-ws="${esc(targetChild.workspaceId || '')}" data-term="${esc(targetChild.terminalId || '')}" data-sid="${esc(targetChild.sessionId || '')}" data-bot="${esc(targetChild.botName || '')}"`;
         const barTip = descendants.length > 1
@@ -3213,12 +3351,22 @@
         } else if (waitingKids.length > 0) {
           barStateCls = ' waiting-parent';
           barLabel = waitingKids.length > 1 ? `${targetName} 等 ${waitingKids.length} 个等回流` : `${targetName} · 等待回流`;
+        } else if (schedKids.length > 0) {
+          barStateCls = ' scheduled_wait';
+          barLabel = schedKids.length > 1
+            ? `${targetName} 等 ${schedKids.length} 个定时等待`
+            : `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
         } else if (freshDoneKids.length > 0) {
           barStateCls = ' just_done';
           barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
+        } else if (blockedKids.length > 0) {
+          barStateCls = ' stale_task_blocked';
+          barLabel = blockedKids.length > 1 ? `${targetName} 等 ${blockedKids.length} 个残留阻断` : `${targetName} · 残留任务阻断`;
         } else {
           if (targetChild.bucket === 'closable' || targetChild.bucket === 'just_done') {
             barStateCls = ' closable';
+          } else if (targetChild.bucket === 'automation_bound') {
+            barStateCls = ' automation_bound';
           }
           barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
         }
@@ -3230,9 +3378,17 @@
       const rawBody =
         cleanPreviewText(e.lastMessage) ||
         (e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle ? `你：${cleanPreviewText(e.lastHumanPrompt)}` : '');
+      const staleSummary =
+        e.bucket === 'stale_task_blocked' && Array.isArray(e.staleBlockedTasks) && e.staleBlockedTasks.length > 0
+          ? `残留任务 ${e.staleBlockedTasks.map((t) => `${t.taskId} (${t.runId})`).join('、')}`
+          : '';
+      const schedWaitSummary =
+        e.bucket === 'scheduled_wait' && e.waitName
+          ? `⏱ ${e.waitName}${e.waitUntilAt ? ` · 截至 ${fmtClockShort(e.waitUntilAt)}` : ''}`
+          : '';
       const displayBody = (e.bucket === 'interrupted' && e.interruptReason)
         ? `${e.interruptReason}${rawBody ? ` · ${rawBody}` : ''}`
-        : rawBody;
+        : (staleSummary || schedWaitSummary || rawBody);
 
       const ops = [];
       const closeShortcut = state.snapshot?.platform === 'darwin' ? '⌘W' : 'Ctrl+W';
@@ -3271,6 +3427,13 @@
           ? '再次点击确认：归档旧主会话历史，原地换出 0 上下文全新主会话（保留 SOUL 与 MEMORY）'
           : '清空该 Bot 主会话上下文并换出全新空白主会话（旧记录保留在历史中，需二次确认）';
         ops.push(`<button class="${btnCls}"${isResetting ? ' disabled' : ''} title="${esc(btnTip)}" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(e.botName || e.name || '')}">${btnLabel}</button>`);
+      } else if (e.bucket === 'stale_task_blocked') {
+        const cmd = e.staleTaskRecoveryCommand || '';
+        if (cmd) {
+          const isCopied = state.copiedCmdKey === e.key;
+          const cmdTip = `复制官方 Orca 终端恢复命令（在 Orca 终端执行取消残留任务后再关闭）：\n${cmd}`;
+          ops.push(`<button type="button" class="mini-btn${isCopied ? ' copied' : ' primary'}" title="${esc(cmdTip)}" data-action="copyRecoveryCmd" data-key="${esc(e.key)}" data-cmd="${esc(cmd)}">${isCopied ? '✓ 已复制' : '复制恢复命令'}</button>`);
+        }
       } else if (e.bucket === 'closable' && !e.isHome) {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
@@ -3326,7 +3489,13 @@
       const stateCls = activeWork ? ' active-working' : (waitingParent ? ' waiting-parent' : '');
       const msgFallback = activeWork
         ? '正在执行中…'
-        : (waitingParent ? '等待子任务回流…' : (e.isHome && e.bucket === 'home_idle' ? '0 上下文，随时可开始新对话' : '暂无回复摘要'));
+        : (waitingParent
+          ? '等待子任务回流…'
+          : (e.bucket === 'scheduled_wait'
+            ? '等待定时触发…'
+            : (e.bucket === 'stale_task_blocked'
+              ? '存在已停 Worker 残留任务，需终端取消后再关闭'
+              : (e.isHome && e.bucket === 'home_idle' ? '0 上下文，随时可开始新对话' : '暂无回复摘要'))));
       const msgHtml = displayBody
         ? `<div class="item-msg">${esc(displayBody)}</div>`
         : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
@@ -3420,7 +3589,9 @@
         e.isHome &&
         e.hasHomeContext &&
         !e.waitingOnChildren &&
+        !e.hasActiveWait &&
         e.bucket !== 'working' &&
+        e.bucket !== 'scheduled_wait' &&
         e.bucket !== 'needs_you' &&
         e.itemStatus !== 'needs_you' &&
         e.itemStatus !== 'waiting'
@@ -3495,7 +3666,7 @@
       }
     }
 
-    function updateScopeTabsUi(homeCount, subCount, homeActiveWorking, homeWaitingOnly, subActiveWorking, subWaitingOnly) {
+    function updateScopeTabsUi(homeCount, subCount, homeActiveWorking, homeWaitingOnly, homeSchedOnly, subActiveWorking, subWaitingOnly, subSchedOnly) {
       const isHomeScope = state.activeScope === 'home';
       const homeTab = $('tabScopeHome');
       const subTab = $('tabScopeSub');
@@ -3512,7 +3683,9 @@
         homeTab.setAttribute('aria-selected', isHomeScope ? 'true' : 'false');
         const homeRunningText = homeActiveWorking > 0
           ? `（${homeActiveWorking} 个进行中）`
-          : (homeWaitingOnly > 0 ? `（${homeWaitingOnly} 个等待回流）` : '');
+          : (homeWaitingOnly > 0
+            ? `（${homeWaitingOnly} 个等待回流）`
+            : (homeSchedOnly > 0 ? `（${homeSchedOnly} 个定时等待）` : ''));
         homeTab.title = `查看所有 Bot 的常驻主会话${homeRunningText}`;
       }
       if (subTab) {
@@ -3520,20 +3693,24 @@
         subTab.setAttribute('aria-selected', !isHomeScope ? 'true' : 'false');
         const subRunningText = subActiveWorking > 0
           ? `（${subActiveWorking} 个进行中）`
-          : (subWaitingOnly > 0 ? `（${subWaitingOnly} 个等待回流）` : '');
+          : (subWaitingOnly > 0
+            ? `（${subWaitingOnly} 个等待回流）`
+            : (subSchedOnly > 0 ? `（${subSchedOnly} 个定时等待）` : ''));
         subTab.title = `查看所有子会话与 Worker${subRunningText}`;
       }
 
-      // Unselected scope active indicator: restrained semantic dot (green = working, purple = waiting-only)
+      // Unselected scope active indicator: restrained semantic dot (green = working, purple = waiting-only, teal = scheduled-wait)
       if (homeDotEl) {
         const showHomeLive = !isHomeScope && homeActiveWorking > 0;
         const showHomeWait = !isHomeScope && !showHomeLive && homeWaitingOnly > 0;
-        homeDotEl.className = `scope-tab-dot${showHomeLive ? ' live' : (showHomeWait ? ' wait' : ' hidden')}`;
+        const showHomeSched = !isHomeScope && !showHomeLive && !showHomeWait && homeSchedOnly > 0;
+        homeDotEl.className = `scope-tab-dot${showHomeLive ? ' live' : (showHomeWait ? ' wait' : (showHomeSched ? ' sched' : ' hidden'))}`;
       }
       if (subDotEl) {
         const showSubLive = isHomeScope && subActiveWorking > 0;
         const showSubWait = isHomeScope && !showSubLive && subWaitingOnly > 0;
-        subDotEl.className = `scope-tab-dot${showSubLive ? ' live' : (showSubWait ? ' wait' : ' hidden')}`;
+        const showSubSched = isHomeScope && !showSubLive && !showSubWait && subSchedOnly > 0;
+        subDotEl.className = `scope-tab-dot${showSubLive ? ' live' : (showSubWait ? ' wait' : (showSubSched ? ' sched' : ' hidden'))}`;
       }
     }
 
@@ -3683,11 +3860,13 @@
         const activeWorkingCount = allNodes.filter(isActivelyWorking).length;
         const hasActiveWork = activeWorkingCount > 0;
         const hasWaitingParent = allNodes.some(isWaitingParent);
+        const hasScheduledWait = allNodes.some(isScheduledWait);
         const isWaitingOnly = hasWaitingParent && !hasActiveWork && !hasNeedsYou && !hasInterrupted;
+        const isScheduledWaitOnly = hasScheduledWait && !hasActiveWork && !hasWaitingParent && !hasNeedsYou && !hasInterrupted;
         const allClosable = allNodes.every(isIdleOrClosableNode) && allNodes.some((n) => n.bucket === 'closable');
         const isJustDone =
           entry.bucket === 'just_done' ||
-          (!hasInterrupted && !hasNeedsYou && !hasActiveWork && !hasWaitingParent && !allClosable && allNodes.some((n) => n.bucket === 'just_done'));
+          (!hasInterrupted && !hasNeedsYou && !hasActiveWork && !hasWaitingParent && !hasScheduledWait && !allClosable && allNodes.some((n) => n.bucket === 'just_done'));
         return {
           allNodes,
           hasInterrupted,
@@ -3695,7 +3874,9 @@
           activeWorkingCount,
           hasActiveWork,
           hasWaitingParent,
+          hasScheduledWait,
           isWaitingOnly,
+          isScheduledWaitOnly,
           allClosable,
           isJustDone,
         };
@@ -3709,7 +3890,7 @@
 
       const matchesBucketFilter = (entry, cls) => {
         if (state.filterBucket === 'all') return true;
-        if (state.filterBucket === 'working') return cls.hasActiveWork || cls.isWaitingOnly;
+        if (state.filterBucket === 'working') return cls.hasActiveWork || cls.isWaitingOnly || cls.hasScheduledWait;
         if (state.filterBucket === 'interrupted') return cls.hasInterrupted;
         if (state.filterBucket === 'needs_you') return cls.hasNeedsYou;
         if (state.filterBucket === 'just_done') return cls.isJustDone;
@@ -3765,11 +3946,13 @@
       const homeSearchMatched = homeRecords.filter((r) => r.queryHit);
       const subSearchMatched = subRecords.filter((r) => r.queryHit);
 
-      // Count active/waiting items per scope (search-linked so counts & indicator dots always agree)
+      // Count active/waiting/scheduled-wait items per scope (search-linked so counts & indicator dots always agree)
       const homeActiveWorking = homeSearchMatched.reduce((acc, r) => acc + r.cls.activeWorkingCount, 0);
       const homeWaitingOnly = homeSearchMatched.filter((r) => r.cls.isWaitingOnly).length;
+      const homeSchedOnly = homeSearchMatched.filter((r) => r.cls.isScheduledWaitOnly).length;
       const subActiveWorking = subSearchMatched.reduce((acc, r) => acc + r.cls.activeWorkingCount, 0);
       const subWaitingOnly = subSearchMatched.filter((r) => r.cls.isWaitingOnly).length;
+      const subSchedOnly = subSearchMatched.filter((r) => r.cls.isScheduledWaitOnly).length;
 
       // Update peer scope tabs: `主会话 <N>` | `子会话 <M>` + unselected active dot
       updateScopeTabsUi(
@@ -3777,8 +3960,10 @@
         subSearchMatched.length,
         homeActiveWorking,
         homeWaitingOnly,
+        homeSchedOnly,
         subActiveWorking,
-        subWaitingOnly
+        subWaitingOnly,
+        subSchedOnly
       );
 
       // Track Bot filter counts strictly from search-matched sub-sessions
@@ -3805,6 +3990,7 @@
       let kpiNeedsRootCount = 0;
       let kpiActiveWorkingCount = 0;
       let kpiWaitingOnlyRootCount = 0;
+      let kpiScheduledWaitOnlyRootCount = 0;
       let kpiJustDoneRootCount = 0;
       let kpiClosableRootCount = 0;
 
@@ -3818,6 +4004,7 @@
         if (cls.hasNeedsYou) kpiNeedsRootCount++;
         kpiActiveWorkingCount += cls.activeWorkingCount;
         if (cls.isWaitingOnly) kpiWaitingOnlyRootCount++;
+        if (cls.isScheduledWaitOnly) kpiScheduledWaitOnlyRootCount++;
         if (cls.isJustDone) kpiJustDoneRootCount++;
         if (cls.allClosable) kpiClosableRootCount++;
 
@@ -3927,8 +4114,9 @@
       });
 
       // Sync KPI badges strictly with active scope & search query
-      const kpiWorkingDisplayCount = kpiActiveWorkingCount + kpiWaitingOnlyRootCount;
-      const isWorkingWaitingOnly = kpiActiveWorkingCount === 0 && kpiWaitingOnlyRootCount > 0;
+      const kpiWorkingDisplayCount = kpiActiveWorkingCount + kpiWaitingOnlyRootCount + kpiScheduledWaitOnlyRootCount;
+      const isWorkingWaitingOnly = kpiActiveWorkingCount === 0 && kpiWaitingOnlyRootCount > 0 && kpiScheduledWaitOnlyRootCount === 0;
+      const isWorkingSchedOnly = kpiActiveWorkingCount === 0 && kpiWaitingOnlyRootCount === 0 && kpiScheduledWaitOnlyRootCount > 0;
       $('kpiAll').textContent = String(kpiAllRootCount);
       $('kpiInterrupted').textContent = String(kpiInterruptedRootCount);
       $('kpiNeeds').textContent = String(kpiNeedsRootCount);
@@ -3937,7 +4125,7 @@
       $('kpiClosable').textContent = String(kpiClosableRootCount);
       const kpiWorkingLabelEl = $('kpiWorkingLabel');
       if (kpiWorkingLabelEl) {
-        kpiWorkingLabelEl.textContent = isWorkingWaitingOnly ? '等回流' : '进行中';
+        kpiWorkingLabelEl.textContent = isWorkingWaitingOnly ? '等回流' : (isWorkingSchedOnly ? '定时等待' : '进行中');
       }
       document.querySelectorAll('.kpi').forEach((el) => {
         const f = el.getAttribute('data-filter');
@@ -3960,11 +4148,14 @@
         if (f === 'working') {
           el.classList.toggle('has-items', kpiWorkingDisplayCount > 0);
           el.classList.toggle('waiting-only', isWorkingWaitingOnly);
-          el.title = isWorkingWaitingOnly
-            ? `当前有 ${kpiWaitingOnlyRootCount} 条${scopeNoun}处于等待回流`
-            : kpiWaitingOnlyRootCount > 0
-              ? `当前有 ${kpiActiveWorkingCount} 个${scopeNoun}正在干活，另有 ${kpiWaitingOnlyRootCount} 条等待回流`
-              : `当前真正在干活的${scopeNoun}`;
+          el.classList.toggle('sched-only', isWorkingSchedOnly);
+          const detailBits = [];
+          if (kpiActiveWorkingCount > 0) detailBits.push(`${kpiActiveWorkingCount} 个正在干活`);
+          if (kpiWaitingOnlyRootCount > 0) detailBits.push(`${kpiWaitingOnlyRootCount} 条等待回流`);
+          if (kpiScheduledWaitOnlyRootCount > 0) detailBits.push(`${kpiScheduledWaitOnlyRootCount} 条定时等待`);
+          el.title = detailBits.length > 0
+            ? `当前有 ${detailBits.join('，')}的${scopeNoun}`
+            : `当前进行中或定时等待的${scopeNoun}`;
         }
         if (f === 'just_done') {
           el.classList.toggle('has-items', kpiJustDoneRootCount > 0);
@@ -4165,7 +4356,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.3';
+      const curVer = u?.currentVersion || snap?.version || '2.16.4';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -4292,6 +4483,38 @@
     async function rpc(method, data) {
       if (window.orca?.plugin?.request) return await window.orca.plugin.request(method, data);
       return null;
+    }
+
+    async function copyTextReliably(text) {
+      const val = String(text || '');
+      if (!val) return false;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        try {
+          await navigator.clipboard.writeText(val);
+          return true;
+        } catch {
+          // Fall through to execCommand / native worker clipboard
+        }
+      }
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = val;
+        ta.setAttribute('readonly', '');
+        ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
+        ta.remove();
+        if (ok) return true;
+      } catch {
+        // Fall through to native worker clipboard
+      }
+      try {
+        const res = await rpc('copyToClipboard', { text: val });
+        return Boolean(res && res.ok);
+      } catch {
+        return false;
+      }
     }
 
     async function loadInitial() {
@@ -4446,9 +4669,9 @@
         return;
       }
       if (target.id === 'btnCopyApprove') {
-        if (state.approveCmd && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(state.approveCmd).catch(() => {});
-          showToast('已复制授权更新命令');
+        if (state.approveCmd) {
+          const ok = await copyTextReliably(state.approveCmd);
+          showToast(ok ? '已复制授权更新命令' : '复制失败，请手动选中命令复制');
         }
         return;
       }
@@ -4729,6 +4952,33 @@
         }
         return;
       }
+      if (action === 'copyRecoveryCmd') {
+        ev.stopPropagation();
+        const key = target.getAttribute('data-key') || '';
+        const cmd = target.getAttribute('data-cmd') || '';
+        if (!cmd) return;
+        const ok = await copyTextReliably(cmd);
+        if (ok) {
+          state.copiedCmdKey = key;
+          if (state.copiedCmdTimer) clearTimeout(state.copiedCmdTimer);
+          state.copiedCmdTimer = setTimeout(() => {
+            state.copiedCmdTimer = null;
+            if (state.copiedCmdKey === key) {
+              state.copiedCmdKey = null;
+              state.lastTreeHtml = '';
+              state.lastWideHtml = '';
+              render();
+            }
+          }, 2400);
+          state.lastTreeHtml = '';
+          state.lastWideHtml = '';
+          render();
+          showToast('已复制终端恢复命令，请粘贴到 Orca 终端执行后再关闭');
+        } else {
+          showToast('复制失败，请展开详情选中命令手动复制');
+        }
+        return;
+      }
       if (action === 'closeOne') {
         ev.stopPropagation();
         const key = target.getAttribute('data-key') || '';
@@ -4946,13 +5196,59 @@
       return rows;
     }
 
-    function isTrivialHumanPrompt(text) {
-      const s = String(text || '').trim();
-      if (!s) return true;
-      // Hide meaningless short acks / option picks like "1", "2", "ok", "好的", "需要", "继续"
-      if (s.length <= 4) return true;
-      if (/^(ok|okay|yes|no|好的|好嘞|可以|行|没问题|需要|不需要|同意|确认|继续|收到|按方案\s*\d|方案\s*\d)[!！。.,~～]*$/i.test(s)) return true;
-      return false;
+    function buildStaleTaskDetailBoxHtml(e) {
+      const tasks = Array.isArray(e?.staleBlockedTasks) ? e.staleBlockedTasks : [];
+      const cmd = e?.staleTaskRecoveryCommand || '';
+      if (tasks.length === 0 && !cmd) return '';
+      const isCopied = state.copiedCmdKey === e.key;
+      const idsHtml = tasks
+        .map((t) => `<span>runId: ${esc(t.runId)} · taskId: ${esc(t.taskId)}</span>`)
+        .join('');
+      const copyBtn = cmd
+        ? `<button type="button" class="mini-btn${isCopied ? ' copied' : ' primary'}" data-action="copyRecoveryCmd" data-key="${esc(e.key)}" data-cmd="${esc(cmd)}">${isCopied ? '✓ 已复制' : '复制恢复命令'}</button>`
+        : '';
+      return `
+        <div class="detail-stale-box">
+          <div class="detail-stale-head">
+            <span class="detail-stale-title">残留任务阻断（插件无权代取消）</span>
+            ${copyBtn}
+          </div>
+          ${idsHtml ? `<div class="detail-stale-ids">${idsHtml}</div>` : ''}
+          ${cmd ? `<code class="detail-stale-cmd">${esc(cmd)}</code>` : ''}
+        </div>
+      `;
+    }
+
+    function buildScheduledWaitDetailBoxHtml(e) {
+      const waits = Array.isArray(e?.scheduledWaits) && e.scheduledWaits.length > 0 ? e.scheduledWaits : [];
+      const autos = Array.isArray(e?.enabledAutomations) && e.enabledAutomations.length > 0 ? e.enabledAutomations : [];
+      const items = waits.length > 0 ? waits : autos;
+      if (items.length === 0) return '';
+      const titleText = waits.length > 0
+        ? `定时等待 · 等待触发（${waits.length} 项）`
+        : `绑定启用中的自动化任务（${autos.length} 项）`;
+      const rowsHtml = items.map((item) => {
+        const metaParts = [];
+        if (item.kind === 'once_wait') {
+          metaParts.push(item.triggerAt ? `截至 ${fmtDateTimeFull(item.triggerAt)}` : '一次性定时等待');
+        } else {
+          if (item.triggerAt) metaParts.push(`下次触发 ${fmtDateTimeFull(item.triggerAt)}`);
+          if (item.rrule) metaParts.push(`规则 ${item.rrule}`);
+          if (metaParts.length === 0) metaParts.push('周期自动化（阻止关闭）');
+        }
+        return `
+          <div class="detail-wait-item">
+            <span class="detail-wait-name">${esc(item.name || '未命名任务')}</span>
+            <span class="detail-wait-meta">${esc(metaParts.join(' · '))}</span>
+          </div>
+        `;
+      }).join('');
+      return `
+        <div class="detail-wait-box">
+          <span class="detail-wait-title">${esc(titleText)}</span>
+          ${rowsHtml}
+        </div>
+      `;
     }
 
     function buildHoverHierarchyHtml(rootEntry) {
@@ -5215,6 +5511,10 @@
       // 2) Metric grid: Row 1 (本次耗时 / 上下文 / 轮次) + conditional Row 2 (本轮消耗 / 缓存命中 / 会话累计)
       const statsHtml = buildDetailStatsHtml(e);
 
+      // 2.5) Structured Plan A stale task recovery box & Scheduled Wait / Automation binding box
+      const staleBoxHtml = buildStaleTaskDetailBoxHtml(e);
+      const waitBoxHtml = buildScheduledWaitDetailBoxHtml(e);
+
       // 3) Subtask list directly beneath metrics (no 最新进展 / 你的提问 blocks)
       const treeHtml = buildHoverHierarchyHtml(e);
 
@@ -5245,6 +5545,8 @@
       return `
         ${headBlock}
         ${statsHtml}
+        ${staleBoxHtml}
+        ${waitBoxHtml}
         ${treeHtml}
         ${timingHtml}
         ${footHtml}
