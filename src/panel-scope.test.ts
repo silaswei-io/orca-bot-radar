@@ -91,6 +91,9 @@ class MockElement {
   setAttribute(k: string, v: string) {
     this.attrs.set(k, String(v));
   }
+  removeAttribute(k: string) {
+    this.attrs.delete(k);
+  }
   addEventListener(type: string, fn: (ev: unknown) => void) {
     const arr = this.listeners.get(type) || [];
     arr.push(fn);
@@ -323,6 +326,10 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       tickLiveTimers: () => tickLiveTimers(),
       renderChatItem: (entry, isDel, groupKeys, desc) => renderChatItem(entry, isDel, groupKeys, desc),
       resolveContextBarVisual: (entry) => resolveContextBarVisual(entry),
+      buildHoverPopoverHtml: (entry) => buildHoverPopoverHtml(entry),
+      showHoverForEntry: (key, anchor) => showHoverForEntry(key, anchor),
+      hideHoverCard: () => hideHoverCard(),
+      positionHoverCard: (anchor) => positionHoverCard(anchor),
     })`,
     context
   );
@@ -366,7 +373,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.4',
+    version: '2.16.5',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -624,10 +631,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.4', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.4');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.4';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.4</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.5', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.5');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.5';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.5</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -1391,25 +1398,28 @@ test('Finalized UI contract: outer card shows Bot + Context + Total Token + Cach
     entries: [withTokens, withoutTokens, nanTokens, workerWithTokens, subChild],
   });
 
-  // 1. Outer main card (Home) with real tokens: shows Bot + 总 182k + 命中 89% + high context 179k; NO timestamps / duration / turns
+  // 1. Outer main card (Home) with real tokens: left Bot identity + right aligned 3-column metric group (总 182k | 命中 89% | 上下文 179k); NO timestamps / duration / turns
   const cardHtml: string = h.api.renderChatItem(withTokens, false, null, []);
   assert.match(cardHtml, /class="meta-seg actor"[^>]*>01-招财<\/span>/);
-  assert.match(cardHtml, /class="meta-seg tok"[^>]*>总 182k<\/span>/);
-  assert.match(cardHtml, /class="meta-seg cache"[^>]*>命中 89%<\/span>/);
-  assert.match(cardHtml, /class="ctx-num high"[^>]*>179k<\/span>/);
+  assert.match(cardHtml, /class="card-metrics-group"/);
+  assert.match(cardHtml, /class="metric-slot meta-seg tok"[^>]*><span class="metric-k">总<\/span><span class="metric-v">182k<\/span><\/span>/);
+  assert.match(cardHtml, /class="metric-slot meta-seg cache"[^>]*><span class="metric-k">命中<\/span><span class="metric-v">89%<\/span><\/span>/);
+  assert.match(cardHtml, /class="metric-slot metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="metric-v ctx-num high">179k<\/span><\/span>/);
   assert.doesNotMatch(cardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
-  // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: shows 总 1.2M · 命中 82% + 198k; NO timestamps / duration / turns
+  // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: shows 总 1.2M | 命中 82% | 上下文 198k; NO timestamps / duration / turns
   const workerCardHtml: string = h.api.renderChatItem(workerWithTokens, false, null, []);
-  assert.match(workerCardHtml, /总 1\.2M/);
-  assert.match(workerCardHtml, /命中 82%/);
-  assert.match(workerCardHtml, /class="ctx-num high"[^>]*>198k<\/span>/);
+  assert.match(workerCardHtml, /<span class="metric-k">总<\/span><span class="metric-v">1\.2M<\/span>/);
+  assert.match(workerCardHtml, /<span class="metric-k">命中<\/span><span class="metric-v">82%<\/span>/);
+  assert.match(workerCardHtml, /<span class="metric-k">上下文<\/span><span class="metric-v ctx-num high">198k<\/span>/);
   assert.doesNotMatch(workerCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
-  // 3. Missing / 0 / NaN token stats MUST omit 总 & 命中 cleanly (NEVER render NaN, undefined, 总 0, or 命中 0%)
+  // 3. Missing / 0 / NaN token stats MUST omit 总 & 命中 cleanly using empty placeholder slots (NEVER render NaN, undefined, 总 0, or 命中 0%)
   for (const emptyEntry of [withoutTokens, nanTokens]) {
     const emptyCardHtml: string = h.api.renderChatItem(emptyEntry, false, null, []);
-    assert.doesNotMatch(emptyCardHtml, /NaN|undefined|总 0|命中 0%|class="meta-seg tok"|class="meta-seg cache"/);
+    assert.doesNotMatch(emptyCardHtml, /NaN|undefined|总 0|命中 0%|meta-seg tok|meta-seg cache/);
+    assert.match(emptyCardHtml, /class="metric-slot is-empty"/);
+    assert.match(emptyCardHtml, /class="metric-slot metric-ctx"/);
     assert.doesNotMatch(emptyCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
   }
 
@@ -1734,4 +1744,112 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
   assert.match(recurDetailHtml, /class="detail-wait-box"/);
   assert.match(recurDetailHtml, /首尔安全巡检/);
   assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
+});
+
+test('Hover Popover visual hierarchy & placement contract: distinct light/dark elevation, directional caret (below/above), trigger card active highlight', () => {
+  // 1. CSS defines distinct popover surface/header/ring/dual-layer shadow tokens in BOTH light & dark themes (distinct from flat --surface list cards)
+  assert.match(PANEL_HTML, /--popover-bg:\s*#f6f8fc;/);
+  assert.match(PANEL_HTML, /--popover-bar-bg:\s*#ecf0f7;/);
+  assert.match(PANEL_HTML, /--popover-ring:\s*rgba\(15,\s*23,\s*42,\s*0\.22\);/);
+  assert.match(PANEL_HTML, /--shadow-hover-popover:\s*0 22px 48px/);
+
+  // Dark theme tokens appear in both prefers-color-scheme: dark AND [data-radar-theme="dark"]
+  const darkPopoverMatches = PANEL_HTML.match(/--popover-bg:\s*#1e2736;/g) || [];
+  assert.equal(darkPopoverMatches.length, 2, 'dark --popover-bg must exist in both media-query and explicit dark theme');
+  const darkRingMatches = PANEL_HTML.match(/--popover-ring:\s*rgba\(255,\s*255,\s*255,\s*0\.24\);/g) || [];
+  assert.equal(darkRingMatches.length, 2, 'dark --popover-ring must exist in both media-query and explicit dark theme');
+
+  // 2. Popover keeps overflow: visible for unclipped caret, inset width (18px), sticky tinted header bar, and active anchor highlight
+  assert.match(PANEL_HTML, /\.hover-card\s*\{[^}]*left:\s*18px;[^}]*right:\s*18px;[^}]*border:\s*1px solid var\(--popover-ring\);[^}]*box-shadow:\s*var\(--shadow-hover-popover\);[^}]*overflow:\s*visible;/s);
+  assert.match(PANEL_HTML, /\.hover-card-caret\s*\{[^}]*top:\s*-5\.5px;[^}]*transform:\s*rotate\(45deg\);/s);
+  assert.match(PANEL_HTML, /\.hover-card\[data-placement="above"\]\s+\.hover-card-caret\s*\{[^}]*bottom:\s*-5\.5px;/s);
+  assert.match(PANEL_HTML, /\.hover-card-scroll\s*\{[^}]*overflow-y:\s*auto;/s);
+  assert.match(PANEL_HTML, /\.hover-card-header\s*\{[^}]*background:\s*var\(--popover-bar-bg\);/s);
+  assert.match(PANEL_HTML, /\.tree-item\.is-hover-active\s*\{[^}]*background:\s*var\(--surface\);[^}]*--ring-ink/s);
+
+  // 3. Runtime positioning sets data-placement="below" when space below fits, flips to "above" near bottom, and binds/clears .is-hover-active
+  const h = createPanelHarness();
+  h.setSnapshot(makeSampleSnapshot());
+  const hoverEl = h.elements.get('hoverCard')!;
+
+  const topAnchor = new MockElement('card-top', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:1' });
+  topAnchor.getBoundingClientRect = () => ({ top: 80, bottom: 150, left: 14, right: 306, width: 292, height: 70 });
+
+  h.api.showHoverForEntry('sub:1', topAnchor);
+  assert.equal(hoverEl.classList.contains('show'), true);
+  assert.equal(hoverEl.getAttribute('data-placement'), 'below');
+  assert.equal(hoverEl.style.top, '160px'); // bottom(150) + gap(10)
+  assert.equal(hoverEl.style.bottom, 'auto');
+  assert.equal(topAnchor.classList.contains('is-hover-active'), true);
+  assert.match(hoverEl.innerHTML, /class="hover-card-caret"/);
+  assert.match(hoverEl.innerHTML, /class="hover-card-surface"/);
+  assert.match(hoverEl.innerHTML, /class="hover-card-header"/);
+  assert.match(hoverEl.innerHTML, /class="hover-card-scroll"/);
+
+  // Near bottom of 720px viewport -> must flip to data-placement="above" strictly above anchor top
+  const bottomAnchor = new MockElement('card-bot', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:2' });
+  bottomAnchor.getBoundingClientRect = () => ({ top: 610, bottom: 690, left: 14, right: 306, width: 292, height: 80 });
+
+  h.api.showHoverForEntry('sub:2', bottomAnchor);
+  assert.equal(hoverEl.classList.contains('show'), true);
+  assert.equal(hoverEl.getAttribute('data-placement'), 'above');
+  assert.equal(hoverEl.style.top, 'auto');
+  assert.equal(hoverEl.style.bottom, '120px'); // vh(720) - top(610) + gap(10)
+  assert.equal(bottomAnchor.classList.contains('is-hover-active'), true);
+
+  // Hiding clears show, placement, and trigger card active highlight
+  h.api.hideHoverCard();
+  assert.equal(hoverEl.classList.contains('show'), false);
+  assert.equal(bottomAnchor.classList.contains('is-hover-active'), false);
+  assert.equal(hoverEl.getAttribute('data-placement'), null);
+});
+
+test('Outer card aligned 3-column metric group: tabular-nums fixed grid, low cache hit warning, context tiers, graceful empty slots, narrow fallback', () => {
+  assert.match(PANEL_HTML, /\.card-metrics-group\s*\{[^}]*display:\s*inline-grid;[^}]*grid-template-columns:\s*46px 55px 67px;[^}]*font-variant-numeric:\s*tabular-nums;/s);
+  assert.match(PANEL_HTML, /\.metric-slot:not\(\.is-empty\)\s*~\s*\.metric-slot:not\(\.is-empty\)::before\s*\{/);
+  assert.match(PANEL_HTML, /@media\s*\(max-width:\s*304px\)\s*\{[\s\S]*?\.card-metrics-group\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s);
+
+  const now = Date.now();
+  const h = createPanelHarness();
+  const lowHitCritical = {
+    key: 'sub:low-hit',
+    workspaceId: 'folder:bot4',
+    sessionId: '33333333-3333-4333-8333-333333333333',
+    name: 'MacMini-04-功能开发⚙️',
+    botName: 'MacMini-04-功能开发⚙️',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    title: '长名称 Bot 指标对齐测试',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    lastMessage: '处理中',
+    updatedAt: now - 5_000,
+    contextTokens: 262_000,
+    contextLevel: 'critical',
+    sessionTotalTokens: 8_700_000,
+    sessionCacheHitRate: 28,
+  };
+  const compactNoTok = {
+    ...lowHitCritical,
+    key: 'sub:compact-notok',
+    name: 'MacMini-01-招财💰',
+    botName: 'MacMini-01-招财💰',
+    justCompacted: true,
+    contextTokens: 12_000,
+    sessionTotalTokens: undefined,
+    sessionCacheHitRate: undefined,
+  };
+
+  const lowHitHtml: string = h.api.renderChatItem(lowHitCritical, false, null, []);
+  assert.match(lowHitHtml, /class="meta-seg actor"[^>]*>04-功能开发⚙️<\/span>/);
+  assert.match(lowHitHtml, /class="metric-slot meta-seg tok"[^>]*><span class="metric-k">总<\/span><span class="metric-v">8\.7M<\/span><\/span>/);
+  assert.match(lowHitHtml, /class="metric-slot meta-seg cache hit-low"[^>]*><span class="metric-k">命中<\/span><span class="metric-v">28%<\/span><\/span>/);
+  assert.match(lowHitHtml, /class="metric-slot metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="metric-v ctx-num critical">262k<\/span><\/span>/);
+
+  const compactHtml: string = h.api.renderChatItem(compactNoTok, false, null, []);
+  assert.match(compactHtml, /class="meta-seg actor"[^>]*>01-招财💰<\/span>/);
+  assert.equal((compactHtml.match(/class="metric-slot is-empty"/g) || []).length, 2, 'missing token & hit rate keep 2 empty grid tracks so 上下文 stays column-aligned');
+  assert.match(compactHtml, /class="metric-slot metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="metric-v ctx-num compact">已压缩<\/span><\/span>/);
 });
