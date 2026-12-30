@@ -1,0 +1,786 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const PANEL_HTML = readFileSync(resolve(REPO_ROOT, 'panel/index.html'), 'utf8');
+const MANIFEST_JSON = JSON.parse(readFileSync(resolve(REPO_ROOT, 'orca-plugin.json'), 'utf8'));
+const WORKER_TS = readFileSync(resolve(REPO_ROOT, 'src/worker.ts'), 'utf8');
+
+function extractScriptFromHtml(html: string): string {
+  const m = html.match(/<script>([\s\S]*?)<\/script>/);
+  assert.ok(m, 'panel/index.html must contain an inline <script> block');
+  return m[1];
+}
+
+class MockClassList {
+  private set = new Set<string>();
+  constructor(initial = '') {
+    this.setFromString(initial);
+  }
+  setFromString(cls: string) {
+    this.set = new Set(cls.split(/\s+/).filter(Boolean));
+  }
+  add(...names: string[]) {
+    for (const n of names) if (n) this.set.add(n);
+  }
+  remove(...names: string[]) {
+    for (const n of names) this.set.delete(n);
+  }
+  contains(name: string) {
+    return this.set.has(name);
+  }
+  toggle(name: string, force?: boolean) {
+    if (force === undefined) {
+      if (this.set.has(name)) {
+        this.set.delete(name);
+        return false;
+      }
+      this.set.add(name);
+      return true;
+    }
+    if (force) {
+      this.set.add(name);
+      return true;
+    }
+    this.set.delete(name);
+    return false;
+  }
+  toString() {
+    return Array.from(this.set).join(' ');
+  }
+}
+
+class MockElement {
+  id: string;
+  tagName: string;
+  attrs = new Map<string, string>();
+  classList: MockClassList;
+  style: Record<string, string> = {};
+  textContent = '';
+  innerHTML = '';
+  value = '';
+  checked = false;
+  disabled = false;
+  indeterminate = false;
+  scrollTop = 0;
+  scrollHeight = 120;
+  offsetHeight = 120;
+  isConnected = true;
+  listeners = new Map<string, Array<(ev: unknown) => void>>();
+
+  constructor(id = '', tagName = 'DIV', initialClass = '', attrs: Record<string, string> = {}) {
+    this.id = id;
+    this.tagName = tagName;
+    this.classList = new MockClassList(initialClass);
+    for (const [k, v] of Object.entries(attrs)) this.attrs.set(k, v);
+  }
+
+  get className() {
+    return this.classList.toString();
+  }
+  set className(val: string) {
+    this.classList.setFromString(val);
+  }
+  getAttribute(k: string) {
+    return this.attrs.has(k) ? this.attrs.get(k)! : null;
+  }
+  setAttribute(k: string, v: string) {
+    this.attrs.set(k, String(v));
+  }
+  addEventListener(type: string, fn: (ev: unknown) => void) {
+    const arr = this.listeners.get(type) || [];
+    arr.push(fn);
+    this.listeners.set(type, arr);
+  }
+  dispatchEvent(type: string, ev: Record<string, unknown> = {}) {
+    for (const fn of this.listeners.get(type) || []) fn(ev);
+  }
+  querySelector() {
+    return null;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  closest(selector: string) {
+    const parts = selector.split(',').map((s) => s.trim());
+    for (const p of parts) {
+      if (p.startsWith('#') && this.id === p.slice(1)) return this;
+      if (p.startsWith('[') && p.endsWith(']')) {
+        const attr = p.slice(1, -1);
+        if (this.attrs.has(attr)) return this;
+      }
+    }
+    return null;
+  }
+  blur() {}
+  remove() {}
+  getBoundingClientRect() {
+    return { top: 40, bottom: 100, left: 0, right: 320, width: 320, height: 60 };
+  }
+}
+
+interface HarnessOptions {
+  initialStorage?: Record<string, string>;
+  snapshot?: Record<string, unknown> | null;
+}
+
+function createPanelHarness(opts: HarnessOptions = {}) {
+  const storage = new Map<string, string>(Object.entries(opts.initialStorage || {}));
+  const localStorageMock = {
+    getItem: (k: string) => (storage.has(k) ? storage.get(k)! : null),
+    setItem: (k: string, v: string) => {
+      storage.set(k, String(v));
+    },
+    removeItem: (k: string) => {
+      storage.delete(k);
+    },
+  };
+
+  const elements = new Map<string, MockElement>();
+  const reg = (id: string, tag = 'DIV', cls = '', attrs: Record<string, string> = {}) => {
+    const el = new MockElement(id, tag, cls, attrs);
+    elements.set(id, el);
+    return el;
+  };
+
+  // Register all DOM nodes referenced by panel/index.html
+  reg('searchInput', 'INPUT', 'search');
+  reg('btnNotify', 'BUTTON', 'icon-btn');
+  reg('btnRefresh', 'BUTTON', 'icon-btn');
+  reg('btnSettings', 'BUTTON', 'icon-btn');
+  reg('toast', 'DIV', 'toast');
+  reg('workspaceSplit', 'DIV', 'workspace-split open');
+  reg('listShell', 'DIV', 'list-shell');
+  reg('scopeSectionHead', 'DIV', 'section-head');
+  reg('tabScopeHome', 'BUTTON', 'scope-tab', { 'data-scope': 'home', 'aria-selected': 'false' });
+  reg('scopeHomeCount', 'SPAN', 'scope-tab-count');
+  reg('scopeHomeDot', 'SPAN', 'scope-tab-dot hidden');
+  reg('tabScopeSub', 'BUTTON', 'scope-tab active', { 'data-scope': 'sub', 'aria-selected': 'true' });
+  reg('scopeSubCount', 'SPAN', 'scope-tab-count');
+  reg('scopeSubDot', 'SPAN', 'scope-tab-dot hidden');
+  reg('sortWrap', 'DIV', 'sort-wrap');
+  const sortSelect = reg('sortSelect', 'SELECT', 'sort-select');
+  sortSelect.value = 'default';
+  reg('kpiAll', 'SPAN', 'kpi-num');
+  reg('kpiInterrupted', 'SPAN', 'kpi-num');
+  reg('kpiNeeds', 'SPAN', 'kpi-num');
+  reg('kpiWorkingLabel', 'SPAN', 'kpi-label');
+  reg('kpiWorking', 'SPAN', 'kpi-num');
+  reg('kpiJustDone', 'SPAN', 'kpi-num');
+  reg('kpiClosable', 'SPAN', 'kpi-num');
+  reg('subToolbar', 'DIV', 'sub-toolbar hidden');
+  reg('botFilterScroll', 'DIV', 'bot-filter-scroll');
+  reg('scopeBatchOps', 'DIV', 'scope-batch-ops');
+  reg('btnBatchRetry', 'BUTTON', 'batch-action-btn primary');
+  reg('btnNextNeeds', 'BUTTON', 'batch-action-btn warn');
+  reg('btnAckAllDone', 'BUTTON', 'batch-action-btn primary');
+  reg('btnBatchClose', 'BUTTON', 'batch-action-btn danger');
+  reg('treeContent', 'DIV', 'tree-content');
+  reg('sideInspector', 'ASIDE', 'side-inspector');
+  reg('settingsShell', 'DIV', 'settings-shell');
+  reg('btnSettingsBack', 'BUTTON', 'mini-btn');
+  reg('setCurrentVer', 'SPAN');
+  reg('setSourceTag', 'SPAN');
+  reg('updateBadge', 'SPAN');
+  reg('updateSummary', 'DIV');
+  reg('updateMeta', 'DIV');
+  reg('approveBox', 'DIV');
+  reg('approveCmd', 'CODE');
+  reg('btnCheckUpdate', 'BUTTON');
+  reg('btnRunUpdate', 'BUTTON');
+  reg('btnSaveSettings', 'BUTTON');
+  reg('setNotifyNeeds', 'INPUT');
+  reg('setNotifyDone', 'INPUT');
+  reg('setOnlyBots', 'INPUT');
+  reg('setPollInterval', 'INPUT');
+  reg('setWarnK', 'INPUT');
+  reg('setHighK', 'INPUT');
+  reg('setCliPath', 'INPUT');
+  reg('batchConfirmModal', 'DIV', 'modal-backdrop');
+  reg('batchModalTitle', 'SPAN', 'modal-title');
+  reg('btnCloseBatchModal', 'BUTTON', 'mini-btn');
+  reg('modalSideSection', 'DIV', 'modal-section');
+  reg('chkCleanSide', 'INPUT');
+  reg('modalSideTitle', 'SPAN');
+  reg('modalSideSub', 'DIV');
+  reg('modalHomeSection', 'DIV', 'modal-section');
+  reg('chkCleanHomes', 'INPUT');
+  reg('modalHomeTitle', 'SPAN');
+  reg('modalHomeBotChips', 'DIV');
+  reg('btnCancelBatchModal', 'BUTTON');
+  reg('btnConfirmBatchModal', 'BUTTON');
+  reg('hoverCard', 'DIV', 'hover-card');
+
+  const kpiButtons = [
+    new MockElement('', 'BUTTON', 'kpi all selected', { 'data-filter': 'all' }),
+    new MockElement('', 'BUTTON', 'kpi interrupted zero-hide', { 'data-filter': 'interrupted' }),
+    new MockElement('', 'BUTTON', 'kpi needs zero-hide', { 'data-filter': 'needs_you' }),
+    new MockElement('', 'BUTTON', 'kpi working', { 'data-filter': 'working' }),
+    new MockElement('', 'BUTTON', 'kpi just-done', { 'data-filter': 'just_done' }),
+    new MockElement('', 'BUTTON', 'kpi closable', { 'data-filter': 'closable' }),
+  ];
+
+  const docListeners = new Map<string, Array<(ev: unknown) => void>>();
+  const docElement = new MockElement('html', 'HTML');
+  (docElement as unknown as { dataset: Record<string, string> }).dataset = {};
+
+  const documentMock = {
+    visibilityState: 'visible',
+    documentElement: docElement,
+    body: { appendChild: () => {} },
+    getElementById: (id: string) => elements.get(id) || null,
+    querySelectorAll: (sel: string) => (sel === '.kpi' ? kpiButtons : []),
+    createElement: (tag: string) => new MockElement('', tag.toUpperCase()),
+    elementFromPoint: () => null,
+    addEventListener: (type: string, fn: (ev: unknown) => void) => {
+      const arr = docListeners.get(type) || [];
+      arr.push(fn);
+      docListeners.set(type, arr);
+    },
+  };
+
+  const rpcCalls: Array<{ method: string; data: unknown }> = [];
+  const winListeners = new Map<string, Array<(ev: unknown) => void>>();
+  const windowMock: Record<string, unknown> = {
+    innerWidth: 320,
+    innerHeight: 720,
+    addEventListener: (type: string, fn: (ev: unknown) => void) => {
+      const arr = winListeners.get(type) || [];
+      arr.push(fn);
+      winListeners.set(type, arr);
+    },
+    matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+    orca: {
+      plugin: {
+        request: async (method: string, data?: unknown) => {
+          rpcCalls.push({ method, data });
+          if (method === 'getState') return opts.snapshot ?? null;
+          return { ok: true };
+        },
+        on: () => {},
+      },
+    },
+  };
+
+  const context = vm.createContext({
+    window: windowMock,
+    document: documentMock,
+    localStorage: localStorageMock,
+    getComputedStyle: () => ({ backgroundColor: 'rgb(255, 255, 255)' }),
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    setInterval: () => 0,
+    clearInterval: () => {},
+    requestAnimationFrame: (cb: () => void) => {
+      cb();
+      return 0;
+    },
+    cancelAnimationFrame: () => {},
+    navigator: {},
+    console,
+    Date,
+    Math,
+    JSON,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    Promise,
+    parseInt,
+    isFinite,
+  });
+
+  const scriptCode = extractScriptFromHtml(PANEL_HTML);
+  vm.runInContext(scriptCode, context);
+
+  // Expose state and helpers from context
+  const api = vm.runInContext(
+    `({
+      getState: () => state,
+      render: () => render(),
+      openBatchConfirmModal: (m) => openBatchConfirmModal(m),
+      hydratePanelCache: () => hydratePanelCache(),
+      loadScopePreference: () => loadScopePreference(),
+    })`,
+    context
+  );
+
+  const clickEl = async (el: MockElement) => {
+    for (const fn of docListeners.get('click') || []) {
+      await fn({ target: el, stopPropagation: () => {} });
+    }
+  };
+
+  return {
+    api,
+    elements,
+    kpiButtons,
+    storage,
+    rpcCalls,
+    clickEl,
+    setSnapshot(snap: Record<string, unknown>) {
+      api.getState().snapshot = snap;
+      api.render();
+    },
+    setQuery(q: string) {
+      const input = elements.get('searchInput')!;
+      input.value = q;
+      input.dispatchEvent('input', { target: input });
+    },
+    setSort(mode: string) {
+      const sel = elements.get('sortSelect')!;
+      sel.value = mode;
+      sel.dispatchEvent('change', { target: sel });
+    },
+  };
+}
+
+function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWaitingOnly: boolean; subWorking: boolean; subWaitingOnly: boolean }>) {
+  const now = 1_760_000_000_000;
+  const homeWorking = overrides?.homeWorking ?? true;
+  const homeWaitingOnly = overrides?.homeWaitingOnly ?? false;
+  const subWorking = overrides?.subWorking ?? true;
+  const subWaitingOnly = overrides?.subWaitingOnly ?? false;
+
+  return {
+    version: '2.16.0',
+    updatedAt: now,
+    platform: 'darwin',
+    cliAvailable: true,
+    settings: {
+      notifyOnNeedsYou: false,
+      notifyOnDone: false,
+      onlyBotsDefault: false,
+      pollIntervalSeconds: 3,
+      orcaCliPath: '',
+      contextWarnTokens: 90_000,
+      contextHighTokens: 160_000,
+    },
+    entries: [
+      // Home Chats (6 permanent Bots)
+      {
+        key: 'home:01',
+        workspaceId: 'ws-bot-01',
+        sessionId: '00000000-0000-0000-0000-000000000001',
+        name: 'MacMini-01-招财',
+        botName: 'MacMini-01-招财',
+        project: 'Bots',
+        isBot: true,
+        isHome: true,
+        hasHomeContext: true,
+        canDirectClose: false,
+        title: '双切换栏设计评审',
+        bucket: homeWorking ? 'working' : 'closable',
+        rawState: homeWorking ? 'working' : 'done',
+        waitingOnChildren: false,
+        lastMessage: '正在整理方案细节',
+        updatedAt: now - 10_000,
+        stateStartedAt: now - 60_000,
+        sessionCreatedAt: now - 300_000,
+        lastTurnDurationMs: 60_000,
+        contextTokens: 48_000,
+        contextLevel: 'ok',
+      },
+      {
+        key: 'home:02',
+        workspaceId: 'ws-bot-02',
+        sessionId: '00000000-0000-0000-0000-000000000002',
+        name: 'MacMini-02-调研分析',
+        botName: 'MacMini-02-调研分析',
+        project: 'Bots',
+        isBot: true,
+        isHome: true,
+        hasHomeContext: true,
+        canDirectClose: false,
+        title: '竞品调研',
+        bucket: homeWaitingOnly || homeWorking ? 'working' : 'closable',
+        rawState: 'done',
+        waitingOnChildren: homeWaitingOnly || homeWorking,
+        lastMessage: '等待子任务回流',
+        updatedAt: now - 20_000,
+        stateStartedAt: now - 20_000,
+        sessionCreatedAt: now - 400_000,
+        lastTurnDurationMs: 25_000,
+        contextTokens: 95_000,
+        contextLevel: 'warn',
+      },
+      {
+        key: 'home:03',
+        workspaceId: 'ws-bot-03',
+        sessionId: '00000000-0000-0000-0000-000000000003',
+        name: 'MacMini-03-设计',
+        botName: 'MacMini-03-设计',
+        project: 'Bots',
+        isBot: true,
+        isHome: true,
+        hasHomeContext: true,
+        canDirectClose: false,
+        title: '首页视觉稿',
+        bucket: 'just_done',
+        rawState: 'done',
+        waitingOnChildren: false,
+        justCompletedAt: now - 30_000,
+        lastMessage: '视觉方案已完成',
+        updatedAt: now - 30_000,
+        stateStartedAt: now - 90_000,
+        sessionCreatedAt: now - 500_000,
+        lastTurnDurationMs: 90_000,
+        contextTokens: 70_000,
+        contextLevel: 'ok',
+      },
+      {
+        key: 'home:04',
+        workspaceId: 'ws-bot-04',
+        sessionId: '00000000-0000-0000-0000-000000000004',
+        name: 'MacMini-04-功能开发',
+        botName: 'MacMini-04-功能开发',
+        project: 'Bots',
+        isBot: true,
+        isHome: true,
+        hasHomeContext: true,
+        canDirectClose: false,
+        title: '旧需求归档',
+        bucket: 'closable',
+        rawState: 'done',
+        waitingOnChildren: false,
+        lastMessage: '已完成改造',
+        updatedAt: now - 120_000,
+        stateStartedAt: now - 200_000,
+        sessionCreatedAt: now - 600_000,
+        lastTurnDurationMs: 180_000,
+        contextTokens: 185_000,
+        contextLevel: 'high',
+      },
+      {
+        key: 'home:05',
+        workspaceId: 'ws-bot-05',
+        sessionId: '00000000-0000-0000-0000-000000000005',
+        name: 'MacMini-05-测试',
+        botName: 'MacMini-05-测试',
+        project: 'Bots',
+        isBot: true,
+        isHome: true,
+        hasHomeContext: false,
+        canDirectClose: false,
+        title: 'Home',
+        bucket: 'home_idle',
+        rawState: 'idle',
+        waitingOnChildren: false,
+        lastMessage: '',
+        updatedAt: 0,
+        stateStartedAt: 0,
+        sessionCreatedAt: null,
+        lastTurnDurationMs: null,
+        contextTokens: 0,
+        contextLevel: 'ok',
+      },
+      {
+        key: 'home:06',
+        workspaceId: 'ws-bot-06',
+        sessionId: '00000000-0000-0000-0000-000000000006',
+        name: 'MacMini-06-文案策划',
+        botName: 'MacMini-06-文案策划',
+        project: 'Bots',
+        isBot: true,
+        isHome: true,
+        hasHomeContext: true,
+        canDirectClose: false,
+        title: '口播脚本',
+        bucket: 'interrupted',
+        rawState: 'done',
+        interruptReason: '请求超时',
+        waitingOnChildren: false,
+        lastMessage: 'timeout',
+        updatedAt: now - 40_000,
+        stateStartedAt: now - 100_000,
+        sessionCreatedAt: now - 700_000,
+        lastTurnDurationMs: 40_000,
+        contextTokens: 60_000,
+        contextLevel: 'ok',
+      },
+      // Sub-sessions / Workers (4 root items)
+      {
+        key: 'sub:1',
+        workspaceId: 'ws-bot-04',
+        sessionId: '00000000-0000-0000-0000-000000000101',
+        name: 'MacMini-04-功能开发',
+        botName: 'MacMini-04-功能开发',
+        project: 'orca-bot-radar',
+        isBot: true,
+        isHome: false,
+        isDispatchedWorker: true,
+        hasHomeContext: false,
+        canDirectClose: true,
+        title: '双切换栏前端改造',
+        bucket: subWorking || subWaitingOnly ? 'working' : 'closable',
+        rawState: subWorking ? 'working' : 'done',
+        waitingOnChildren: !subWorking && subWaitingOnly,
+        delegatedFrom: 'MacMini-01-招财',
+        delegatedFromSessionId: '00000000-0000-0000-0000-000000000001',
+        lastMessage: '正在编写单元测试',
+        updatedAt: now - 5_000,
+        stateStartedAt: now - 120_000,
+        sessionCreatedAt: now - 120_000,
+        lastTurnDurationMs: 120_000,
+        contextTokens: 50_000,
+        contextLevel: 'ok',
+      },
+      {
+        key: 'sub:2',
+        workspaceId: 'ws-bot-02',
+        sessionId: '00000000-0000-0000-0000-000000000102',
+        name: 'MacMini-02-调研分析',
+        botName: 'MacMini-02-调研分析',
+        project: 'Bots',
+        isBot: true,
+        isHome: false,
+        hasHomeContext: false,
+        canDirectClose: true,
+        title: '搜索联动方案对比',
+        bucket: 'just_done',
+        rawState: 'done',
+        waitingOnChildren: false,
+        justCompletedAt: now - 25_000,
+        delegatedFrom: 'MacMini-01-招财',
+        lastMessage: '对比报告已输出',
+        updatedAt: now - 25_000,
+        stateStartedAt: now - 70_000,
+        sessionCreatedAt: now - 200_000,
+        lastTurnDurationMs: 45_000,
+        contextTokens: 120_000,
+        contextLevel: 'warn',
+      },
+      {
+        key: 'sub:3',
+        workspaceId: 'ws-bot-03',
+        sessionId: '00000000-0000-0000-0000-000000000103',
+        name: 'MacMini-03-设计',
+        botName: 'MacMini-03-设计',
+        project: 'Bots',
+        isBot: true,
+        isHome: false,
+        hasHomeContext: false,
+        canDirectClose: true,
+        title: '双切换栏样式细化',
+        bucket: 'closable',
+        rawState: 'done',
+        waitingOnChildren: false,
+        delegatedFrom: 'MacMini-01-招财',
+        lastMessage: '已完成定稿',
+        updatedAt: now - 90_000,
+        stateStartedAt: now - 400_000,
+        sessionCreatedAt: now - 500_000,
+        lastTurnDurationMs: 300_000,
+        contextTokens: 210_000,
+        contextLevel: 'high',
+      },
+      {
+        key: 'sub:4',
+        workspaceId: 'ws-bot-05',
+        sessionId: '00000000-0000-0000-0000-000000000104',
+        name: 'MacMini-05-测试',
+        botName: 'MacMini-05-测试',
+        project: 'Bots',
+        isBot: true,
+        isHome: false,
+        hasHomeContext: false,
+        canDirectClose: true,
+        title: '待确认回归清单',
+        bucket: 'needs_you',
+        rawState: 'needs_you',
+        waitingOnChildren: false,
+        lastMessage: '请确认是否发布',
+        updatedAt: now - 15_000,
+        stateStartedAt: now - 60_000,
+        sessionCreatedAt: now - 350_000,
+        lastTurnDurationMs: 30_000,
+        contextTokens: 32_000,
+        contextLevel: 'ok',
+      },
+    ],
+  };
+}
+
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.0', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.0');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.0';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.0</);
+  assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
+
+  const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
+  const subTabIdx = PANEL_HTML.indexOf('id="tabScopeSub"');
+  const sortWrapIdx = PANEL_HTML.indexOf('id="sortWrap"');
+  assert.ok(homeTabIdx > 0 && subTabIdx > homeTabIdx && sortWrapIdx > subTabIdx, 'Order must be 主会话 -> 子会话 -> sortWrap');
+
+  assert.match(PANEL_HTML, /\.scope-tab\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/s);
+  assert.match(PANEL_HTML, /\.sort-select\s*\{[^}]*white-space:\s*nowrap;/s);
+  assert.match(PANEL_HTML, /@media\s*\(max-width:\s*280px\)/);
+});
+
+test('Default scope falls back to sub and persists independently of expired snapshot cache', async () => {
+  const h1 = createPanelHarness();
+  assert.equal(h1.api.getState().activeScope, 'sub');
+
+  h1.setSnapshot(makeSampleSnapshot());
+  assert.equal(h1.elements.get('tabScopeSub')!.classList.contains('active'), true);
+  assert.equal(h1.elements.get('tabScopeHome')!.classList.contains('active'), false);
+
+  await h1.clickEl(h1.elements.get('tabScopeHome')!);
+  assert.equal(h1.api.getState().activeScope, 'home');
+  assert.equal(h1.storage.get('botRadar.activeScope.v1'), 'home');
+
+  // Reopen with expired panelCache (>10 min old): must still restore 'home' from botRadar.activeScope.v1
+  const expiredCache = JSON.stringify({ savedAt: Date.now() - 20 * 60 * 1000, snapshot: makeSampleSnapshot() });
+  const h2 = createPanelHarness({
+    initialStorage: {
+      'botRadar.activeScope.v1': 'home',
+      'botRadar.panelCache.v2': expiredCache,
+    },
+  });
+  assert.equal(h2.api.hydratePanelCache(), false);
+  assert.equal(h2.api.getState().activeScope, 'home');
+
+  // Invalid stored value falls back cleanly to 'sub'
+  const h3 = createPanelHarness({ initialStorage: { 'botRadar.activeScope.v1': 'invalid' } });
+  assert.equal(h3.api.getState().activeScope, 'sub');
+});
+
+test('Home and Sub scopes use identical status classification and preserve closable Home vs 0-ctx idle Home', async () => {
+  const h = createPanelHarness();
+  h.setSnapshot(makeSampleSnapshot());
+
+  // Default: Sub scope
+  assert.equal(h.elements.get('scopeHomeCount')!.textContent, '6');
+  assert.equal(h.elements.get('scopeSubCount')!.textContent, '4');
+  assert.equal(h.elements.get('kpiAll')!.textContent, '4');
+  assert.equal(h.elements.get('kpiInterrupted')!.textContent, '0');
+  assert.equal(h.elements.get('kpiNeeds')!.textContent, '1');
+  assert.equal(h.elements.get('kpiWorking')!.textContent, '1');
+  assert.equal(h.elements.get('kpiJustDone')!.textContent, '1');
+  assert.equal(h.elements.get('kpiClosable')!.textContent, '1');
+  assert.ok(h.elements.get('treeContent')!.innerHTML.includes('data-key="sub:1"'));
+  assert.ok(!h.elements.get('treeContent')!.innerHTML.includes('data-key="home:01"'));
+
+  // Switch to Home scope
+  await h.clickEl(h.elements.get('tabScopeHome')!);
+  assert.equal(h.elements.get('kpiAll')!.textContent, '6');
+  assert.equal(h.elements.get('kpiInterrupted')!.textContent, '1');
+  assert.equal(h.elements.get('kpiNeeds')!.textContent, '0');
+  assert.equal(h.elements.get('kpiWorking')!.textContent, '2');
+  assert.equal(h.elements.get('kpiJustDone')!.textContent, '1');
+  // Only home:04 (hasHomeContext=true, closable) is in 可关闭; home:05 (0-ctx home_idle) is NOT
+  assert.equal(h.elements.get('kpiClosable')!.textContent, '1');
+  assert.ok(h.elements.get('treeContent')!.innerHTML.includes('data-key="home:05"'));
+
+  // Filter Home scope to closable: must show home:04 with resetHome button, NOT home:05
+  const closableKpi = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'closable')!;
+  await h.clickEl(closableKpi);
+  const closableHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.ok(closableHtml.includes('data-key="home:04"'));
+  assert.ok(closableHtml.includes('data-action="resetHome"'));
+  assert.ok(!closableHtml.includes('data-key="home:05"'));
+});
+
+test('Unselected scope tab shows restrained active dot (green for working, purple for waiting-only) and never on selected tab', async () => {
+  const h = createPanelHarness();
+  // On sub scope, home has active working -> green .live dot on home, hidden on sub
+  h.setSnapshot(makeSampleSnapshot({ homeWorking: true, homeWaitingOnly: false, subWorking: true }));
+  assert.equal(h.elements.get('scopeHomeDot')!.className, 'scope-tab-dot live');
+  assert.equal(h.elements.get('scopeSubDot')!.className, 'scope-tab-dot hidden');
+
+  // Home has waiting-only (no active working) -> purple .wait dot on home
+  h.setSnapshot(makeSampleSnapshot({ homeWorking: false, homeWaitingOnly: true, subWorking: true }));
+  assert.equal(h.elements.get('scopeHomeDot')!.className, 'scope-tab-dot wait');
+  assert.equal(h.elements.get('scopeSubDot')!.className, 'scope-tab-dot hidden');
+
+  // Home has neither working nor waiting -> hidden on both
+  h.setSnapshot(makeSampleSnapshot({ homeWorking: false, homeWaitingOnly: false, subWorking: true }));
+  assert.equal(h.elements.get('scopeHomeDot')!.className, 'scope-tab-dot hidden');
+  assert.equal(h.elements.get('scopeSubDot')!.className, 'scope-tab-dot hidden');
+
+  // Switch to home scope: now sub is unselected -> green .live dot on sub, hidden on home
+  await h.clickEl(h.elements.get('tabScopeHome')!);
+  assert.equal(h.elements.get('scopeHomeDot')!.className, 'scope-tab-dot hidden');
+  assert.equal(h.elements.get('scopeSubDot')!.className, 'scope-tab-dot live');
+
+  // Sub waiting-only -> purple .wait dot on sub
+  h.setSnapshot(makeSampleSnapshot({ homeWorking: true, subWorking: false, subWaitingOnly: true }));
+  assert.equal(h.elements.get('scopeHomeDot')!.className, 'scope-tab-dot hidden');
+  assert.equal(h.elements.get('scopeSubDot')!.className, 'scope-tab-dot wait');
+});
+
+test('Search dynamically updates both scope tab counts, active KPIs, and unselected active dot', async () => {
+  const h = createPanelHarness();
+  h.setSnapshot(makeSampleSnapshot());
+
+  // "双切换栏" matches 1 Home Chat (home:01) and 2 Sub-sessions (sub:1, sub:3)
+  h.setQuery('双切换栏');
+  assert.equal(h.elements.get('scopeHomeCount')!.textContent, '1');
+  assert.equal(h.elements.get('scopeSubCount')!.textContent, '2');
+  assert.equal(h.elements.get('kpiAll')!.textContent, '2');
+  assert.equal(h.elements.get('kpiWorking')!.textContent, '1');
+  assert.equal(h.elements.get('kpiClosable')!.textContent, '1');
+  assert.equal(h.elements.get('scopeHomeDot')!.className, 'scope-tab-dot live');
+
+  // "旧需求归档" matches only closable home:04 (0 working) -> home count 1, sub count 0, home dot hidden
+  h.setQuery('旧需求归档');
+  assert.equal(h.elements.get('scopeHomeCount')!.textContent, '1');
+  assert.equal(h.elements.get('scopeSubCount')!.textContent, '0');
+  assert.equal(h.elements.get('kpiAll')!.textContent, '0');
+  assert.equal(h.elements.get('scopeHomeDot')!.className, 'scope-tab-dot hidden');
+});
+
+test('Sorting (context / duration / default) works identically in both scopes', async () => {
+  const h = createPanelHarness();
+  h.setSnapshot(makeSampleSnapshot());
+
+  // Sub scope context sort: sub:3 (210k) -> sub:2 (120k) -> sub:1 (50k) -> sub:4 (32k)
+  h.setSort('context');
+  const subHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.ok(subHtml.indexOf('data-key="sub:3"') < subHtml.indexOf('data-key="sub:2"'));
+  assert.ok(subHtml.indexOf('data-key="sub:2"') < subHtml.indexOf('data-key="sub:1"'));
+
+  // Home scope context sort: home:04 (185k) -> home:02 (95k) -> home:03 (70k)
+  await h.clickEl(h.elements.get('tabScopeHome')!);
+  const homeCtxHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.ok(homeCtxHtml.indexOf('data-key="home:04"') < homeCtxHtml.indexOf('data-key="home:02"'));
+  assert.ok(homeCtxHtml.indexOf('data-key="home:02"') < homeCtxHtml.indexOf('data-key="home:03"'));
+
+  // Home scope duration sort: home:04 (180s) -> home:03 (90s)
+  h.setSort('duration');
+  const homeDurHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.ok(homeDurHtml.indexOf('data-key="home:04"') < homeDurHtml.indexOf('data-key="home:03"'));
+});
+
+test('Batch clean confirmation modal NEVER pre-checks Home Chats by default, even heavy-context ones', async () => {
+  const h = createPanelHarness();
+  h.setSnapshot(makeSampleSnapshot());
+
+  // Sub scope batch close modal: checks closable sub-sessions, touches 0 Home Chats
+  const closableKpi = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'closable')!;
+  await h.clickEl(closableKpi);
+  await h.clickEl(h.elements.get('btnBatchClose')!);
+  assert.equal(h.api.getState().batchModalOpen, true);
+  assert.equal(h.api.getState().batchModalMode, 'side');
+  assert.equal(h.elements.get('chkCleanSide')!.checked, true);
+  assert.equal(h.api.getState().batchModalSelectedHomes.size, 0);
+  await h.clickEl(h.elements.get('btnCancelBatchModal')!);
+
+  // Home scope batch clean modal: home:04 has high context (185k) yet MUST start unchecked!
+  await h.clickEl(h.elements.get('tabScopeHome')!);
+  await h.clickEl(h.elements.get('btnBatchClose')!);
+  assert.equal(h.api.getState().batchModalOpen, true);
+  assert.equal(h.api.getState().batchModalMode, 'home');
+  assert.equal(h.elements.get('chkCleanHomes')!.checked, false);
+  assert.equal(h.api.getState().batchModalSelectedHomes.size, 0);
+  assert.equal(h.elements.get('btnConfirmBatchModal')!.disabled, true);
+});
