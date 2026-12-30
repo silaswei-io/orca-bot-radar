@@ -2064,6 +2064,100 @@
     }
     .item-foot-spacer { flex: 1; min-width: 0; }
     .detail-human::before { display: none; }
+    /* Detail / hover card hierarchy: stat tiles -> labeled progress -> quiet ask -> footer */
+    .detail-stats {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .detail-stat {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+      min-width: 0;
+      padding: 6px 9px 7px;
+      border-radius: 8px;
+      background: var(--well-bg);
+    }
+    .detail-stat-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .detail-stat-flag {
+      font-style: normal;
+      font-size: 9.5px;
+      font-weight: 700;
+      color: var(--danger);
+      background: var(--danger-bg);
+      border-radius: 4px;
+      padding: 0 4px;
+      line-height: 15px;
+    }
+    .detail-stat-val {
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--fg);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .detail-stat-val.live { color: var(--ok); }
+    .detail-stat-val.high { color: var(--ctx-high); }
+    .detail-stat-val.critical { color: var(--danger); }
+    .detail-stat-val.compact { color: var(--muted); font-size: 12.5px; }
+    .detail-section {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .detail-section-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
+    .detail-section-label.danger { color: var(--danger); }
+    .detail-section-label.warn { color: var(--warn); }
+    .detail-section-label.done { color: var(--done); }
+    .detail-section .detail-body { color: var(--fg); font-size: 12px; line-height: 1.55; -webkit-line-clamp: 5; }
+    .hover-card .detail-section .detail-body { -webkit-line-clamp: 4; font-size: 12px; }
+    .detail-section .detail-body.compact { color: var(--fg-2); -webkit-line-clamp: 2; }
+    .detail-body-danger { color: var(--danger) !important; font-weight: 600; -webkit-line-clamp: 2 !important; }
+    .detail-section .detail-human {
+      font-size: 11.5px;
+      color: var(--muted);
+      line-height: 1.5;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .detail-foot {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 3px 6px;
+      padding-top: 7px;
+      border-top: 1px solid var(--hairline);
+      font-size: 10.5px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .detail-foot-sep { opacity: 0.55; }
+    .detail-foot-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .hover-card { gap: 10px; }
+    .side-inspector .detail-section .detail-body { -webkit-line-clamp: 8; }
+    .detail-section-label.quiet { opacity: 0.7; font-weight: 600; }
+    .detail-section .detail-human { font-style: italic; opacity: 0.9; }
+    .detail-timing-line { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
   </style>
 </head>
 <body>
@@ -4792,71 +4886,81 @@
       `;
     }
 
-    function buildHoverMetaHtml(e, compact = false) {
+    function buildHoverMetaHtml(e) {
+      // Quiet footer: secondary facts only (key numbers already live in the stat tiles above)
       const meta = [];
-      if (compact) {
-        const startAt = resolveStartAt(e);
-        const durMs = resolveDurationMs(e);
-        if (isActivelyWorking(e)) {
-          if (startAt) meta.push(`<span>${esc(fmtClockShort(startAt))} 开始</span>`);
-          if (durMs !== null) meta.push(`<span style="color:var(--ok);font-weight:600">已跑 ${esc(fmtDuration(durMs))}</span>`);
-        } else {
-          const doneAt = resolveCompletedAt(e);
-          if (doneAt) meta.push(`<span>${esc(fmtClockShort(doneAt))} 更新</span>`);
-          if (durMs !== null) meta.push(`<span>耗时 ${esc(fmtDuration(durMs))}</span>`);
-        }
+      if (e.toolName && isActivelyWorking(e)) {
+        meta.push(`<span class="detail-foot-mono">工具 ${esc(e.toolName)}</span>`);
       }
       if (e.itemNumber) {
         meta.push(`<span>#${esc(e.itemNumber)}${e.itemTitle ? ` ${esc(e.itemTitle)}` : ''}</span>`);
       }
-      if (e.interruptReason) {
-        meta.push(`<span style="color:var(--danger);font-weight:600">异常：${esc(e.interruptReason)}</span>`);
+      if (e.delegatedFrom) {
+        meta.push(`<span>来自 ${esc(shortNameOf(e.delegatedFrom))}</span>`);
       }
-      if (e.toolName && isActivelyWorking(e)) {
-        meta.push(`<span style="color:var(--fg-2);font-weight:600;font-family:ui-monospace,SFMono-Regular,Menlo,monospace">工具：${esc(e.toolName)}</span>`);
+      if (typeof e.contextTokens === 'number' && e.contextTokens > 0 && e.contextWindow) {
+        const pctStr = typeof e.contextPercent === 'number' ? ` · ${e.contextPercent}%` : '';
+        meta.push(`<span>窗口 ${esc(fmtTokens(e.contextWindow))}${esc(pctStr)}</span>`);
       }
       if (e.agentType) {
-        meta.push(`<span>引擎：${esc(e.agentType)}</span>`);
+        meta.push(`<span>${esc(e.agentType)}</span>`);
       }
-      if (typeof e.contextTokens === 'number' && e.contextTokens > 0) {
-        const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
-        const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
-        const overRed = e.contextTokens >= CTX_REDLINE_TOKENS;
-        const ctxColor = (overRed || e.contextLevel === 'critical') ? 'color:var(--danger);font-weight:600' : (e.contextLevel === 'high' ? 'color:var(--ctx-high);font-weight:600' : '');
-        meta.push(`<span${ctxColor ? ` style="${ctxColor}"` : ''}>上下文：${esc(fmtTokens(e.contextTokens))}${esc(winStr)}${esc(pctStr)}${overRed ? ' · 超 250k 红线' : ''}</span>`);
-      } else if (e.justCompacted) {
-        meta.push(`<span style="color:var(--muted);font-weight:600">刚刚完成上下文压缩</span>`);
+      return meta.length ? `<div class="detail-foot">${meta.join('<span class="detail-foot-sep">·</span>')}</div>` : '';
+    }
+
+    function buildDetailStatsHtml(e) {
+      const working = isActivelyWorking(e);
+      const waiting = isWaitingParent(e);
+      const dur = resolveDurationMs(e);
+      const durLabel = working ? '已跑' : (waiting ? '本轮耗时' : '耗时');
+      const durVal = dur !== null ? fmtDuration(dur) : '—';
+
+      const ctxV = resolveContextBarVisual(e);
+      const ctxVal = ctxV.cls === 'empty' ? '—' : ctxV.label;
+      const overRed = typeof e.contextTokens === 'number' && e.contextTokens >= CTX_REDLINE_TOKENS;
+
+      const turnN = typeof e.turnCount === 'number' ? e.turnCount : 0;
+      let thirdLabel = '轮次';
+      let thirdVal = turnN > 0 ? `${turnN} 轮` : '—';
+      if (turnN <= 1) {
+        const st = resolveStartAt(e);
+        const doneAt = resolveCompletedAt(e);
+        thirdLabel = working || waiting ? '开始' : '完成';
+        const ts = working || waiting ? st : (doneAt || e.updatedAt);
+        thirdVal = ts ? fmtClockShort(ts) : '—';
       }
-      return meta.length ? `<div class="detail-meta">${meta.join('')}</div>` : '';
+
+      return `
+        <div class="detail-stats">
+          <div class="detail-stat">
+            <span class="detail-stat-label">${durLabel}</span>
+            <span class="detail-stat-val${working ? ' live' : ''}">${esc(durVal)}</span>
+          </div>
+          <div class="detail-stat" title="${esc(ctxV.tip)}">
+            <span class="detail-stat-label">上下文${overRed ? '<em class="detail-stat-flag">超红线</em>' : ''}</span>
+            <span class="detail-stat-val${ctxV.cls && ctxV.cls !== 'empty' ? ` ${ctxV.cls}` : ''}">${esc(ctxVal)}</span>
+          </div>
+          <div class="detail-stat">
+            <span class="detail-stat-label">${thirdLabel}</span>
+            <span class="detail-stat-val">${esc(thirdVal)}</span>
+          </div>
+        </div>
+      `;
     }
 
     function buildEntryDetailHtml(e, mode = 'side') {
+      const isHoverMode = mode === 'hover';
       const isWorker = Boolean(e.isDispatchedWorker || !e.isBot);
       const kindText = isWorker
         ? 'Worker'
         : (e.isHome ? '主会话' : (e.delegatedFrom ? '子 Bot' : (e.delegatedFromSessionId ? '同 Bot 子会话' : '子会话')));
       const isCompletedCard = e.bucket === 'just_done' || e.bucket === 'closable';
-      const isFreshDone = e.bucket === 'just_done' && !isJustDoneAged(e);
       const doneAt = resolveCompletedAt(e);
-      const headTimeText = isActivelyWorking(e) || isWaitingParent(e)
-        ? ''
-        : fmtRelative(doneAt || e.updatedAt);
+      const headTimeText = isActivelyWorking(e) || isWaitingParent(e) ? '' : fmtRelative(doneAt || e.updatedAt);
       const actorName = workerDisplayName(e);
-      const routeHtml = e.delegatedFrom
-        ? `<div class="detail-route">派发来源：${esc(shortNameOf(e.delegatedFrom))} → ${esc(actorName)}</div>`
-        : '';
       const displayTitle = resolveHumanTitle(e);
-      const userSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/></svg>';
-      const cleanPrompt = cleanPreviewText(e.lastHumanPrompt);
-      const humanHtml =
-        cleanPrompt && cleanPrompt !== displayTitle && !isTrivialHumanPrompt(cleanPrompt)
-          ? `<div class="detail-human">${userSvg}<span>${esc(cleanPrompt)}</span></div>`
-          : '';
-      const treeHtml = buildHoverHierarchyHtml(e);
-      const isHoverMode = mode === 'hover';
-      const timingHtml = isHoverMode ? '' : buildTimingBlockHtml(e);
-      const metaHtml = buildHoverMetaHtml(e, isHoverMode);
 
+      // 1) Identity + status, then the task title as the anchor
       const headBlock = `
         <div class="detail-head">
           <div class="detail-head-left">
@@ -4866,33 +4970,74 @@
           </div>
           <span class="status-chip ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
         </div>
-        ${routeHtml}
         <div class="detail-title">${esc(displayTitle)}</div>
       `;
 
-      let bodyBlock = '';
+      // 2) Key numbers at a glance
+      const statsHtml = buildDetailStatsHtml(e);
+
+      // 3) The point: latest progress / result / blocker, clearly labeled
       const cleanBody = cleanPreviewText(e.lastMessage);
-      if (cleanBody) {
-        if (isCompletedCard && !isHoverMode) {
-          const resCls = isFreshDone ? '' : ' closable';
-          bodyBlock = `
-            <div class="detail-done-box${resCls}">
-              <span class="detail-done-label">完成结果摘要</span>
-              <div class="detail-body${treeHtml ? ' compact' : ''}">${esc(cleanBody)}</div>
-            </div>
-          `;
-        } else {
-          bodyBlock = `<div class="detail-body${treeHtml ? ' compact' : ''}">${esc(cleanBody)}</div>`;
-        }
+      let sectionLabel = '最新进展';
+      let labelCls = '';
+      if (e.bucket === 'interrupted') { sectionLabel = '异常原因'; labelCls = ' danger'; }
+      else if (e.bucket === 'needs_you') { sectionLabel = '等你确认'; labelCls = ' warn'; }
+      else if (isCompletedCard) { sectionLabel = '完成结果'; labelCls = e.bucket === 'just_done' && !isJustDoneAged(e) ? ' done' : ''; }
+      let progressHtml = '';
+      if (e.bucket === 'interrupted' && e.interruptReason) {
+        progressHtml = `
+          <div class="detail-section">
+            <span class="detail-section-label${labelCls}">${sectionLabel}</span>
+            <div class="detail-body detail-body-danger">${esc(e.interruptReason)}</div>
+            ${cleanBody ? `<div class="detail-body compact">${esc(cleanBody)}</div>` : ''}
+          </div>
+        `;
+      } else if (cleanBody) {
+        progressHtml = `
+          <div class="detail-section">
+            <span class="detail-section-label${labelCls}">${sectionLabel}</span>
+            <div class="detail-body">${esc(cleanBody)}</div>
+          </div>
+        `;
       }
+
+      // 4) Owner's last ask, deliberately quieter than the progress
+      const cleanPrompt = cleanPreviewText(e.lastHumanPrompt);
+      const humanHtml = cleanPrompt && cleanPrompt !== displayTitle && !isTrivialHumanPrompt(cleanPrompt)
+        ? `
+          <div class="detail-section">
+            <span class="detail-section-label quiet">你的提问</span>
+            <div class="detail-human">${esc(cleanPrompt)}</div>
+          </div>
+        `
+        : '';
+
+      const treeHtml = buildHoverHierarchyHtml(e);
+      // Side pane: one quiet timeline line (duration & turns already shown in stat tiles)
+      let timingHtml = '';
+      if (!isHoverMode) {
+        const tParts = [];
+        const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
+        const st = resolveStartAt(e);
+        const dAt = resolveCompletedAt(e);
+        if (firstStart && (e.turnCount || 0) > 1) tParts.push(`始于 ${fmtClockShort(firstStart)}`);
+        if (isActivelyWorking(e) || isWaitingParent(e)) { if (st) tParts.push(`本轮 ${fmtDateTimeFull(st)} 起`); }
+        else if (dAt) tParts.push(`${fmtDateTimeFull(dAt)} 完成`);
+        const tWork = isActivelyWorking(e) ? (resolveDurationMs(e) || 0) : 0;
+        const totalMs = (e.totalActiveDurationMs || 0) + tWork;
+        if (totalMs > 0 && (e.turnCount || 0) > 1) tParts.push(`累计 ${fmtDuration(totalMs)}`);
+        if (tParts.length) timingHtml = `<div class="detail-timing-line">${esc(tParts.join(' · '))}</div>`;
+      }
+      const footHtml = buildHoverMetaHtml(e);
 
       return `
         ${headBlock}
+        ${statsHtml}
+        ${progressHtml}
         ${humanHtml}
-        ${bodyBlock}
         ${treeHtml}
         ${timingHtml}
-        ${metaHtml}
+        ${footHtml}
       `;
     }
 
