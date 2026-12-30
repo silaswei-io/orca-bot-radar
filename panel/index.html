@@ -5,175 +5,237 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Bot 工作台</title>
   <style>
+    /*
+     * Unified Visual-Card System — 100% aligned with AGY Multi-Quota (多号管家):
+     * Pure crisp background (NO gray wash), #d8dee6 crisp borders, #ffffff cards,
+     * #eef1f5 segmented track, crisp soft-tinted bordered semantic pills & colored active card borders.
+     */
     :root {
       --bg: var(--orca-background, #ffffff);
       --fg: var(--orca-foreground, #111827);
-      --fg-2: color-mix(in srgb, var(--fg) 84%, transparent);
-      --muted: color-mix(in srgb, var(--fg) 66%, transparent);
-      --canvas: color-mix(in srgb, var(--fg) 4%, var(--bg));
-      --surface: var(--bg);
-      --surface-subtle: color-mix(in srgb, var(--fg) 4.8%, var(--bg));
-      --surface-hover: color-mix(in srgb, var(--fg) 3.5%, var(--surface));
-      --border: color-mix(in srgb, var(--fg) 16%, transparent);
-      --border-strong: color-mix(in srgb, var(--fg) 24%, transparent);
-      --border-hover: color-mix(in srgb, var(--fg) 28%, transparent);
-      --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.065), 0 1px 1px rgba(15, 23, 42, 0.035);
-      --shadow-keycap: 0 1px 3px rgba(15, 23, 42, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-      --shadow-well: inset 0 1px 2px rgba(15, 23, 42, 0.06);
-      --shadow-popover: 0 14px 34px rgba(15, 23, 42, 0.16), 0 3px 8px rgba(15, 23, 42, 0.08);
+      --fg-2: #374151;
+      --muted: #525d6b;
+      --canvas: var(--bg);
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --surface-hover: #f8fafc;
+      --seg-bg: #eef1f5;
+      --track: #e5e7eb;
 
-      /* Unified single interactive accent */
+      --border: #d8dee6;
+      --border-strong: #b8c2cf;
+      --border-hover: #b8c2cf;
+      --btn-bg: #ffffff;
+      --btn-hover: #f1f5f9;
+      --btn-border: #cbd5e1;
+
+      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+      --shadow-keycap: 0 1px 3px rgba(15, 23, 42, 0.12);
+      --shadow-well: none;
+      --shadow-popover: 0 12px 32px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.07);
+
+      /* Unified primary CTA & accent (exact AGY Multi-Quota blue) */
       --accent: #2563eb;
-      --accent-bg: rgba(37, 99, 235, 0.11);
-      --accent-border: rgba(37, 99, 235, 0.30);
-      --surface-selected: color-mix(in srgb, var(--accent) 5%, var(--surface));
-      --border-selected: color-mix(in srgb, var(--accent) 42%, transparent);
+      --accent-hover: #1d4ed8;
+      --accent-bg: #eff6ff;
+      --accent-border: #bfdbfe;
+      --cta-shadow: 0 1px 3px rgba(37, 99, 235, 0.30);
+      --surface-selected: #f8fbff;
+      --border-selected: #2563eb;
 
-      /* Unified crisp semantic palette (pure white card canvas + vivid rail + soft-tinted pill — matches Home Dock aesthetic!) */
+      /* Crisp soft-tinted semantic families (exact AGY Multi-Quota palette + Indigo wait + Teal done) */
       --ok: #047857;
       --ok-bar: #10b981;
-      --ok-bg: rgba(16, 185, 129, 0.15);
-      --ok-border: rgba(16, 185, 129, 0.32);
+      --ok-bg: #ecfdf5;
+      --ok-border: #a7f3d0;
+      --ok-card-border: #10b981;
+      --ok-card-shadow: 0 1px 4px rgba(16, 185, 129, 0.12);
 
       --done: #0f766e;
       --done-bar: #14b8a6;
-      --done-bg: rgba(20, 184, 166, 0.15);
-      --done-border: rgba(20, 184, 166, 0.32);
+      --done-bg: #f0fdfa;
+      --done-border: #99f6e4;
+      --done-card-border: #2dd4bf;
+      --done-card-shadow: 0 1px 4px rgba(20, 184, 166, 0.10);
 
       --wait: #4338ca;
       --wait-bar: #6366f1;
-      --wait-bg: rgba(99, 102, 241, 0.14);
-      --wait-border: rgba(99, 102, 241, 0.30);
+      --wait-bg: #eef2ff;
+      --wait-border: #c7d2fe;
+      --wait-card-border: #818cf8;
+      --wait-card-shadow: 0 1px 4px rgba(99, 102, 241, 0.11);
 
       --warn: #b45309;
       --warn-bar: #f59e0b;
-      --warn-bg: rgba(245, 158, 11, 0.17);
-      --warn-border: rgba(245, 158, 11, 0.36);
+      --warn-bg: #fffbeb;
+      --warn-border: #fde68a;
+      --warn-card-border: #f59e0b;
+      --warn-card-shadow: 0 1px 4px rgba(245, 158, 11, 0.12);
 
-      --info: #0369a1;
-      --info-bar: #0ea5e9;
-      --info-bg: rgba(14, 165, 233, 0.13);
-      --info-border: rgba(14, 165, 233, 0.28);
+      --info: #1d4ed8;
+      --info-bar: #3b82f6;
+      --info-bg: #eff6ff;
+      --info-border: #bfdbfe;
 
       --danger: #b91c1c;
       --danger-bar: #ef4444;
-      --danger-bg: rgba(239, 68, 68, 0.15);
-      --danger-border: rgba(239, 68, 68, 0.34);
+      --danger-bg: #fef2f2;
+      --danger-border: #fecaca;
+      --danger-card-border: #fca5a5;
+      --danger-card-shadow: 0 1px 4px rgba(239, 68, 68, 0.11);
 
-      /* Unified Bento Visual-Card Radius Scale */
-      --r-sm: 6px;
+      /* Unified Visual-Card Radius Scale (exact AGY Multi-Quota 7px / 10px / 12px) */
+      --r-sm: 7px;
       --r-md: 10px;
       --r-lg: 12px;
     }
 
     @media (prefers-color-scheme: dark) {
       :root:not([data-radar-theme="light"]) {
-        --bg: var(--orca-background, #0f1117);
-        --fg: var(--orca-foreground, #e5e7eb);
-        --fg-2: color-mix(in srgb, var(--fg) 84%, transparent);
-        --muted: color-mix(in srgb, var(--fg) 66%, transparent);
+        --bg: var(--orca-background, #0d1117);
+        --fg: var(--orca-foreground, #f0f6fc);
+        --fg-2: #c9d1d9;
+        --muted: var(--orca-muted-foreground, #8b949e);
         --canvas: var(--bg);
-        --surface: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
-        --surface-subtle: color-mix(in srgb, var(--fg) 6.5%, var(--bg));
-        --surface-hover: color-mix(in srgb, var(--fg) 7.5%, var(--bg));
-        --border: color-mix(in srgb, var(--fg) 15.5%, transparent);
-        --border-strong: color-mix(in srgb, var(--fg) 24%, transparent);
-        --border-hover: color-mix(in srgb, var(--fg) 28%, transparent);
+        --surface: rgba(255, 255, 255, 0.04);
+        --surface-subtle: rgba(255, 255, 255, 0.07);
+        --surface-hover: rgba(255, 255, 255, 0.075);
+        --seg-bg: rgba(255, 255, 255, 0.06);
+        --track: rgba(255, 255, 255, 0.12);
+
+        --border: rgba(255, 255, 255, 0.14);
+        --border-strong: rgba(255, 255, 255, 0.24);
+        --border-hover: rgba(255, 255, 255, 0.24);
+        --btn-bg: rgba(255, 255, 255, 0.08);
+        --btn-hover: rgba(255, 255, 255, 0.15);
+        --btn-border: rgba(255, 255, 255, 0.20);
+
         --shadow-card: none;
-        --shadow-keycap: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-        --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.28);
-        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+        --shadow-keycap: 0 1px 3px rgba(0, 0, 0, 0.35);
+        --shadow-well: none;
+        --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.30);
 
         --accent: #60a5fa;
-        --accent-bg: rgba(96, 165, 250, 0.18);
-        --accent-border: rgba(96, 165, 250, 0.38);
-        --surface-selected: color-mix(in srgb, var(--accent) 10%, var(--surface));
-        --border-selected: color-mix(in srgb, var(--accent) 52%, transparent);
+        --accent-hover: #3b82f6;
+        --accent-bg: rgba(59, 130, 246, 0.16);
+        --accent-border: rgba(59, 130, 246, 0.38);
+        --cta-shadow: 0 1px 2px rgba(37, 99, 235, 0.35);
+        --surface-selected: rgba(59, 130, 246, 0.10);
+        --border-selected: rgba(96, 165, 250, 0.55);
 
         --ok: #34d399;
-        --ok-bar: #34d399;
-        --ok-bg: rgba(16, 185, 129, 0.20);
-        --ok-border: rgba(52, 211, 153, 0.38);
+        --ok-bar: #10b981;
+        --ok-bg: rgba(16, 185, 129, 0.16);
+        --ok-border: rgba(16, 185, 129, 0.36);
+        --ok-card-border: rgba(16, 185, 129, 0.55);
+        --ok-card-shadow: none;
 
         --done: #2dd4bf;
-        --done-bar: #2dd4bf;
-        --done-bg: rgba(20, 184, 166, 0.20);
-        --done-border: rgba(45, 212, 191, 0.38);
+        --done-bar: #14b8a6;
+        --done-bg: rgba(20, 184, 166, 0.16);
+        --done-border: rgba(20, 184, 166, 0.36);
+        --done-card-border: rgba(45, 212, 191, 0.45);
+        --done-card-shadow: none;
 
         --wait: #a5b4fc;
         --wait-bar: #818cf8;
-        --wait-bg: rgba(129, 140, 248, 0.20);
-        --wait-border: rgba(165, 180, 252, 0.38);
+        --wait-bg: rgba(129, 140, 248, 0.16);
+        --wait-border: rgba(129, 140, 248, 0.36);
+        --wait-card-border: rgba(129, 140, 248, 0.48);
+        --wait-card-shadow: none;
 
         --warn: #fbbf24;
-        --warn-bar: #fbbf24;
-        --warn-bg: rgba(245, 158, 11, 0.20);
-        --warn-border: rgba(251, 191, 36, 0.40);
+        --warn-bar: #f59e0b;
+        --warn-bg: rgba(245, 158, 11, 0.16);
+        --warn-border: rgba(245, 158, 11, 0.36);
+        --warn-card-border: rgba(245, 158, 11, 0.48);
+        --warn-card-shadow: none;
 
-        --info: #38bdf8;
-        --info-bar: #38bdf8;
-        --info-bg: rgba(56, 189, 248, 0.18);
-        --info-border: rgba(56, 189, 248, 0.36);
+        --info: #60a5fa;
+        --info-bar: #3b82f6;
+        --info-bg: rgba(59, 130, 246, 0.16);
+        --info-border: rgba(59, 130, 246, 0.38);
 
         --danger: #f87171;
-        --danger-bar: #f87171;
-        --danger-bg: rgba(239, 68, 68, 0.20);
-        --danger-border: rgba(248, 113, 113, 0.40);
+        --danger-bar: #ef4444;
+        --danger-bg: rgba(239, 68, 68, 0.16);
+        --danger-border: rgba(239, 68, 68, 0.38);
+        --danger-card-border: rgba(239, 68, 68, 0.48);
+        --danger-card-shadow: none;
       }
     }
 
     :root[data-radar-theme="dark"] {
-      --bg: var(--orca-background, #0f1117);
-      --fg: var(--orca-foreground, #e5e7eb);
-      --fg-2: color-mix(in srgb, var(--fg) 84%, transparent);
-      --muted: color-mix(in srgb, var(--fg) 66%, transparent);
+      --bg: var(--orca-background, #0d1117);
+      --fg: var(--orca-foreground, #f0f6fc);
+      --fg-2: #c9d1d9;
+      --muted: var(--orca-muted-foreground, #8b949e);
       --canvas: var(--bg);
-      --surface: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
-      --surface-subtle: color-mix(in srgb, var(--fg) 6.5%, var(--bg));
-      --surface-hover: color-mix(in srgb, var(--fg) 7.5%, var(--bg));
-      --border: color-mix(in srgb, var(--fg) 15.5%, transparent);
-      --border-strong: color-mix(in srgb, var(--fg) 24%, transparent);
-      --border-hover: color-mix(in srgb, var(--fg) 28%, transparent);
+      --surface: rgba(255, 255, 255, 0.04);
+      --surface-subtle: rgba(255, 255, 255, 0.07);
+      --surface-hover: rgba(255, 255, 255, 0.075);
+      --seg-bg: rgba(255, 255, 255, 0.06);
+      --track: rgba(255, 255, 255, 0.12);
+
+      --border: rgba(255, 255, 255, 0.14);
+      --border-strong: rgba(255, 255, 255, 0.24);
+      --border-hover: rgba(255, 255, 255, 0.24);
+      --btn-bg: rgba(255, 255, 255, 0.08);
+      --btn-hover: rgba(255, 255, 255, 0.15);
+      --btn-border: rgba(255, 255, 255, 0.20);
+
       --shadow-card: none;
-      --shadow-keycap: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
-      --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.28);
-      --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.28);
+      --shadow-keycap: 0 1px 3px rgba(0, 0, 0, 0.35);
+      --shadow-well: none;
+      --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.30);
 
       --accent: #60a5fa;
-      --accent-bg: rgba(96, 165, 250, 0.18);
-      --accent-border: rgba(96, 165, 250, 0.38);
-      --surface-selected: color-mix(in srgb, var(--accent) 10%, var(--surface));
-      --border-selected: color-mix(in srgb, var(--accent) 52%, transparent);
+      --accent-hover: #3b82f6;
+      --accent-bg: rgba(59, 130, 246, 0.16);
+      --accent-border: rgba(59, 130, 246, 0.38);
+      --cta-shadow: 0 1px 2px rgba(37, 99, 235, 0.35);
+      --surface-selected: rgba(59, 130, 246, 0.10);
+      --border-selected: rgba(96, 165, 250, 0.55);
 
       --ok: #34d399;
-      --ok-bar: #34d399;
-      --ok-bg: rgba(16, 185, 129, 0.20);
-      --ok-border: rgba(52, 211, 153, 0.38);
+      --ok-bar: #10b981;
+      --ok-bg: rgba(16, 185, 129, 0.16);
+      --ok-border: rgba(16, 185, 129, 0.36);
+      --ok-card-border: rgba(16, 185, 129, 0.55);
+      --ok-card-shadow: none;
 
       --done: #2dd4bf;
-      --done-bar: #2dd4bf;
-      --done-bg: rgba(20, 184, 166, 0.20);
-      --done-border: rgba(45, 212, 191, 0.38);
+      --done-bar: #14b8a6;
+      --done-bg: rgba(20, 184, 166, 0.16);
+      --done-border: rgba(20, 184, 166, 0.36);
+      --done-card-border: rgba(45, 212, 191, 0.45);
+      --done-card-shadow: none;
 
       --wait: #a5b4fc;
       --wait-bar: #818cf8;
-      --wait-bg: rgba(129, 140, 248, 0.20);
-      --wait-border: rgba(165, 180, 252, 0.38);
+      --wait-bg: rgba(129, 140, 248, 0.16);
+      --wait-border: rgba(129, 140, 248, 0.36);
+      --wait-card-border: rgba(129, 140, 248, 0.48);
+      --wait-card-shadow: none;
 
       --warn: #fbbf24;
-      --warn-bar: #fbbf24;
-      --warn-bg: rgba(245, 158, 11, 0.20);
-      --warn-border: rgba(251, 191, 36, 0.40);
+      --warn-bar: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --warn-border: rgba(245, 158, 11, 0.36);
+      --warn-card-border: rgba(245, 158, 11, 0.48);
+      --warn-card-shadow: none;
 
-      --info: #38bdf8;
-      --info-bar: #38bdf8;
-      --info-bg: rgba(56, 189, 248, 0.18);
-      --info-border: rgba(56, 189, 248, 0.36);
+      --info: #60a5fa;
+      --info-bar: #3b82f6;
+      --info-bg: rgba(59, 130, 246, 0.16);
+      --info-border: rgba(59, 130, 246, 0.38);
 
       --danger: #f87171;
-      --danger-bar: #f87171;
-      --danger-bg: rgba(239, 68, 68, 0.20);
-      --danger-border: rgba(248, 113, 113, 0.40);
+      --danger-bar: #ef4444;
+      --danger-bg: rgba(239, 68, 68, 0.16);
+      --danger-border: rgba(239, 68, 68, 0.38);
+      --danger-card-border: rgba(239, 68, 68, 0.48);
+      --danger-card-shadow: none;
     }
 
     * { box-sizing: border-box; }
@@ -245,11 +307,10 @@
     }
     .search {
       width: 100%;
-      height: 29px;
-      border-radius: var(--r-md);
-      border: 1px solid var(--border);
-      background: var(--surface-subtle);
-      box-shadow: var(--shadow-well);
+      height: 30px;
+      border-radius: var(--r-sm);
+      border: 1px solid var(--btn-border);
+      background: var(--btn-bg);
       color: var(--fg);
       padding: 0 9px 0 28px;
       font-size: 12px;
@@ -257,10 +318,10 @@
       transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
     }
     .search::placeholder { color: var(--muted); }
-    .search:hover { background: var(--surface-hover); }
+    .search:hover { border-color: var(--border-strong); }
     .search:focus {
       background: var(--surface);
-      border-color: var(--accent-border);
+      border-color: var(--accent);
       box-shadow: 0 0 0 2px var(--accent-bg);
     }
 
@@ -273,13 +334,12 @@
     .icon-btn {
       position: relative;
       appearance: none;
-      border: 1px solid var(--border);
-      background: var(--surface);
-      box-shadow: var(--shadow-card);
+      border: 1px solid var(--btn-border);
+      background: var(--btn-bg);
       color: var(--fg-2);
       border-radius: var(--r-sm);
-      height: 29px;
-      width: 29px;
+      height: 30px;
+      width: 30px;
       padding: 0;
       display: inline-flex;
       align-items: center;
@@ -287,7 +347,7 @@
       cursor: pointer;
       transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
     }
-    .icon-btn:hover { background: var(--surface-hover); border-color: var(--border-hover); color: var(--fg); }
+    .icon-btn:hover { background: var(--btn-hover); border-color: var(--border-strong); color: var(--fg); }
     .icon-btn:active { transform: translateY(0.5px); }
     .icon-btn.active {
       border-color: var(--accent-border);
@@ -588,10 +648,15 @@
       border-color: var(--border-hover);
     }
     .home-tile:active { transform: translateY(0.5px); }
+    .home-tile.active-working { border-color: var(--ok-card-border); box-shadow: var(--ok-card-shadow); }
     .home-tile.active-working::before { background: var(--ok-bar); }
+    .home-tile.waiting-parent { border-color: var(--wait-card-border); box-shadow: var(--wait-card-shadow); }
     .home-tile.waiting-parent::before { background: var(--wait-bar); }
+    .home-tile.interrupted { border-color: var(--danger-card-border); box-shadow: var(--danger-card-shadow); }
     .home-tile.interrupted::before { background: var(--danger-bar); }
+    .home-tile.needs_you { border-color: var(--warn-card-border); box-shadow: var(--warn-card-shadow); }
     .home-tile.needs_you::before { background: var(--warn-bar); }
+    .home-tile.just_done { border-color: var(--done-card-border); box-shadow: var(--done-card-shadow); }
     .home-tile.just_done::before { background: var(--done-bar); }
     .home-tile.is-previewing {
       background: var(--surface-selected);
@@ -653,13 +718,13 @@
       left: 0;
       right: 0;
       bottom: 0;
-      height: 2.5px;
-      background: color-mix(in srgb, var(--fg) 7%, transparent);
+      height: 3.5px;
+      background: var(--track);
       pointer-events: none;
     }
     .home-ctx-fill {
       height: 100%;
-      background: color-mix(in srgb, var(--fg) 28%, transparent);
+      background: var(--muted);
       transition: width 0.25s ease;
     }
     .home-ctx-fill.warn { background: var(--accent); }
@@ -759,17 +824,16 @@
     }
     .home-mini-op:disabled { opacity: 0.45; cursor: default; }
 
-    /* Recessed Inset Well Filter Strip + Crisp Elevated White Keycap Active Tab */
+    /* Exact AGY Multi-Quota Segmented Tab Track */
     .filter-strip {
       display: flex;
       align-items: center;
       gap: 3px;
       padding: 3px;
       width: 100%;
-      border-radius: var(--r-md);
+      border-radius: 9px;
       border: 1px solid var(--border);
-      background: var(--surface-subtle);
-      box-shadow: var(--shadow-well);
+      background: var(--seg-bg);
       flex-shrink: 0;
     }
     .kpi {
@@ -780,7 +844,7 @@
       border: 1px solid transparent;
       background: transparent;
       color: var(--fg-2);
-      border-radius: var(--r-sm);
+      border-radius: 6px;
       height: 27px;
       padding: 0 5px;
       cursor: pointer;
@@ -788,8 +852,8 @@
       align-items: center;
       justify-content: center;
       gap: 4px;
-      font-size: 11px;
-      font-weight: 500;
+      font-size: 11.5px;
+      font-weight: 600;
       white-space: nowrap;
       transition: background 0.12s, border-color 0.12s, color 0.12s, box-shadow 0.12s, transform 0.1s;
     }
@@ -797,15 +861,15 @@
     .kpi.zero-hide { display: none; }
     .kpi:hover:not(.selected) {
       color: var(--fg);
-      background: color-mix(in srgb, var(--fg) 4%, transparent);
+      background: transparent;
     }
     .kpi:active { transform: translateY(0.5px); }
     .kpi.selected {
       background: var(--surface);
-      border-color: var(--border-strong);
+      border-color: var(--border);
       box-shadow: var(--shadow-keycap);
       color: var(--fg);
-      font-weight: 650;
+      font-weight: 700;
     }
     .kpi-label {
       overflow: hidden;
@@ -899,7 +963,7 @@
     }
     .home-batch-btn:disabled { opacity: 0.45; cursor: default; }
 
-    /* Work-Item Cards: 100% Unified Crisp Pure-White Surface matching Home Dock + Vivid Flush 3px Left Status Bar */
+    /* Exact AGY Multi-Quota Card Language: Pure White Card + Crisp Colored Border + Flush 3.5px Left Rail */
     .work-item-wrap {
       display: flex;
       flex-direction: column;
@@ -913,7 +977,7 @@
       min-width: 0;
       max-width: 100%;
       overflow: hidden;
-      padding: 10px 12px 10px 13px;
+      padding: 10px 12px 11px 14px;
       border-radius: var(--r-md);
       border: 1px solid var(--border);
       background: var(--surface);
@@ -921,7 +985,7 @@
       cursor: pointer;
       display: flex;
       flex-direction: column;
-      gap: 4px;
+      gap: 5px;
       transition: background 0.12s, border-color 0.12s, box-shadow 0.12s, transform 0.1s;
     }
     .tree-item::before {
@@ -930,7 +994,7 @@
       left: 0;
       top: 0;
       bottom: 0;
-      width: 3px;
+      width: 3.5px;
       background: transparent;
       pointer-events: none;
     }
@@ -941,20 +1005,48 @@
     .tree-item:active { transform: translateY(0.5px); }
     .tree-item.kind-worker { border-style: dashed; }
 
-    /* Razor-sharp 3px flush left status bar on crisp clean white card — zero muddy pastel wash! */
+    /* Pure white cards with crisp colored border + flush 3.5px left rail (identical to AGY Multi-Quota active cards!) */
+    .tree-item.active-working { border-color: var(--ok-card-border); box-shadow: var(--ok-card-shadow); }
     .tree-item.active-working::before { background: var(--ok-bar); }
+    .tree-item.waiting-parent { border-color: var(--wait-card-border); box-shadow: var(--wait-card-shadow); }
     .tree-item.waiting-parent::before { background: var(--wait-bar); }
+    .tree-item.interrupted { border-color: var(--danger-card-border); box-shadow: var(--danger-card-shadow); }
     .tree-item.interrupted::before { background: var(--danger-bar); }
+    .tree-item.needs_you { border-color: var(--warn-card-border); box-shadow: var(--warn-card-shadow); }
     .tree-item.needs_you::before { background: var(--warn-bar); }
+    .tree-item.just-done { border-color: var(--done-card-border); box-shadow: var(--done-card-shadow); }
     .tree-item.just-done::before { background: var(--done-bar); }
-    .tree-item.just-done.aged::before { background: color-mix(in srgb, var(--done-bar) 40%, transparent); }
-    .tree-item.closable::before { background: color-mix(in srgb, var(--info-bar) 42%, transparent); }
+    .tree-item.just-done.aged { border-color: var(--border); box-shadow: var(--shadow-card); }
+    .tree-item.just-done.aged::before { background: var(--done-border); }
+    .tree-item.closable::before { background: var(--info-border); }
 
-    /* Wide Master-Detail Active Preview Selection (clean, harmonious with white card surface) */
+    /* Wide Master-Detail Active Preview Selection */
     .tree-item.is-previewing {
       background: var(--surface-selected);
       border-color: var(--border-selected);
+      box-shadow: 0 0 0 1px var(--border-selected);
     }
+
+    /* Visual Context Usage Progress Bar along Card Base (exact AGY Multi-Quota metric bar language) */
+    .card-ctx-meter {
+      position: absolute;
+      left: 3.5px;
+      right: 0;
+      bottom: 0;
+      height: 3px;
+      background: var(--track);
+      pointer-events: none;
+    }
+    .card-ctx-fill {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+    .card-ctx-fill.ok { background: var(--muted); opacity: 0.45; }
+    .card-ctx-fill.warn { background: var(--accent); }
+    .card-ctx-fill.high { background: var(--warn-bar); }
+    .card-ctx-fill.critical { background: var(--danger-bar); }
+    .card-ctx-fill.compact { background: var(--done-bar); }
 
     .item-top {
       display: flex;
@@ -982,9 +1074,9 @@
     }
     .item-kind-ico svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .item-title {
-      font-size: 12.5px;
-      font-weight: 600;
-      line-height: 1.4;
+      font-size: 13px;
+      font-weight: 700;
+      line-height: 1.38;
       color: var(--fg);
       white-space: nowrap;
       overflow: hidden;
@@ -993,32 +1085,32 @@
       flex: 1;
     }
 
-    /* Crisp Soft-Tinted Status Pills with Delicate Tinted Hairline Rim */
+    /* Exact AGY Multi-Quota Pill Style (soft pastel fill + crisp matching border + bold ink) */
     .status-chip {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
       font-size: 11px;
       font-weight: 600;
       line-height: 1.3;
       padding: 2px 8px;
       border-radius: 999px;
-      border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+      border: 1px solid var(--border);
       flex-shrink: 0;
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
       background: var(--surface-subtle);
       color: var(--muted);
     }
-    .status-chip.interrupted { background: var(--danger-bg); color: var(--danger); }
-    .status-chip.needs_you { background: var(--warn-bg); color: var(--warn); }
-    .status-chip.active-working { background: var(--ok-bg); color: var(--ok); }
-    .status-chip.waiting-parent { background: var(--wait-bg); color: var(--wait); }
-    .status-chip.just_done { background: var(--done-bg); color: var(--done); }
-    .status-chip.just_done.aged { background: var(--surface-subtle); color: var(--muted); font-weight: 500; }
-    .status-chip.closable { background: var(--info-bg); color: var(--info); }
-    .status-chip.closable-home { background: var(--wait-bg); color: var(--wait); }
-    .status-chip.home_idle { background: var(--surface-subtle); color: var(--muted); font-weight: 500; }
+    .status-chip.interrupted { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger); }
+    .status-chip.needs_you { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+    .status-chip.active-working { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); }
+    .status-chip.waiting-parent { background: var(--wait-bg); border-color: var(--wait-border); color: var(--wait); }
+    .status-chip.just_done { background: var(--done-bg); border-color: var(--done-border); color: var(--done); }
+    .status-chip.just_done.aged { background: var(--surface-subtle); border-color: var(--border); color: var(--muted); font-weight: 500; }
+    .status-chip.closable { background: var(--info-bg); border-color: var(--info-border); color: var(--info); }
+    .status-chip.closable-home { background: var(--wait-bg); border-color: var(--wait-border); color: var(--wait); }
+    .status-chip.home_idle { background: var(--surface-subtle); border-color: var(--border); color: var(--muted); font-weight: 500; }
 
     .dot {
       width: 6px;
@@ -1048,20 +1140,20 @@
       opacity: 0.72;
     }
 
-    /* Clean Bento Metric Footer Row inside Work-Item Card (fixed 26px height, crisp subtle tray) */
+    /* Clean Bento Metric Footer Row inside Work-Item Card (fixed 26px height, crisp AGY Multi-Quota tray) */
     .item-meta-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-top: 4px;
+      margin-top: 2px;
       padding: 0 8px;
       height: 26px;
       min-height: 26px;
       max-height: 26px;
-      border-radius: var(--r-sm);
+      border-radius: 7px;
       background: var(--surface-subtle);
-      border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+      border: 1px solid var(--border);
       min-width: 0;
     }
     .meta-line {
@@ -1191,14 +1283,14 @@
     /* Compact Buttons */
     .mini-btn {
       appearance: none;
-      height: 22px;
-      padding: 0 7px;
+      height: 23px;
+      padding: 0 8px;
       border-radius: var(--r-sm);
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--fg-2);
-      font-size: 10.5px;
-      font-weight: 500;
+      border: 1px solid var(--btn-border);
+      background: var(--btn-bg);
+      color: var(--fg);
+      font-size: 11px;
+      font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
@@ -1209,14 +1301,16 @@
       transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
     }
     .mini-btn svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .mini-btn:hover:not(:disabled) { background: var(--surface-subtle); border-color: var(--border-strong); color: var(--fg); }
-    .mini-btn:active:not(:disabled) { transform: scale(0.96); }
-    .mini-btn:disabled { opacity: 0.45; cursor: default; }
-    .mini-btn.primary { border-color: transparent; background: var(--accent-bg); color: var(--accent); font-weight: 600; }
-    .mini-btn.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
-    .mini-btn.warn { border-color: transparent; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
-    .mini-btn.danger { border-color: transparent; background: var(--danger-bg); color: var(--danger); font-weight: 600; }
-    .mini-btn.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
+    .mini-btn:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--border-strong); color: var(--fg); }
+    .mini-btn:active:not(:disabled) { transform: translateY(0.5px); }
+    .mini-btn:disabled { opacity: 0.48; cursor: default; }
+    .mini-btn.primary { border-color: var(--accent-border); background: var(--accent-bg); color: var(--accent); font-weight: 600; }
+    .mini-btn.primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    .mini-btn.cta { border-color: var(--accent); background: var(--accent); color: #ffffff; box-shadow: var(--cta-shadow); font-weight: 600; }
+    .mini-btn.cta:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #ffffff; }
+    .mini-btn.warn { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+    .mini-btn.danger { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+    .mini-btn.danger:hover:not(:disabled) { background: var(--danger); border-color: var(--danger); color: #ffffff; }
 
     /* Zero-Occlusion Hover Preview Popover (Narrow Mode ONLY — mathematically guaranteed never to cover hovered card) */
     .hover-card {
@@ -2742,6 +2836,14 @@
       const msgHtml = displayBody
         ? `<div class="item-msg">${esc(displayBody)}</div>`
         : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
+      let cardCtxMeterHtml = '';
+      if (e.justCompacted) {
+        cardCtxMeterHtml = '<div class="card-ctx-meter"><div class="card-ctx-fill compact" style="width:16%"></div></div>';
+      } else if (typeof e.contextTokens === 'number' && e.contextTokens > 0) {
+        const ctxPct = Math.min(100, Math.max(6, Math.round((e.contextTokens / 250000) * 100)));
+        const ctxLvl = e.contextLevel || 'ok';
+        cardCtxMeterHtml = `<div class="card-ctx-meter"><div class="card-ctx-fill ${esc(ctxLvl)}" style="width:${ctxPct}%"></div></div>`;
+      }
       return `
         <div class="work-item-wrap ${esc(e.bucket)}${stateCls}">
           <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}${stateCls}${isPreviewing ? ' is-previewing' : ''}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
@@ -2758,6 +2860,7 @@
               ${ops.length > 0 ? `<div class="item-ops">${ops.join('')}</div>` : ''}
             </div>
             ${subbarHtml}
+            ${cardCtxMeterHtml}
           </div>
         </div>
       `;
@@ -4589,7 +4692,7 @@
       applyDetailCardStateClass(panelEl, rootEntry);
       const pinSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
       const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${state.widePinned ? '已固定当前详情，点击恢复跟随悬停' : '固定当前详情，避免移动鼠标时切换'}">${pinSvg}${state.widePinned ? '已固定' : '固定'}</button>`;
-      const openBtn = `<button type="button" class="mini-btn primary" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" title="直接跳转到该会话">打开会话 →</button>`;
+      const openBtn = `<button type="button" class="mini-btn cta" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" title="直接跳转到该会话">打开会话 →</button>`;
       const nextHtml = `
         <div class="side-inspector-bar">
           <span class="side-inspector-label">任务详情</span>
