@@ -2191,9 +2191,9 @@
     /* ===== Global hierarchy pass: section > card > content > meta > nested child ===== */
     :root {
       --fg-3: #6b7280;
-      --subbar-bg: #efefef;
-      --subbar-hover: #e5e5e6;
-      --subbar-ring: rgba(0, 0, 0, 0.055);
+      --subbar-bg: #f6f7f8;
+      --subbar-hover: #eeeff1;
+      --subbar-ring: rgba(15, 23, 42, 0.05);
       --subbar-fg: #52525b;
       --subbar-fg-hover: #18181b;
       --subbar-muted: #71717a;
@@ -2201,22 +2201,22 @@
     @media (prefers-color-scheme: dark) {
       :root:not([data-radar-theme="light"]) {
         --fg-3: #8592a5;
-        --subbar-bg: rgba(255, 255, 255, 0.075);
-        --subbar-hover: rgba(255, 255, 255, 0.12);
-        --subbar-ring: rgba(255, 255, 255, 0.08);
+        --subbar-bg: rgba(255, 255, 255, 0.045);
+        --subbar-hover: rgba(255, 255, 255, 0.085);
+        --subbar-ring: rgba(255, 255, 255, 0.065);
         --subbar-fg: #cbd5e1;
         --subbar-fg-hover: #f8fafc;
-        --subbar-muted: #94a3b8;
+        --subbar-muted: #8592a5;
       }
     }
     :root[data-radar-theme="dark"] {
       --fg-3: #8592a5;
-      --subbar-bg: rgba(255, 255, 255, 0.075);
-      --subbar-hover: rgba(255, 255, 255, 0.12);
-      --subbar-ring: rgba(255, 255, 255, 0.08);
+      --subbar-bg: rgba(255, 255, 255, 0.045);
+      --subbar-hover: rgba(255, 255, 255, 0.085);
+      --subbar-ring: rgba(255, 255, 255, 0.065);
       --subbar-fg: #cbd5e1;
       --subbar-fg-hover: #f8fafc;
-      --subbar-muted: #94a3b8;
+      --subbar-muted: #8592a5;
     }
 
     /* Section level: clear titles with count pills, hairline separation between Home Dock and sub-sessions */
@@ -2244,7 +2244,7 @@
     .ctx-num { font-weight: 600; }
     .ctx-num.warn { color: var(--fg-2); font-weight: 700; }
 
-    /* Nested child level: footer separated by a hairline, subtask shown as an inset child row */
+    /* Nested child level: clean flat light-gray subtask row (zero bevel/emboss, consistent flat style) */
     .item-foot {
       height: 29px;
       min-height: 29px;
@@ -2252,6 +2252,9 @@
       margin-top: 1px;
       padding-top: 6px;
       border-top: 1px solid var(--hairline);
+    }
+    .item-foot:has(.card-subbar) {
+      border-top-color: transparent;
     }
     .card-subbar,
     .card-subbar.live,
@@ -2264,6 +2267,7 @@
       box-shadow: inset 0 0 0 1px var(--subbar-ring);
       color: var(--subbar-fg);
       font-weight: 500;
+      transition: background 0.12s ease, color 0.12s ease;
     }
     .card-subbar.urgent { color: var(--warn); font-weight: 600; }
     .card-subbar:hover,
@@ -2276,6 +2280,11 @@
       background: var(--subbar-hover);
       color: var(--warn);
       filter: none;
+    }
+    .card-subbar:active,
+    .card-subbar.live:active,
+    .card-subbar.urgent:active {
+      transform: none;
     }
     .card-subbar .card-subbar-right,
     .card-subbar.live .card-subbar-right,
