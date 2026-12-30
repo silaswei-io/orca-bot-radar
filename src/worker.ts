@@ -1597,7 +1597,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.15.0';
+  const PLUGIN_VERSION = '2.15.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
