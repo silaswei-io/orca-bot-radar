@@ -10,17 +10,17 @@
       --fg: var(--orca-foreground, #111827);
       --fg-2: color-mix(in srgb, var(--fg) 84%, transparent);
       --muted: color-mix(in srgb, var(--fg) 66%, transparent);
-      --canvas: color-mix(in srgb, var(--fg) 2.2%, var(--bg));
+      --canvas: color-mix(in srgb, var(--fg) 4%, var(--bg));
       --surface: var(--bg);
-      --surface-subtle: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
-      --surface-hover: color-mix(in srgb, var(--fg) 4.5%, var(--surface));
-      --border: color-mix(in srgb, var(--fg) 9%, transparent);
-      --border-strong: color-mix(in srgb, var(--fg) 15%, transparent);
-      --border-hover: color-mix(in srgb, var(--fg) 17%, transparent);
-      --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.045), 0 0 0 0.5px rgba(15, 23, 42, 0.02);
-      --shadow-keycap: 0 1px 2.5px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85);
-      --shadow-well: inset 0 1px 2px rgba(15, 23, 42, 0.045);
-      --shadow-popover: 0 12px 30px rgba(15, 23, 42, 0.13), 0 2px 6px rgba(15, 23, 42, 0.06);
+      --surface-subtle: color-mix(in srgb, var(--fg) 4.8%, var(--bg));
+      --surface-hover: color-mix(in srgb, var(--fg) 3.5%, var(--surface));
+      --border: color-mix(in srgb, var(--fg) 16%, transparent);
+      --border-strong: color-mix(in srgb, var(--fg) 24%, transparent);
+      --border-hover: color-mix(in srgb, var(--fg) 28%, transparent);
+      --shadow-card: 0 1px 3px rgba(15, 23, 42, 0.065), 0 1px 1px rgba(15, 23, 42, 0.035);
+      --shadow-keycap: 0 1px 3px rgba(15, 23, 42, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+      --shadow-well: inset 0 1px 2px rgba(15, 23, 42, 0.06);
+      --shadow-popover: 0 14px 34px rgba(15, 23, 42, 0.16), 0 3px 8px rgba(15, 23, 42, 0.08);
 
       /* Unified single interactive accent */
       --accent: #2563eb;
@@ -60,10 +60,10 @@
       --danger-bg: rgba(239, 68, 68, 0.15);
       --danger-border: rgba(239, 68, 68, 0.34);
 
-      /* Strict 3-step radius scale */
-      --r-sm: 5px;
-      --r-md: 8px;
-      --r-lg: 11px;
+      /* Unified Bento Visual-Card Radius Scale */
+      --r-sm: 6px;
+      --r-md: 10px;
+      --r-lg: 12px;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -76,9 +76,9 @@
         --surface: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
         --surface-subtle: color-mix(in srgb, var(--fg) 6.5%, var(--bg));
         --surface-hover: color-mix(in srgb, var(--fg) 7.5%, var(--bg));
-        --border: color-mix(in srgb, var(--fg) 10.5%, transparent);
-        --border-strong: color-mix(in srgb, var(--fg) 18%, transparent);
-        --border-hover: color-mix(in srgb, var(--fg) 20%, transparent);
+        --border: color-mix(in srgb, var(--fg) 15.5%, transparent);
+        --border-strong: color-mix(in srgb, var(--fg) 24%, transparent);
+        --border-hover: color-mix(in srgb, var(--fg) 28%, transparent);
         --shadow-card: none;
         --shadow-keycap: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
         --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.28);
@@ -131,9 +131,9 @@
       --surface: color-mix(in srgb, var(--fg) 4.2%, var(--bg));
       --surface-subtle: color-mix(in srgb, var(--fg) 6.5%, var(--bg));
       --surface-hover: color-mix(in srgb, var(--fg) 7.5%, var(--bg));
-      --border: color-mix(in srgb, var(--fg) 10.5%, transparent);
-      --border-strong: color-mix(in srgb, var(--fg) 18%, transparent);
-      --border-hover: color-mix(in srgb, var(--fg) 20%, transparent);
+      --border: color-mix(in srgb, var(--fg) 15.5%, transparent);
+      --border-strong: color-mix(in srgb, var(--fg) 24%, transparent);
+      --border-hover: color-mix(in srgb, var(--fg) 28%, transparent);
       --shadow-card: none;
       --shadow-keycap: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.06);
       --shadow-well: inset 0 1px 2px rgba(0, 0, 0, 0.28);
@@ -267,28 +267,30 @@
     .actions {
       display: flex;
       align-items: center;
-      gap: 2px;
+      gap: 4px;
       flex-shrink: 0;
     }
     .icon-btn {
       position: relative;
       appearance: none;
-      border: 1px solid transparent;
-      background: transparent;
-      color: var(--muted);
+      border: 1px solid var(--border);
+      background: var(--surface);
+      box-shadow: var(--shadow-card);
+      color: var(--fg-2);
       border-radius: var(--r-sm);
-      height: 28px;
-      width: 28px;
+      height: 29px;
+      width: 29px;
       padding: 0;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: background 0.12s, color 0.12s, transform 0.1s;
+      transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.1s;
     }
-    .icon-btn:hover { background: var(--surface-subtle); color: var(--fg); }
-    .icon-btn:active { transform: scale(0.94); }
+    .icon-btn:hover { background: var(--surface-hover); border-color: var(--border-hover); color: var(--fg); }
+    .icon-btn:active { transform: translateY(0.5px); }
     .icon-btn.active {
+      border-color: var(--accent-border);
       background: var(--accent-bg);
       color: var(--accent);
     }
@@ -357,22 +359,44 @@
     }
 
     .side-inspector {
+      position: relative;
+      overflow: hidden;
       display: none;
       flex-direction: column;
       gap: 10px;
       min-height: 0;
       overflow-y: auto;
       overflow-x: hidden;
-      padding: 0 2px 16px 14px;
-      border-left: 1px solid var(--border);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      box-shadow: var(--shadow-card);
+      padding: 12px 13px 16px;
     }
+    .side-inspector::before,
+    .hover-card::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 0;
+      height: 3px;
+      background: transparent;
+      pointer-events: none;
+    }
+    .side-inspector.state-working::before, .hover-card.state-working::before { background: var(--ok-bar); }
+    .side-inspector.state-waiting::before, .hover-card.state-waiting::before { background: var(--wait-bar); }
+    .side-inspector.state-just-done::before, .hover-card.state-just-done::before { background: var(--done-bar); }
+    .side-inspector.state-needs::before, .hover-card.state-needs::before { background: var(--warn-bar); }
+    .side-inspector.state-interrupted::before, .hover-card.state-interrupted::before { background: var(--danger-bar); }
+    .side-inspector.state-closable::before, .hover-card.state-closable::before { background: color-mix(in srgb, var(--info-bar) 55%, transparent); }
     .side-inspector-bar {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      height: 33px;
-      padding-bottom: 9px;
+      height: 30px;
+      padding-bottom: 8px;
       border-bottom: 1px solid var(--border);
       flex-shrink: 0;
     }
@@ -969,7 +993,7 @@
       flex: 1;
     }
 
-    /* Crisp Soft-Tinted Borderless Status Pills (100% matching the Home Dock's refined badge aesthetic!) */
+    /* Crisp Soft-Tinted Status Pills with Delicate Tinted Hairline Rim */
     .status-chip {
       display: inline-flex;
       align-items: center;
@@ -979,6 +1003,7 @@
       line-height: 1.3;
       padding: 2px 8px;
       border-radius: 999px;
+      border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
       flex-shrink: 0;
       white-space: nowrap;
       font-variant-numeric: tabular-nums;
@@ -1023,16 +1048,20 @@
       opacity: 0.72;
     }
 
-    /* Clean Typographic Metadata Line (fixed 22px height whether action buttons appear or not!) */
+    /* Clean Bento Metric Footer Row inside Work-Item Card (fixed 26px height, crisp subtle tray) */
     .item-meta-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin-top: 2px;
-      height: 22px;
-      min-height: 22px;
-      max-height: 22px;
+      margin-top: 4px;
+      padding: 0 8px;
+      height: 26px;
+      min-height: 26px;
+      max-height: 26px;
+      border-radius: var(--r-sm);
+      background: var(--surface-subtle);
+      border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
       min-width: 0;
     }
     .meta-line {
@@ -1355,16 +1384,35 @@
     }
     .hover-card .hover-tree-list { max-height: 168px; }
     .hover-tree-node {
+      position: relative;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       gap: 3px;
-      padding: 7px 9px;
+      padding: 7px 9px 7px 11px;
       border-radius: var(--r-sm);
       border: 1px solid var(--border);
       background: var(--surface);
+      box-shadow: var(--shadow-card);
       cursor: pointer;
       transition: background 0.12s, border-color 0.12s;
     }
+    .hover-tree-node::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 2.5px;
+      background: transparent;
+      pointer-events: none;
+    }
+    .hover-tree-node.active-working::before { background: var(--ok-bar); }
+    .hover-tree-node.waiting-parent::before { background: var(--wait-bar); }
+    .hover-tree-node.interrupted::before { background: var(--danger-bar); }
+    .hover-tree-node.needs_you::before { background: var(--warn-bar); }
+    .hover-tree-node.just_done::before { background: var(--done-bar); }
+    .hover-tree-node.closable::before { background: color-mix(in srgb, var(--info-bar) 42%, transparent); }
     .hover-tree-node:hover {
       background: var(--surface-hover);
       border-color: var(--border-strong);
@@ -1421,27 +1469,31 @@
     .hover-tree-row2.live { color: var(--ok); }
     .hover-tree-row2.interrupted { color: var(--danger); }
 
-    /* Compact Deduplicated Timing & Meta Block */
+    /* Bento Metric Cards for Timing & Details */
     .detail-timing {
       display: flex;
       flex-direction: column;
       gap: 6px;
-      padding: 8px 10px;
-      border-radius: var(--r-md);
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
     }
     .detail-timing-grid {
       display: grid;
-      grid-template-columns: auto auto auto;
-      justify-content: space-between;
-      gap: 10px;
+      grid-template-columns: minmax(74px, 1.15fr) minmax(66px, 1.05fr) minmax(56px, 0.9fr);
+      gap: 6px;
     }
-    .detail-timing-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .detail-timing-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+      padding: 7px 8px;
+      border-radius: var(--r-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
+    }
     .detail-timing-label { font-size: 10px; color: var(--muted); }
     .detail-timing-val {
       font-size: 11px;
-      font-weight: 600;
+      font-weight: 650;
       color: var(--fg);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
@@ -1453,15 +1505,19 @@
       font-size: 10.5px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
-      padding-top: 5px;
-      border-top: 1px solid var(--border);
+      padding: 5px 8px;
+      border-radius: var(--r-sm);
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
     }
     .detail-timing-wait {
       font-size: 11px;
       font-weight: 500;
       color: var(--wait);
-      padding-top: 5px;
-      border-top: 1px solid var(--border);
+      padding: 6px 9px;
+      border-radius: var(--r-sm);
+      background: var(--wait-bg);
+      border: 1px solid var(--wait-border);
     }
     .detail-meta {
       display: flex;
@@ -4295,9 +4351,10 @@
           subParts.push(fmtTokens(node.contextTokens));
         }
         const row2Cls = isInt ? ' interrupted' : (isWork ? ' live' : '');
+        const nodeStateCls = isWork ? ' active-working' : (isWait ? ' waiting-parent' : ` ${esc(node.bucket)}`);
         const titleTxt = resolveHumanTitle(node);
         return `
-          <div class="hover-tree-node" style="padding-left:${indentPx}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}">
+          <div class="hover-tree-node${nodeStateCls}" style="padding-left:${indentPx + 2}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}">
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
                 ${depth > 1 ? '<span class="hover-tree-branch">└</span>' : ''}
@@ -4428,14 +4485,30 @@
       `;
     }
 
-    function applyHoverCardStateClass() {
-      // Unified neutral popover styling — status is carried cleanly inside .status-chip
+    function applyDetailCardStateClass(el, e) {
+      if (!el) return;
+      el.classList.remove(
+        'state-just-done',
+        'state-closable',
+        'state-working',
+        'state-waiting',
+        'state-needs',
+        'state-interrupted'
+      );
+      if (!e) return;
+      if (e.bucket === 'just_done') el.classList.add(isJustDoneAged(e) ? 'state-closable' : 'state-just-done');
+      else if (e.bucket === 'closable') el.classList.add('state-closable');
+      else if (isActivelyWorking(e)) el.classList.add('state-working');
+      else if (isWaitingParent(e)) el.classList.add('state-waiting');
+      else if (e.bucket === 'needs_you') el.classList.add('state-needs');
+      else if (e.bucket === 'interrupted') el.classList.add('state-interrupted');
     }
 
     function refreshOpenHoverCard() {
       if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
       const entry = hoverEntryMap.get(hoverActiveKey);
       if (!entry) return;
+      applyDetailCardStateClass(hoverCardEl, entry);
       const prevCardScroll = hoverCardEl.scrollTop;
       const prevTreeList = hoverCardEl.querySelector('.hover-tree-list');
       const prevTreeScroll = prevTreeList ? prevTreeList.scrollTop : 0;
@@ -4461,6 +4534,7 @@
       const entry = hoverEntryMap.get(key);
       hoverAnchorEl = anchor;
       hoverActiveKey = key;
+      applyDetailCardStateClass(hoverCardEl, entry);
       hoverCardEl.innerHTML = buildEntryDetailHtml(entry, 'hover');
       const fits = positionHoverCard(anchor);
       if (!fits) {
@@ -4512,6 +4586,7 @@
       }
 
       const rootEntry = hoverEntryMap.get(targetKey);
+      applyDetailCardStateClass(panelEl, rootEntry);
       const pinSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
       const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${state.widePinned ? '已固定当前详情，点击恢复跟随悬停' : '固定当前详情，避免移动鼠标时切换'}">${pinSvg}${state.widePinned ? '已固定' : '固定'}</button>`;
       const openBtn = `<button type="button" class="mini-btn primary" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" title="直接跳转到该会话">打开会话 →</button>`;
@@ -4563,7 +4638,7 @@
             state.wideActiveKey = eKey;
             renderSideInspector(true);
           }
-        }, 120);
+        }, 500);
         return;
       }
 
@@ -4603,7 +4678,7 @@
         if (liveAnchor && hoverEntryMap.has(eKey)) {
           showHoverForEntry(eKey, liveAnchor);
         }
-      }, 260);
+      }, 500);
     }
 
     $('listShell').addEventListener('mouseenter', () => {
