@@ -5,6 +5,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { OrcaWorkerApi } from 'orca/worker';
+import {
+  EMPTY_SESSION_TOKEN_METRICS,
+  TranscriptTokenCache,
+  extractHumanPromptTimestampMs,
+  parseDbTurnTokenStep,
+  type SessionTokenMetrics,
+  type TranscriptTokenStep,
+  type TurnTokenScope,
+} from './token-metrics.ts';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_UPSTREAM_REPO = 'https://github.com/silaswei-io/orca-bot-radar.git';
@@ -103,6 +112,7 @@ export interface RadarEntry {
   toolName: string | null;
   lastMessage: string;
   lastHumanPrompt?: string | null;
+  lastHumanPromptAt?: number | null;
   delegatedFrom: string | null;
   delegatedFromSessionId: string | null;
   delegationLabel: string;
@@ -115,6 +125,17 @@ export interface RadarEntry {
   lastTurnDurationMs?: number | null;
   totalActiveDurationMs?: number | null;
   turnCount?: number | null;
+  turnInputTokens?: number | null;
+  turnCacheReadTokens?: number | null;
+  turnOutputTokens?: number | null;
+  turnTotalTokens?: number | null;
+  turnCacheHitRate?: number | null;
+  turnTokenScope?: TurnTokenScope | null;
+  sessionInputTokens?: number | null;
+  sessionCacheReadTokens?: number | null;
+  sessionOutputTokens?: number | null;
+  sessionTotalTokens?: number | null;
+  sessionCacheHitRate?: number | null;
   contextTokens?: number | null;
   contextWindow?: number | null;
   contextPercent?: number | null;
@@ -253,7 +274,7 @@ const BOT_ITEMS_CACHE_TTL_MS = 10 * 1000;
 const CONTEXT_METRICS_CACHE_TTL_MS = 4 * 1000;
 const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export interface SessionContextMetric {
+export interface SessionContextMetric extends SessionTokenMetrics {
   sessionId: string;
   tokens: number | null;
   windowTokens: number | null;
@@ -267,6 +288,7 @@ export interface SessionContextMetric {
   totalActiveDurationMs: number | null;
   turnCount: number;
   lastHumanPrompt: string | null;
+  lastHumanPromptAt: number | null;
 }
 
 export function parseContextUsageJson(raw: string | null | undefined): {
@@ -1634,6 +1656,7 @@ export default function activate(orca: OrcaWorkerApi) {
   const proseFallbackCache = new Map<string, { fetchedAt: number; text: string }>();
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
+  const transcriptTokenCache = new TranscriptTokenCache(256);
   let lastOpenAgentsMap: Map<string, OpenAgentItem> | null = null;
   let lastWorktreePsItems: PsWorktree[] | null = null;
   const lastBotChatsByBot = new Map<string, BotChatMeta[]>();
@@ -1652,7 +1675,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.16.1';
+  const PLUGIN_VERSION = '2.16.2';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -1707,7 +1730,8 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function fetchSessionsContextMetrics(
     sessionIds: string[],
-    force = false
+    force = false,
+    dispatchedWorkerSids?: ReadonlySet<string>
   ): Promise<Map<string, SessionContextMetric>> {
     const validIds = Array.from(
       new Set(
@@ -1718,7 +1742,10 @@ export default function activate(orca: OrcaWorkerApi) {
     ).sort();
     if (validIds.length === 0) return new Map();
 
-    const cacheKey = validIds.join(',');
+    const workerKey = dispatchedWorkerSids
+      ? validIds.filter((id) => dispatchedWorkerSids.has(id)).join(',')
+      : '';
+    const cacheKey = `${validIds.join(',')}|w:${workerKey}`;
     const now = Date.now();
     if (
       !force &&
@@ -1746,7 +1773,13 @@ export default function activate(orca: OrcaWorkerApi) {
     `;
     const createdSql = `
       SELECT session_id,
-             CAST(json_extract(record_json, '$.createdAt') AS INTEGER) AS created_at
+             CAST(json_extract(record_json, '$.createdAt') AS INTEGER) AS created_at,
+             COALESCE(
+               json_extract(record_json, '$.providerHandleChain[#-1].handle.nativeId'),
+               json_extract(record_json, '$.providerHandleChain[#-1].handle.sessionId'),
+               json_extract(record_json, '$.providerHandleChain[#-1].handle.threadId')
+             ) AS native_id,
+             json_extract(record_json, '$.provider') AS provider
       FROM agent_session_records
       WHERE session_id IN (${inList})
     `;
@@ -1765,6 +1798,8 @@ export default function activate(orca: OrcaWorkerApi) {
     const humanPromptSql = `
       SELECT cs.session_id AS session_id,
              j.ordinal AS ordinal,
+             j.item_id AS item_id,
+             CAST(json_extract(j.payload_json, '$.observedAt') AS INTEGER) AS observed_at,
              COALESCE(
                NULLIF(substr(json_extract(j.payload_json, '$.body.blocks[0].text'), 1, 300), ''),
                substr(json_extract(j.payload_json, '$.body.blocks[1].text'), 1, 300)
@@ -1791,23 +1826,38 @@ export default function activate(orca: OrcaWorkerApi) {
     }
 
     const lastHumanPromptBySid = new Map<string, string>();
+    const lastHumanPromptAtBySid = new Map<string, number>();
     for (const row of humanPromptRows || []) {
       const sid = String(row.session_id || '').toLowerCase();
       if (!sid || lastHumanPromptBySid.has(sid)) continue;
       const cleaned = cleanHumanPrompt(typeof row.txt === 'string' ? row.txt : '', 140);
-      if (cleaned) lastHumanPromptBySid.set(sid, cleaned);
+      if (cleaned) {
+        lastHumanPromptBySid.set(sid, cleaned);
+        const tsMs = extractHumanPromptTimestampMs(row.observed_at, row.item_id);
+        if (tsMs !== null) lastHumanPromptAtBySid.set(sid, tsMs);
+      }
     }
 
     const sessionCreatedBySid = new Map<string, number>();
+    const sessionNativeBySid = new Map<string, string>();
+    const sessionProviderBySid = new Map<string, string>();
     for (const row of createdRows || []) {
       const sid = String(row.session_id || '').toLowerCase();
+      if (!sid) continue;
       const ts = Number(row.created_at);
-      if (sid && Number.isFinite(ts) && ts > 0) {
+      if (Number.isFinite(ts) && ts > 0) {
         sessionCreatedBySid.set(sid, ts);
+      }
+      if (typeof row.native_id === 'string' && row.native_id.trim()) {
+        sessionNativeBySid.set(sid, row.native_id.trim());
+      }
+      if (typeof row.provider === 'string' && row.provider.trim()) {
+        sessionProviderBySid.set(sid, row.provider.trim().toLowerCase());
       }
     }
 
     const latestTurnBySid = new Map<string, { ordinal: number; tokens: number; windowTokens: number | null }>();
+    const dbFallbackStepsBySid = new Map<string, TranscriptTokenStep[]>();
     const timingBySid = new Map<
       string,
       {
@@ -1858,8 +1908,9 @@ export default function activate(orca: OrcaWorkerApi) {
         tAcc.totalActiveDurationMs += completedAt - startedAt;
       }
 
+      const cuRaw = typeof row.cu === 'string' ? row.cu : null;
       if (!latestTurnBySid.has(sid)) {
-        const parsed = parseContextUsageJson(typeof row.cu === 'string' ? row.cu : null);
+        const parsed = parseContextUsageJson(cuRaw);
         if (parsed) {
           latestTurnBySid.set(sid, {
             ordinal: Number(row.ordinal) || 0,
@@ -1867,6 +1918,15 @@ export default function activate(orca: OrcaWorkerApi) {
             windowTokens: parsed.windowTokens,
           });
         }
+      }
+      const dbStep = parseDbTurnTokenStep(cuRaw, completedAt || startedAt || 0);
+      if (dbStep) {
+        let arr = dbFallbackStepsBySid.get(sid);
+        if (!arr) {
+          arr = [];
+          dbFallbackStepsBySid.set(sid, arr);
+        }
+        arr.push(dbStep);
       }
     }
 
@@ -1882,6 +1942,30 @@ export default function activate(orca: OrcaWorkerApi) {
       });
     }
 
+    // On-demand AGY transcript.jsonl & non-AGY DB token metrics (bounded in-memory cache; zero full scans)
+    const agySessionsDir = join(resolveOrcaDataDir(), 'agy-sessions');
+    const tokenMetricsBySid = new Map<string, SessionTokenMetrics>();
+    await Promise.all(
+      validIds.map(async (sid) => {
+        try {
+          const m = await transcriptTokenCache.loadForSession(
+            {
+              sessionId: sid,
+              nativeId: sessionNativeBySid.get(sid) ?? null,
+              provider: sessionProviderBySid.get(sid) ?? null,
+              lastHumanPromptAt: lastHumanPromptAtBySid.get(sid) ?? null,
+              isDispatchedWorker: Boolean(dispatchedWorkerSids?.has(sid)),
+              dbFallbackSteps: dbFallbackStepsBySid.get(sid),
+            },
+            agySessionsDir
+          );
+          tokenMetricsBySid.set(sid, m);
+        } catch {
+          tokenMetricsBySid.set(sid, { ...EMPTY_SESSION_TOKEN_METRICS });
+        }
+      })
+    );
+
     const bySession = new Map<string, SessionContextMetric>();
     for (const sid of validIds) {
       const turn = latestTurnBySid.get(sid);
@@ -1889,7 +1973,10 @@ export default function activate(orca: OrcaWorkerApi) {
       const timing = timingBySid.get(sid);
       const createdAt = sessionCreatedBySid.get(sid) ?? null;
       const lastHumanPrompt = lastHumanPromptBySid.get(sid) ?? null;
-      if (!turn && !cmp && !timing && createdAt === null && !lastHumanPrompt) continue;
+      const lastHumanPromptAt = lastHumanPromptAtBySid.get(sid) ?? null;
+      const tok = tokenMetricsBySid.get(sid) ?? EMPTY_SESSION_TOKEN_METRICS;
+      const hasTok = tok.turnTotalTokens !== null || tok.sessionTotalTokens !== null;
+      if (!turn && !cmp && !timing && createdAt === null && !lastHumanPrompt && !hasTok) continue;
 
       const baseTiming = {
         sessionCreatedAt: createdAt,
@@ -1900,6 +1987,8 @@ export default function activate(orca: OrcaWorkerApi) {
         totalActiveDurationMs: timing && timing.totalActiveDurationMs > 0 ? timing.totalActiveDurationMs : null,
         turnCount: timing?.turnCount ?? 0,
         lastHumanPrompt,
+        lastHumanPromptAt,
+        ...tok,
       };
 
       if (cmp && (!turn || cmp.ordinal > turn.ordinal)) {
@@ -3556,11 +3645,18 @@ export default function activate(orca: OrcaWorkerApi) {
 
     await maybeNotify(entries, settings);
 
-    // Attach live context usage metrics (Antigravity / OpenCode / Codex) from Orca's local read-only session DB
-    const sessionIdsForContext = entries
-      .map((e) => e.sessionId)
-      .filter((sid): sid is string => Boolean(sid));
-    const ctxMetricsMap = await fetchSessionsContextMetrics(sessionIdsForContext, forceItems);
+    // Attach live context usage, end-to-end prompt timestamp & token/cache metrics from Orca's local read-only DB + AGY transcripts
+    const sessionIdsForContext: string[] = [];
+    const dispatchedWorkerSids = new Set<string>();
+    for (const e of entries) {
+      if (!e.sessionId) continue;
+      sessionIdsForContext.push(e.sessionId);
+      if (e.isDispatchedWorker) {
+        const clean = e.sessionId.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim().toLowerCase();
+        if (clean) dispatchedWorkerSids.add(clean);
+      }
+    }
+    const ctxMetricsMap = await fetchSessionsContextMetrics(sessionIdsForContext, forceItems, dispatchedWorkerSids);
     let heavyContextCount = 0;
     let maxContextTokens = 0;
 
@@ -3578,6 +3674,18 @@ export default function activate(orca: OrcaWorkerApi) {
         e.totalActiveDurationMs = metric.totalActiveDurationMs;
         e.turnCount = metric.turnCount > 0 ? metric.turnCount : null;
         e.lastHumanPrompt = metric.lastHumanPrompt;
+        e.lastHumanPromptAt = metric.lastHumanPromptAt;
+        e.turnInputTokens = metric.turnInputTokens;
+        e.turnCacheReadTokens = metric.turnCacheReadTokens;
+        e.turnOutputTokens = metric.turnOutputTokens;
+        e.turnTotalTokens = metric.turnTotalTokens;
+        e.turnCacheHitRate = metric.turnCacheHitRate;
+        e.turnTokenScope = metric.turnTokenScope;
+        e.sessionInputTokens = metric.sessionInputTokens;
+        e.sessionCacheReadTokens = metric.sessionCacheReadTokens;
+        e.sessionOutputTokens = metric.sessionOutputTokens;
+        e.sessionTotalTokens = metric.sessionTotalTokens;
+        e.sessionCacheHitRate = metric.sessionCacheHitRate;
         // Anchor non-working sessions' updatedAt to exact DB turn timestamp so sibling activity never shifts them
         if (!isActivelyWorkingEntry(e)) {
           const exactDbTs = metric.lastTurnCompletedAt || metric.lastTurnStartedAt || metric.sessionCreatedAt;
@@ -3617,6 +3725,18 @@ export default function activate(orca: OrcaWorkerApi) {
         e.totalActiveDurationMs = null;
         e.turnCount = null;
         e.lastHumanPrompt = null;
+        e.lastHumanPromptAt = null;
+        e.turnInputTokens = null;
+        e.turnCacheReadTokens = null;
+        e.turnOutputTokens = null;
+        e.turnTotalTokens = null;
+        e.turnCacheHitRate = null;
+        e.turnTokenScope = null;
+        e.sessionInputTokens = null;
+        e.sessionCacheReadTokens = null;
+        e.sessionOutputTokens = null;
+        e.sessionTotalTokens = null;
+        e.sessionCacheHitRate = null;
         e.contextTokens = null;
         e.contextWindow = null;
         e.contextPercent = null;

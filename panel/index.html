@@ -886,6 +886,11 @@
       .sort-select { padding: 0 14px 0 17px; font-size: 10.5px; }
       .sort-ico { left: 5px; width: 10px; height: 10px; }
       .sort-caret { right: 4px; width: 9px; height: 9px; }
+      .item-meta-row { gap: 5px; }
+      .meta-line { gap: 4px; font-size: 10.5px; }
+      .detail-stat { padding: 5px 6px 6px; }
+      .detail-stat-val { font-size: 12px; }
+      .detail-stat-sub { font-size: 9px; }
     }
 
     /* =====================================================================
@@ -1104,6 +1109,7 @@
       color: var(--fg-2);
     }
     .meta-seg.live { color: var(--ok); font-weight: 700; }
+    .meta-seg.wait { color: var(--wait); font-weight: 500; }
     .meta-seg.warn { color: var(--warn); font-weight: 700; }
     .meta-seg.danger { color: var(--danger); font-weight: 700; }
     .meta-seg.done { color: var(--done); font-weight: 700; }
@@ -1923,7 +1929,12 @@
     }
     .item-foot-spacer { flex: 1; min-width: 0; }
     .detail-human::before { display: none; }
-    /* Detail / hover card hierarchy: stat tiles -> labeled progress -> quiet ask -> footer */
+    /* Detail / hover card hierarchy: 2-row stat tiles -> subtask tree -> quiet footer */
+    .detail-stats-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
     .detail-stats {
       display: grid;
       grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1932,9 +1943,9 @@
     .detail-stat {
       display: flex;
       flex-direction: column;
-      gap: 1px;
+      gap: 1.5px;
       min-width: 0;
-      padding: 6px 9px 7px;
+      padding: 6px 8px 7px;
       border-radius: 8px;
       background: var(--well-bg);
     }
@@ -1942,10 +1953,12 @@
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 600;
       color: var(--muted);
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .detail-stat-flag {
       font-style: normal;
@@ -1958,9 +1971,10 @@
       line-height: 15px;
     }
     .detail-stat-val {
-      font-size: 14px;
+      font-size: 13px;
       font-weight: 700;
-      line-height: 1.3;
+      line-height: 1.28;
+      letter-spacing: -0.015em;
       color: var(--fg);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
@@ -1968,9 +1982,21 @@
       text-overflow: ellipsis;
     }
     .detail-stat-val.live { color: var(--ok); }
+    .detail-stat-val.wait { color: var(--wait); }
     .detail-stat-val.high { color: var(--ctx-high); }
     .detail-stat-val.critical { color: var(--danger); }
-    .detail-stat-val.compact { color: var(--muted); font-size: 12.5px; }
+    .detail-stat-val.compact { color: var(--muted); font-size: 12px; }
+    .detail-stat-val.hit-low { color: var(--warn); }
+    .detail-stat-sub {
+      font-size: 9.5px;
+      font-weight: 500;
+      line-height: 1.28;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
     .detail-section {
       display: flex;
       flex-direction: column;
@@ -2286,7 +2312,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.1</span>
+            <span id="setCurrentVer">v2.16.2</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -2668,7 +2694,24 @@
       return 'dot';
     }
 
-    function resolveStartAt(e) {
+    function hasHumanEndToEndAnchor(e) {
+      return Boolean(
+        e &&
+        !e.isDispatchedWorker &&
+        typeof e.lastHumanPromptAt === 'number' &&
+        isFinite(e.lastHumanPromptAt) &&
+        e.lastHumanPromptAt > 0
+      );
+    }
+
+    function isLiveDurationEntry(e) {
+      if (!e) return false;
+      if (isActivelyWorking(e)) return true;
+      if (isWaitingParent(e) && hasHumanEndToEndAnchor(e)) return true;
+      return false;
+    }
+
+    function resolveSingleTurnStartAt(e) {
       if (!e) return null;
       if (isActivelyWorking(e)) {
         // If lastTurnCompletedAt is present, DB still reflects the previous completed turn — never reuse its old start time
@@ -2680,25 +2723,119 @@
       return e.lastTurnStartedAt || e.firstTurnStartedAt || e.sessionCreatedAt || (e.stateStartedAt > 0 ? e.stateStartedAt : null);
     }
 
+    function resolveStartAt(e) {
+      if (!e) return null;
+      if (hasHumanEndToEndAnchor(e)) return e.lastHumanPromptAt;
+      return resolveSingleTurnStartAt(e);
+    }
+
     function resolveCompletedAt(e) {
-      if (!e || isActivelyWorking(e)) return null;
+      if (!e || isLiveDurationEntry(e)) return null;
       if (e.bucket === 'just_done') return e.lastTurnCompletedAt || e.justCompletedAt || e.updatedAt || null;
       return e.lastTurnCompletedAt || e.updatedAt || null;
     }
 
     function resolveDurationMs(e) {
       if (!e) return null;
+      if (hasHumanEndToEndAnchor(e)) {
+        if (isLiveDurationEntry(e)) {
+          return Math.max(0, Date.now() - e.lastHumanPromptAt);
+        }
+        const doneAt = resolveCompletedAt(e);
+        if (typeof doneAt === 'number' && isFinite(doneAt) && doneAt >= e.lastHumanPromptAt) {
+          return doneAt - e.lastHumanPromptAt;
+        }
+        // Guard against stale/missing doneAt (< lastHumanPromptAt): never return negative or bogus huge values
+        if (typeof e.lastTurnDurationMs === 'number' && isFinite(e.lastTurnDurationMs) && e.lastTurnDurationMs >= 0) {
+          return e.lastTurnDurationMs;
+        }
+        return null;
+      }
       if (isActivelyWorking(e)) {
-        const st = resolveStartAt(e);
+        const st = resolveSingleTurnStartAt(e);
         return st ? Math.max(0, Date.now() - st) : null;
       }
       if (typeof e.lastTurnDurationMs === 'number' && isFinite(e.lastTurnDurationMs) && e.lastTurnDurationMs >= 0) {
         return e.lastTurnDurationMs;
       }
-      const st = resolveStartAt(e);
+      const st = resolveSingleTurnStartAt(e);
       const ed = resolveCompletedAt(e);
       if (st && ed && ed >= st) return ed - st;
       return null;
+    }
+
+    function buildDurationTooltip(e) {
+      if (!e) return '';
+      const lines = [];
+      const dur = resolveDurationMs(e);
+      const isLive = isLiveDurationEntry(e);
+      const isHumanE2E = hasHumanEndToEndAnchor(e);
+      const turnN = typeof e.turnCount === 'number' && e.turnCount > 1 ? e.turnCount : 0;
+
+      if (isHumanE2E) {
+        lines.push(`本次指令发起：${fmtDateTimeFull(e.lastHumanPromptAt)}`);
+        lines.push(`${isLive ? '本次端到端已跑' : '本次端到端耗时'}：${dur !== null ? fmtDuration(dur) : '—'}`);
+      } else {
+        const st = resolveSingleTurnStartAt(e);
+        if (st) lines.push(`开始时间：${fmtDateTimeFull(st)}`);
+        if (dur !== null) lines.push(`${isActivelyWorking(e) ? '已跑' : '耗时'}：${fmtDuration(dur)}`);
+      }
+
+      const firstStart = e.sessionCreatedAt || e.firstTurnStartedAt;
+      if (typeof firstStart === 'number' && isFinite(firstStart) && firstStart > 0) {
+        const spanEnd = isLive ? Date.now() : (resolveCompletedAt(e) || e.updatedAt || Date.now());
+        if (spanEnd >= firstStart) {
+          lines.push(`会话全程跨度：${fmtDuration(spanEnd - firstStart)}${turnN > 1 ? `（共 ${turnN} 轮）` : ''}`);
+        }
+      }
+
+      if (typeof e.lastTurnDurationMs === 'number' && isFinite(e.lastTurnDurationMs) && e.lastTurnDurationMs >= 0) {
+        lines.push(`最近单轮耗时：${fmtDuration(e.lastTurnDurationMs)}`);
+      } else if (isActivelyWorking(e)) {
+        const singleSt = resolveSingleTurnStartAt(e);
+        if (singleSt && Date.now() >= singleSt) {
+          lines.push(`最近单轮耗时：进行中（已跑 ${fmtDuration(Date.now() - singleSt)}）`);
+        }
+      }
+
+      return lines.join('\n');
+    }
+
+    function hasRealTurnTokens(e) {
+      return Boolean(e && typeof e.turnTotalTokens === 'number' && isFinite(e.turnTotalTokens) && e.turnTotalTokens > 0);
+    }
+
+    function hasRealSessionTokens(e) {
+      return Boolean(e && typeof e.sessionTotalTokens === 'number' && isFinite(e.sessionTotalTokens) && e.sessionTotalTokens > 0);
+    }
+
+    function fmtTokOrZero(n) {
+      if (typeof n !== 'number' || !isFinite(n) || n <= 0) return '0';
+      return fmtTokens(n) || '0';
+    }
+
+    function buildTokenUsageTooltip(e) {
+      if (!e || (!hasRealTurnTokens(e) && !hasRealSessionTokens(e))) return '';
+      const lines = [];
+      const isSessionScope = e.turnTokenScope === 'session';
+      if (hasRealTurnTokens(e)) {
+        const scopeLabel = isSessionScope ? '本子任务消耗' : '本轮消耗';
+        lines.push(
+          `${scopeLabel}：${fmtTokens(e.turnTotalTokens)}（新输入 ${fmtTokOrZero(e.turnInputTokens)} + 缓存命中 ${fmtTokOrZero(e.turnCacheReadTokens)} + 输出 ${fmtTokOrZero(e.turnOutputTokens)}）`
+        );
+        if (typeof e.turnCacheHitRate === 'number' && isFinite(e.turnCacheHitRate)) {
+          lines.push(`${isSessionScope ? '本子任务' : '本轮'}缓存命中率：${e.turnCacheHitRate}%`);
+        }
+      }
+      if (hasRealSessionTokens(e) && (!isSessionScope || !hasRealTurnTokens(e))) {
+        lines.push(
+          `会话累计消耗：${fmtTokens(e.sessionTotalTokens)}（新输入 ${fmtTokOrZero(e.sessionInputTokens)} + 缓存命中 ${fmtTokOrZero(e.sessionCacheReadTokens)} + 输出 ${fmtTokOrZero(e.sessionOutputTokens)}）`
+        );
+        if (typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate)) {
+          lines.push(`会话累计缓存命中率：${e.sessionCacheHitRate}%`);
+        }
+      }
+      return lines.join('\n');
     }
 
     function isJustDoneAged(e) {
@@ -2721,6 +2858,11 @@
         return `${left}${right}`;
       }
       if (isWaitingParent(e)) {
+        if (hasHumanEndToEndAnchor(e)) {
+          const left = txt(`${fmtClockShort(e.lastHumanPromptAt)} 发起`);
+          const right = durStr ? pill(`已跑 ${durStr}`, 'waiting') : pill('等待回流', 'waiting');
+          return `${left}${right}`;
+        }
         const ts = e.lastTurnCompletedAt || e.updatedAt;
         const left = ts ? txt(`${fmtClockShort(ts)} 派发`) : '';
         const right = durStr ? pill(`耗时 ${durStr}`, 'waiting') : pill('等待回流', 'waiting');
@@ -2992,14 +3134,19 @@
       const doneAt = resolveCompletedAt(e);
       const durMs = resolveDurationMs(e);
       const timeParts = [];
-      if (startAt) timeParts.push(`开始 ${fmtDateTimeFull(startAt)}`);
-      if (isActivelyWorking(e)) {
+      if (startAt) timeParts.push(`${hasHumanEndToEndAnchor(e) ? '发起' : '开始'} ${fmtDateTimeFull(startAt)}`);
+      if (isLiveDurationEntry(e)) {
         if (durMs !== null) timeParts.push(`已跑 ${fmtDuration(durMs)}`);
       } else {
         if (doneAt) timeParts.push(`结束 ${fmtDateTimeFull(doneAt)}`);
         if (durMs !== null) timeParts.push(`耗时 ${fmtDuration(durMs)}`);
       }
       if (timeParts.length > 0) lines.push(`时间：${timeParts.join(' · ')}`);
+      if (hasRealTurnTokens(e)) {
+        const scopeLbl = e.turnTokenScope === 'session' ? '本子任务消耗' : '本轮消耗';
+        const hitStr = typeof e.turnCacheHitRate === 'number' ? ` · 缓存命中 ${e.turnCacheHitRate}%` : '';
+        lines.push(`${scopeLbl}：${fmtTokens(e.turnTotalTokens)}${hitStr}`);
+      }
 
       if (e.interruptReason) lines.push(`异常：${e.interruptReason}`);
 
@@ -3138,14 +3285,14 @@
         }
       }
 
-      // Structured metric tray segments (Bot · Start/Update · Duration & Turns · Tool)
+      // Structured metric tray segments (Bot · Start/Update · End-to-End Duration & Turns)
       const activeWork = isActivelyWorking(e);
       const waitingParent = isWaitingParent(e);
+      const liveDur = isLiveDurationEntry(e);
       const dur = resolveDurationMs(e);
       const durStr = dur !== null ? fmtDuration(dur) : '';
-      const totalDurMs = (e.totalActiveDurationMs || 0) + (activeWork && dur ? dur : 0);
       const turnN = typeof e.turnCount === 'number' && e.turnCount > 1 ? e.turnCount : 0;
-      const durTip = totalDurMs > 0 && turnN > 1 ? `累计耗时 ${fmtDuration(totalDurMs)}（共 ${turnN} 轮）` : '';
+      const durTip = buildDurationTooltip(e);
       const metaSegs = [];
       if (actorLabel) {
         metaSegs.push(`<span class="meta-seg actor" title="${esc(actorLabel)}">${esc(actorLabel)}</span>`);
@@ -3158,13 +3305,18 @@
       }
       if (activeWork) {
         const st = resolveStartAt(e);
-        if (st) metaSegs.push(`<span class="meta-seg">${esc(fmtClockShort(st))}</span>`);
-        if (durStr) metaSegs.push(`<span class="meta-seg live"${durTip ? ` title="${esc(durTip)}"` : ''}>已跑 ${esc(durStr)}</span>`);
+        if (st) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${esc(fmtClockShort(st))}</span>`);
+        if (durStr) metaSegs.push(`<span class="meta-seg live" data-live-dur-key="${esc(e.key)}" data-live-dur-prefix="已跑 "${durTip ? ` title="${esc(durTip)}"` : ''}>已跑 ${esc(durStr)}</span>`);
         if (turnN > 1) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${turnN}轮</span>`);
       } else if (waitingParent) {
-        const ts = e.lastTurnCompletedAt || e.updatedAt;
-        if (ts) metaSegs.push(`<span class="meta-seg">${esc(fmtClockShort(ts))}</span>`);
-        if (durStr) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>耗时 ${esc(durStr)}</span>`);
+        if (liveDur) {
+          metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${esc(fmtClockShort(e.lastHumanPromptAt))}</span>`);
+          if (durStr) metaSegs.push(`<span class="meta-seg wait" data-live-dur-key="${esc(e.key)}" data-live-dur-prefix="已跑 "${durTip ? ` title="${esc(durTip)}"` : ''}>已跑 ${esc(durStr)}</span>`);
+        } else {
+          const ts = e.lastTurnCompletedAt || e.updatedAt;
+          if (ts) metaSegs.push(`<span class="meta-seg">${esc(fmtClockShort(ts))}</span>`);
+          if (durStr) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>耗时 ${esc(durStr)}</span>`);
+        }
         if (turnN > 1) metaSegs.push(`<span class="meta-seg"${durTip ? ` title="${esc(durTip)}"` : ''}>${turnN}轮</span>`);
       } else {
         const doneAt = resolveCompletedAt(e);
@@ -3189,7 +3341,7 @@
         ? `<div class="item-msg">${esc(displayBody)}</div>`
         : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
 
-      // Context usage as a single colored number (gray < 90k · bold ≥ 90k · orange ≥ 160k · red ≥ 250k)
+      // Context window water-level on right (main card stays strictly 4 clean rows; token consumption lives in hover/detail stats)
       const ctxV = resolveContextBarVisual(e);
       const ctxNumHtml = `<span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}" title="${esc(ctxV.tip)}">${esc(ctxV.label)}</span>`;
 
@@ -3248,7 +3400,7 @@
       const pct = Math.min(100, Math.max(5, Math.round((tokens / CTX_SCALE_MAX) * 100)));
       const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
       const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
-      const tip = `上下文约 ${fmtTokens(tokens)}${winStr}${pctStr} · 刻度：${fmtTokens(warnT)} / ${fmtTokens(highT)} / 250k 红线`;
+      const tip = `上下文水位约 ${fmtTokens(tokens)}${winStr}${pctStr} · 刻度：${fmtTokens(warnT)} / ${fmtTokens(highT)} / 250k 红线`;
       return { pct, cls, label: fmtTokens(tokens), tip };
     }
 
@@ -4017,7 +4169,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.1';
+      const curVer = u?.currentVersion || snap?.version || '2.16.2';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -4841,7 +4993,8 @@
           subParts.push(dur !== null ? `已跑 ${fmtDuration(dur)}` : '正在干活');
           if (node.toolName) subParts.push(node.toolName);
         } else if (isWait) {
-          subParts.push('等待子任务回流');
+          if (isLiveDurationEntry(node) && dur !== null) subParts.push(`已跑 ${fmtDuration(dur)}`);
+          else subParts.push('等待子任务回流');
         } else if (isNeeds) {
           if (doneAt) subParts.push(`${fmtClockShort(doneAt)} 等待`);
           if (dur !== null) subParts.push(fmtDuration(dur));
@@ -4903,6 +5056,9 @@
     function buildHoverMetaHtml(e) {
       // Quiet footer: secondary facts only (key numbers already live in the stat tiles above)
       const meta = [];
+      if (e.bucket === 'interrupted' && e.interruptReason) {
+        meta.push(`<span style="color:var(--danger);font-weight:600">异常：${esc(e.interruptReason)}</span>`);
+      }
       if (e.toolName && isActivelyWorking(e)) {
         meta.push(`<span class="detail-foot-mono">工具 ${esc(e.toolName)}</span>`);
       }
@@ -4925,41 +5081,115 @@
     function buildDetailStatsHtml(e) {
       const working = isActivelyWorking(e);
       const waiting = isWaitingParent(e);
+      const liveDur = isLiveDurationEntry(e);
+      const isHumanE2E = hasHumanEndToEndAnchor(e);
       const dur = resolveDurationMs(e);
-      const durLabel = working ? '已跑' : (waiting ? '本轮耗时' : '耗时');
-      const durVal = dur !== null ? fmtDuration(dur) : '—';
+      const durFmt = dur !== null ? fmtDuration(dur) : '';
+      const durVal = liveDur
+        ? (durFmt ? `已跑 ${durFmt}` : '—')
+        : (durFmt ? `耗时 ${durFmt}` : '—');
+      const durCls = liveDur ? (waiting ? ' wait' : ' live') : '';
+      const durTip = buildDurationTooltip(e);
+      const liveAttrs = liveDur ? ` data-live-dur-key="${esc(e.key)}" data-live-dur-prefix="已跑 "` : '';
+
+      let durSub = '';
+      if (
+        isHumanE2E &&
+        typeof e.lastTurnDurationMs === 'number' &&
+        isFinite(e.lastTurnDurationMs) &&
+        e.lastTurnDurationMs >= 0 &&
+        (dur === null || Math.abs(dur - e.lastTurnDurationMs) >= 1000)
+      ) {
+        durSub = `单轮 ${fmtDuration(e.lastTurnDurationMs)}`;
+      } else if (!isHumanE2E && e.isDispatchedWorker) {
+        durSub = '独立计时';
+      }
 
       const ctxV = resolveContextBarVisual(e);
       const ctxVal = ctxV.cls === 'empty' ? '—' : ctxV.label;
       const overRed = typeof e.contextTokens === 'number' && e.contextTokens >= CTX_REDLINE_TOKENS;
+      const ctxSub =
+        typeof e.contextPercent === 'number' && isFinite(e.contextPercent) && !e.justCompacted && ctxV.cls !== 'empty'
+          ? `占窗口 ${e.contextPercent}%`
+          : '';
 
-      const turnN = typeof e.turnCount === 'number' ? e.turnCount : 0;
-      let thirdLabel = '轮次';
-      let thirdVal = turnN > 0 ? `${turnN} 轮` : '—';
-      if (turnN <= 1) {
-        const st = resolveStartAt(e);
-        const doneAt = resolveCompletedAt(e);
-        thirdLabel = working || waiting ? '开始' : '完成';
-        const ts = working || waiting ? st : (doneAt || e.updatedAt);
-        thirdVal = ts ? fmtClockShort(ts) : '—';
+      const turnN = typeof e.turnCount === 'number' && e.turnCount > 0 ? e.turnCount : 0;
+      const turnVal = turnN > 0 ? `${turnN} 轮` : '—';
+      const st = resolveStartAt(e);
+      const doneAt = resolveCompletedAt(e);
+      let turnSub = '';
+      if (liveDur || working || waiting) {
+        if (st) turnSub = `${fmtClockShort(st)} ${isHumanE2E ? '发起' : '开始'}`;
+      } else if (doneAt) {
+        turnSub = `${fmtClockShort(doneAt)} 完成`;
       }
 
-      return `
-        <div class="detail-stats">
-          <div class="detail-stat">
-            <span class="detail-stat-label">${durLabel}</span>
-            <span class="detail-stat-val${working ? ' live' : ''}">${esc(durVal)}</span>
+      const row1Html = `
+        <div class="detail-stats detail-stats-primary">
+          <div class="detail-stat" title="${esc(durTip)}">
+            <span class="detail-stat-label">本次耗时</span>
+            <span class="detail-stat-val${durCls}"${liveAttrs}>${esc(durVal)}</span>
+            ${durSub ? `<span class="detail-stat-sub">${esc(durSub)}</span>` : ''}
           </div>
           <div class="detail-stat" title="${esc(ctxV.tip)}">
             <span class="detail-stat-label">上下文${overRed ? '<em class="detail-stat-flag">超红线</em>' : ''}</span>
             <span class="detail-stat-val${ctxV.cls && ctxV.cls !== 'empty' ? ` ${ctxV.cls}` : ''}">${esc(ctxVal)}</span>
+            ${ctxSub ? `<span class="detail-stat-sub">${esc(ctxSub)}</span>` : ''}
           </div>
           <div class="detail-stat">
-            <span class="detail-stat-label">${thirdLabel}</span>
-            <span class="detail-stat-val">${esc(thirdVal)}</span>
+            <span class="detail-stat-label">轮次</span>
+            <span class="detail-stat-val">${esc(turnVal)}</span>
+            ${turnSub ? `<span class="detail-stat-sub">${esc(turnSub)}</span>` : ''}
           </div>
         </div>
       `;
+
+      // Row 2: Token consumption & cache hit rate (ONLY rendered when real token data exists — NEVER fakes 0%)
+      let row2Html = '';
+      const hasTurnTok = hasRealTurnTokens(e);
+      const hasSessTok = hasRealSessionTokens(e);
+      if (hasTurnTok || hasSessTok) {
+        const isSessionScope = e.turnTokenScope === 'session';
+        const tokTip = buildTokenUsageTooltip(e);
+
+        const turnTokLabel = isSessionScope ? '本任务消耗' : '本轮消耗';
+        const turnTokVal = hasTurnTok ? fmtTokens(e.turnTotalTokens) : '—';
+        const turnTokSub = hasTurnTok
+          ? `新入 ${fmtTokOrZero(e.turnInputTokens)} · 输出 ${fmtTokOrZero(e.turnOutputTokens)}`
+          : '待首轮响应';
+
+        const hasTurnHit = hasTurnTok && typeof e.turnCacheHitRate === 'number' && isFinite(e.turnCacheHitRate);
+        const hitVal = hasTurnHit ? `${e.turnCacheHitRate}%` : '—';
+        const hitCls =
+          hasTurnHit && e.turnCacheHitRate < 40 && e.turnTotalTokens >= 10000 ? ' hit-low' : '';
+        const hitSub = hasTurnTok ? `命中读 ${fmtTokOrZero(e.turnCacheReadTokens)}` : '';
+
+        const sessTokVal = hasSessTok ? fmtTokens(e.sessionTotalTokens) : '—';
+        const hasSessHit = hasSessTok && typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate);
+        const sessTokSub = hasSessHit ? `总命中 ${e.sessionCacheHitRate}%` : '';
+
+        row2Html = `
+          <div class="detail-stats detail-stats-tokens" title="${esc(tokTip)}">
+            <div class="detail-stat">
+              <span class="detail-stat-label">${turnTokLabel}</span>
+              <span class="detail-stat-val">${esc(turnTokVal)}</span>
+              ${turnTokSub ? `<span class="detail-stat-sub">${esc(turnTokSub)}</span>` : ''}
+            </div>
+            <div class="detail-stat">
+              <span class="detail-stat-label">缓存命中</span>
+              <span class="detail-stat-val${hitCls}">${esc(hitVal)}</span>
+              ${hitSub ? `<span class="detail-stat-sub">${esc(hitSub)}</span>` : ''}
+            </div>
+            <div class="detail-stat">
+              <span class="detail-stat-label">会话累计</span>
+              <span class="detail-stat-val">${esc(sessTokVal)}</span>
+              ${sessTokSub ? `<span class="detail-stat-sub">${esc(sessTokSub)}</span>` : ''}
+            </div>
+          </div>
+        `;
+      }
+
+      return `<div class="detail-stats-stack">${row1Html}${row2Html}</div>`;
     }
 
     function buildEntryDetailHtml(e, mode = 'side') {
@@ -4968,13 +5198,12 @@
       const kindText = isWorker
         ? 'Worker'
         : (e.isHome ? '主会话' : (e.delegatedFrom ? '子 Bot' : (e.delegatedFromSessionId ? '同 Bot 子会话' : '子会话')));
-      const isCompletedCard = e.bucket === 'just_done' || e.bucket === 'closable';
       const doneAt = resolveCompletedAt(e);
       const headTimeText = isActivelyWorking(e) || isWaitingParent(e) ? '' : fmtRelative(doneAt || e.updatedAt);
       const actorName = workerDisplayName(e);
       const displayTitle = resolveHumanTitle(e);
 
-      // 1) Identity + status, then the task title as the anchor
+      // 1) Top identity + status chip + title
       const headBlock = `
         <div class="detail-head">
           <div class="detail-head-left">
@@ -4987,59 +5216,29 @@
         <div class="detail-title">${esc(displayTitle)}</div>
       `;
 
-      // 2) Key numbers at a glance
+      // 2) Metric grid: Row 1 (本次耗时 / 上下文 / 轮次) + conditional Row 2 (本轮消耗 / 缓存命中 / 会话累计)
       const statsHtml = buildDetailStatsHtml(e);
 
-      // 3) The point: latest progress / result / blocker, clearly labeled
-      const cleanBody = cleanPreviewText(e.lastMessage);
-      let sectionLabel = '最新进展';
-      let labelCls = '';
-      if (e.bucket === 'interrupted') { sectionLabel = '异常原因'; labelCls = ' danger'; }
-      else if (e.bucket === 'needs_you') { sectionLabel = '等你确认'; labelCls = ' warn'; }
-      else if (isCompletedCard) { sectionLabel = '完成结果'; labelCls = e.bucket === 'just_done' && !isJustDoneAged(e) ? ' done' : ''; }
-      let progressHtml = '';
-      if (e.bucket === 'interrupted' && e.interruptReason) {
-        progressHtml = `
-          <div class="detail-section">
-            <span class="detail-section-label${labelCls}">${sectionLabel}</span>
-            <div class="detail-body detail-body-danger">${esc(e.interruptReason)}</div>
-            ${cleanBody ? `<div class="detail-body compact">${esc(cleanBody)}</div>` : ''}
-          </div>
-        `;
-      } else if (cleanBody) {
-        progressHtml = `
-          <div class="detail-section">
-            <span class="detail-section-label${labelCls}">${sectionLabel}</span>
-            <div class="detail-body">${esc(cleanBody)}</div>
-          </div>
-        `;
-      }
-
-      // 4) Owner's last ask, deliberately quieter than the progress
-      const cleanPrompt = cleanPreviewText(e.lastHumanPrompt);
-      const humanHtml = cleanPrompt && cleanPrompt !== displayTitle && !isTrivialHumanPrompt(cleanPrompt)
-        ? `
-          <div class="detail-section">
-            <span class="detail-section-label quiet">你的提问</span>
-            <div class="detail-human">${esc(cleanPrompt)}</div>
-          </div>
-        `
-        : '';
-
+      // 3) Subtask list directly beneath metrics (no 最新进展 / 你的提问 blocks)
       const treeHtml = buildHoverHierarchyHtml(e);
-      // Side pane: one quiet timeline line (duration & turns already shown in stat tiles)
+
+      // Quiet footer metadata
       let timingHtml = '';
       if (!isHoverMode) {
         const tParts = [];
         const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
         const st = resolveStartAt(e);
         const dAt = resolveCompletedAt(e);
+        const isHumanE2E = hasHumanEndToEndAnchor(e);
         if (firstStart && (e.turnCount || 0) > 1) tParts.push(`始于 ${fmtClockShort(firstStart)}`);
-        if (isActivelyWorking(e) || isWaitingParent(e)) { if (st) tParts.push(`本轮 ${fmtDateTimeFull(st)} 起`); }
-        else if (dAt) tParts.push(`${fmtDateTimeFull(dAt)} 完成`);
-        const tWork = isActivelyWorking(e) ? (resolveDurationMs(e) || 0) : 0;
-        const totalMs = (e.totalActiveDurationMs || 0) + tWork;
-        if (totalMs > 0 && (e.turnCount || 0) > 1) tParts.push(`累计 ${fmtDuration(totalMs)}`);
+        if (isHumanE2E) {
+          tParts.push(`指令 ${fmtDateTimeFull(e.lastHumanPromptAt)}`);
+          if (!isLiveDurationEntry(e) && dAt) tParts.push(`${fmtDateTimeFull(dAt)} 完成`);
+        } else if (isActivelyWorking(e) || isWaitingParent(e)) {
+          if (st) tParts.push(`本轮 ${fmtDateTimeFull(st)} 起`);
+        } else if (dAt) {
+          tParts.push(`${fmtDateTimeFull(dAt)} 完成`);
+        }
         if (tParts.length) timingHtml = `<div class="detail-timing-line">${esc(tParts.join(' · '))}</div>`;
       }
       const footHtml = buildHoverMetaHtml(e);
@@ -5047,8 +5246,6 @@
       return `
         ${headBlock}
         ${statsHtml}
-        ${progressHtml}
-        ${humanHtml}
         ${treeHtml}
         ${timingHtml}
         ${footHtml}
@@ -5410,6 +5607,23 @@
         }
       });
     }
+    function tickLiveTimers() {
+      if (!state.snapshot || document.visibilityState === 'hidden') return;
+      const nodes = document.querySelectorAll('[data-live-dur-key]');
+      if (!nodes || !nodes.length) return;
+      for (const el of nodes) {
+        const key = el.getAttribute('data-live-dur-key');
+        if (!key) continue;
+        const entry = hoverEntryMap.get(key);
+        if (!entry || !isLiveDurationEntry(entry)) continue;
+        const dur = resolveDurationMs(entry);
+        if (dur === null) continue;
+        const prefix = el.getAttribute('data-live-dur-prefix') || '';
+        const nextTxt = `${prefix}${fmtDuration(dur)}`;
+        if (el.textContent !== nextTxt) el.textContent = nextTxt;
+      }
+    }
+    setInterval(tickLiveTimers, 1000);
     setInterval(() => { if (state.snapshot && document.visibilityState !== 'hidden') render(); }, 15000);
     // Avoid aggressive rpc('refresh') on every window focus / chat switch: the worker already pushes diffs.
     // On returning from hidden, do a lightweight getState (throttled) so cached DOM stays completely flicker-free.

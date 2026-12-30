@@ -225,6 +225,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
   ];
 
   const docListeners = new Map<string, Array<(ev: unknown) => void>>();
+  const liveDurNodes: MockElement[] = [];
   const docElement = new MockElement('html', 'HTML');
   (docElement as unknown as { dataset: Record<string, string> }).dataset = {};
 
@@ -233,7 +234,11 @@ function createPanelHarness(opts: HarnessOptions = {}) {
     documentElement: docElement,
     body: { appendChild: () => {} },
     getElementById: (id: string) => elements.get(id) || null,
-    querySelectorAll: (sel: string) => (sel === '.kpi' ? kpiButtons : []),
+    querySelectorAll: (sel: string) => {
+      if (sel === '.kpi') return kpiButtons;
+      if (sel === '[data-live-dur-key]') return liveDurNodes;
+      return [];
+    },
     createElement: (tag: string) => new MockElement('', tag.toUpperCase()),
     elementFromPoint: () => null,
     addEventListener: (type: string, fn: (ev: unknown) => void) => {
@@ -311,6 +316,11 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       hydratePanelCache: () => hydratePanelCache(),
       loadScopePreference: () => loadScopePreference(),
       buildHoverHierarchyHtml: (entry) => buildHoverHierarchyHtml(entry),
+      buildEntryDetailHtml: (entry, mode) => buildEntryDetailHtml(entry, mode),
+      buildDetailStatsHtml: (entry) => buildDetailStatsHtml(entry),
+      buildDurationTooltip: (entry) => buildDurationTooltip(entry),
+      resolveDurationMs: (entry) => resolveDurationMs(entry),
+      tickLiveTimers: () => tickLiveTimers(),
       renderChatItem: (entry, isDel, groupKeys, desc) => renderChatItem(entry, isDel, groupKeys, desc),
       resolveContextBarVisual: (entry) => resolveContextBarVisual(entry),
     })`,
@@ -327,6 +337,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
     api,
     elements,
     kpiButtons,
+    liveDurNodes,
     storage,
     rpcCalls,
     clickEl,
@@ -355,7 +366,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.1',
+    version: '2.16.2',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -613,10 +624,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.1', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.1');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.1';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.1</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.2', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.2');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.2';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.2</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -631,10 +642,12 @@ test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub l
   // Unified soft-pastel semantic palette: closable (--info) uses calm Sky Blue, never indistinguishable gray
   assert.match(PANEL_HTML, /--info:\s*#0369a1;/);
   assert.match(PANEL_HTML, /--info-bg:\s*#edf6fd;/);
-  // Compact no-wrap guards for subtask context numbers & metadata
+  // Compact no-wrap guards for subtask context numbers, metadata, and 2-row detail stat tiles
   assert.match(PANEL_HTML, /\.hover-tree-meta\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s);
   assert.match(PANEL_HTML, /\.hover-tree-row2\s+\.ctx-num\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
   assert.match(PANEL_HTML, /\.card-subbar-right\s*\{[^}]*display:\s*inline-flex;[^}]*white-space:\s*nowrap;/s);
+  assert.match(PANEL_HTML, /\.detail-stat-val\s*\{[^}]*white-space:\s*nowrap;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/s);
+  assert.match(PANEL_HTML, /\.detail-stat-sub\s*\{[^}]*white-space:\s*nowrap;[^}]*overflow:\s*hidden;[^}]*text-overflow:\s*ellipsis;/s);
 });
 
 test('Default scope falls back to sub and persists independently of expired snapshot cache', async () => {
@@ -1055,4 +1068,334 @@ test('Main card bottom subtask strip (card-subbar) applies distinct semantic sta
       `[${tc.label}] expected "${tc.expectCtxCls}" with "${tc.expectCtxText}"`
     );
   }
+});
+
+test('End-to-end duration: working & waiting-parent tick live from lastHumanPromptAt, completed guards bounds, worker keeps independent timing, duration sort aligns', async () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+
+  const workingHuman = {
+    key: 'home:work-e2e',
+    workspaceId: 'ws-1',
+    sessionId: '44444444-4444-4444-4444-444444444401',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '端到端工作中',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    lastMessage: '处理中',
+    updatedAt: now - 5_000,
+    stateStartedAt: now - 15_000,
+    sessionCreatedAt: now - 900_000,
+    lastHumanPromptAt: now - 185_000, // 3m05s ago
+    lastTurnDurationMs: 15_000,
+    turnCount: 3,
+    contextTokens: 80_000,
+    contextLevel: 'ok',
+  };
+
+  const waitingHuman = {
+    key: 'home:wait-e2e',
+    workspaceId: 'ws-2',
+    sessionId: '44444444-4444-4444-4444-444444444402',
+    name: 'MacMini-02-调研',
+    botName: 'MacMini-02-调研',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '端到端等待回流',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    lastMessage: '等待子任务回流',
+    updatedAt: now - 10_000,
+    stateStartedAt: now - 10_000,
+    sessionCreatedAt: now - 1_200_000,
+    lastHumanPromptAt: now - 312_000, // 5m12s ago
+    lastTurnCompletedAt: now - 250_000,
+    lastTurnDurationMs: 31_000,
+    turnCount: 4,
+    contextTokens: 110_000,
+    contextLevel: 'warn',
+  };
+
+  const doneHuman = {
+    key: 'home:done-e2e',
+    workspaceId: 'ws-3',
+    sessionId: '44444444-4444-4444-4444-444444444403',
+    name: 'MacMini-03-设计',
+    botName: 'MacMini-03-设计',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '端到端已完成',
+    bucket: 'just_done',
+    rawState: 'done',
+    waitingOnChildren: false,
+    lastMessage: '设计已定稿',
+    updatedAt: now - 20_000,
+    sessionCreatedAt: now - 600_000,
+    lastHumanPromptAt: now - 268_000, // 248s = 4m08s E2E
+    lastTurnCompletedAt: now - 20_000,
+    lastTurnDurationMs: 25_000,
+    turnCount: 2,
+    contextTokens: 60_000,
+    contextLevel: 'ok',
+  };
+
+  const badDoneHuman = {
+    key: 'home:bad-done',
+    workspaceId: 'ws-4',
+    sessionId: '44444444-4444-4444-4444-444444444404',
+    name: 'MacMini-04-开发',
+    botName: 'MacMini-04-开发',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '边界防御',
+    bucket: 'closable',
+    rawState: 'done',
+    waitingOnChildren: false,
+    lastMessage: '已停止',
+    updatedAt: now - 50_000,
+    lastHumanPromptAt: now - 5_000, // prompt AFTER stale doneAt!
+    lastTurnCompletedAt: now - 50_000,
+    lastTurnDurationMs: null,
+    contextTokens: 40_000,
+    contextLevel: 'ok',
+  };
+
+  const dispatchedWorker = {
+    key: 'sub:worker-indep',
+    workspaceId: 'ws-w',
+    sessionId: '44444444-4444-4444-4444-444444444405',
+    name: 'MacMini-04-开发',
+    botName: 'MacMini-04-开发',
+    project: 'orca-bot-radar',
+    isBot: true,
+    isHome: false,
+    isDispatchedWorker: true,
+    canDirectClose: true,
+    title: '独立计时 Worker',
+    bucket: 'closable',
+    rawState: 'done',
+    waitingOnChildren: false,
+    lastMessage: '已完成单测',
+    updatedAt: now - 10_000,
+    sessionCreatedAt: now - 80_000,
+    lastHumanPromptAt: null,
+    lastTurnCompletedAt: now - 10_000,
+    lastTurnDurationMs: 42_000,
+    contextTokens: 55_000,
+    contextLevel: 'ok',
+  };
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [workingHuman, waitingHuman, doneHuman, badDoneHuman, dispatchedWorker],
+  });
+
+  // Working & waiting-parent both measure E2E from lastHumanPromptAt
+  const dWork: number = h.api.resolveDurationMs(workingHuman);
+  const dWait: number = h.api.resolveDurationMs(waitingHuman);
+  const dDone: number = h.api.resolveDurationMs(doneHuman);
+  const dBad: number | null = h.api.resolveDurationMs(badDoneHuman);
+  const dWorker: number = h.api.resolveDurationMs(dispatchedWorker);
+
+  assert.ok(dWork >= 184_000 && dWork <= 195_000, `working E2E expected ~185s, got ${dWork}`);
+  assert.ok(dWait >= 311_000 && dWait <= 325_000, `waiting-parent E2E expected ~312s, got ${dWait}`);
+  assert.equal(dDone, 248_000);
+  assert.equal(dBad, null, 'doneAt < lastHumanPromptAt without fallback must return null, never negative');
+  assert.equal(dWorker, 42_000, 'dispatched worker must keep independent timing');
+
+  // Card front renders live data-live-dur-key for BOTH working (green) and waiting-parent (purple)
+  const workCardHtml: string = h.api.renderChatItem(workingHuman, false, null, []);
+  const waitCardHtml: string = h.api.renderChatItem(waitingHuman, false, null, []);
+  assert.match(workCardHtml, /class="meta-seg live" data-live-dur-key="home:work-e2e" data-live-dur-prefix="已跑 "/);
+  assert.match(waitCardHtml, /class="meta-seg wait" data-live-dur-key="home:wait-e2e" data-live-dur-prefix="已跑 "/);
+
+  // tickLiveTimers updates BOTH working & waiting-parent nodes in-place
+  const liveWorkEl = new MockElement('', 'SPAN', 'meta-seg live', { 'data-live-dur-key': 'home:work-e2e', 'data-live-dur-prefix': '已跑 ' });
+  const liveWaitEl = new MockElement('', 'SPAN', 'meta-seg wait', { 'data-live-dur-key': 'home:wait-e2e', 'data-live-dur-prefix': '已跑 ' });
+  h.liveDurNodes.push(liveWorkEl, liveWaitEl);
+  h.api.tickLiveTimers();
+  assert.match(liveWorkEl.textContent, /^已跑 3分/);
+  assert.match(liveWaitEl.textContent, /^已跑 5分/);
+
+  // Duration tooltip contains all 4 required breakdown lines
+  const waitTip: string = h.api.buildDurationTooltip(waitingHuman);
+  assert.match(waitTip, /本次指令发起：/);
+  assert.match(waitTip, /本次端到端已跑：/);
+  assert.match(waitTip, /会话全程跨度：/);
+  assert.match(waitTip, /最近单轮耗时：31秒/);
+
+  const doneTip: string = h.api.buildDurationTooltip(doneHuman);
+  assert.match(doneTip, /本次指令发起：/);
+  assert.match(doneTip, /本次端到端耗时：4分8秒/);
+  assert.match(doneTip, /会话全程跨度：/);
+  assert.match(doneTip, /最近单轮耗时：25秒/);
+
+  // Duration sort (耗时↓) in Home scope follows E2E durations: waitingHuman (312s) > doneHuman (248s) > workingHuman (185s) > badDoneHuman (null)
+  await h.clickEl(h.elements.get('tabScopeHome')!);
+  h.setSort('duration');
+  const sortedHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.ok(sortedHtml.indexOf('data-key="home:wait-e2e"') < sortedHtml.indexOf('data-key="home:done-e2e"'));
+  assert.ok(sortedHtml.indexOf('data-key="home:done-e2e"') < sortedHtml.indexOf('data-key="home:work-e2e"'));
+  assert.ok(sortedHtml.indexOf('data-key="home:work-e2e"') < sortedHtml.indexOf('data-key="home:bad-done"'));
+});
+
+test('Finalized UI contract: outer card stays clean (no token/cache), hover & wide detail remove 最新进展/你的提问 and render 2-row stats only when real token data exists', () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+
+  const withTokens = {
+    key: 'home:tok-yes',
+    workspaceId: 'ws-1',
+    sessionId: '55555555-5555-5555-5555-555555555501',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '雷达统计升级',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    lastHumanPrompt: '帮我加端到端耗时和本轮 Token 消耗与缓存命中率',
+    lastHumanPromptAt: now - 190_000,
+    lastMessage: '已派发开发 Bot 落地并自测中',
+    updatedAt: now - 5_000,
+    sessionCreatedAt: now - 600_000,
+    lastTurnDurationMs: 28_000,
+    turnCount: 5,
+    contextTokens: 179_000,
+    contextWindow: 1_048_576,
+    contextPercent: 17,
+    contextLevel: 'high',
+    turnInputTokens: 4_800,
+    turnCacheReadTokens: 42_000,
+    turnOutputTokens: 1_400,
+    turnTotalTokens: 48_200,
+    turnCacheHitRate: 90,
+    turnTokenScope: 'turn',
+    sessionInputTokens: 20_000,
+    sessionCacheReadTokens: 155_000,
+    sessionOutputTokens: 7_000,
+    sessionTotalTokens: 182_000,
+    sessionCacheHitRate: 89,
+  };
+
+  const withoutTokens = {
+    key: 'home:tok-none',
+    workspaceId: 'ws-2',
+    sessionId: '55555555-5555-5555-5555-555555555502',
+    name: 'MacMini-02-调研',
+    botName: 'MacMini-02-调研',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '无 Token 数据会话',
+    bucket: 'closable',
+    rawState: 'done',
+    waitingOnChildren: false,
+    lastHumanPrompt: '这是一个普通提问',
+    lastHumanPromptAt: now - 120_000,
+    lastTurnCompletedAt: now - 30_000,
+    lastMessage: '普通完成摘要',
+    updatedAt: now - 30_000,
+    turnCount: 2,
+    contextTokens: 64_000,
+    contextLevel: 'ok',
+    turnInputTokens: null,
+    turnCacheReadTokens: null,
+    turnOutputTokens: null,
+    turnTotalTokens: null,
+    turnCacheHitRate: null,
+    turnTokenScope: null,
+    sessionInputTokens: null,
+    sessionCacheReadTokens: null,
+    sessionOutputTokens: null,
+    sessionTotalTokens: null,
+    sessionCacheHitRate: null,
+  };
+
+  const workerWithTokens = {
+    ...withTokens,
+    key: 'sub:tok-worker',
+    isHome: false,
+    isDispatchedWorker: true,
+    lastHumanPromptAt: null,
+    waitingOnChildren: false,
+    bucket: 'closable',
+    rawState: 'done',
+    turnTokenScope: 'session',
+  };
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [withTokens, withoutTokens, workerWithTokens],
+  });
+
+  // 1. Outer main card MUST stay clean: NO token consumption / cache hit rate text on card front, keeps context level & E2E live timer
+  const cardHtml: string = h.api.renderChatItem(withTokens, false, null, []);
+  assert.doesNotMatch(cardHtml, /本轮消耗|本轮耗|缓存命中|命中 90%|会话累计|item-usage-row/);
+  assert.match(cardHtml, /179k/);
+  assert.match(cardHtml, /已跑 3分/);
+
+  // 2. Hover popover & Wide inspector with real token data:
+  //    - NO 最新进展 / 你的提问 / 完成结果 / 等你确认 blocks
+  //    - Row 1 has 本次耗时 / 上下文 / 轮次
+  //    - Row 2 has 本轮消耗 / 缓存命中 / 会话累计
+  for (const mode of ['hover', 'side'] as const) {
+    const detailHtml: string = h.api.buildEntryDetailHtml(withTokens, mode);
+    assert.doesNotMatch(detailHtml, /最新进展|你的提问|完成结果|等你确认|detail-body|detail-human/);
+    assert.match(detailHtml, /detail-stats-primary/);
+    assert.match(detailHtml, />本次耗时<\/span>/);
+    assert.match(detailHtml, /data-live-dur-key="home:tok-yes"/);
+    assert.match(detailHtml, /单轮 28秒/);
+    assert.match(detailHtml, />上下文/);
+    assert.match(detailHtml, />179k<\/span>/);
+    assert.match(detailHtml, />轮次<\/span>/);
+    assert.match(detailHtml, />5 轮<\/span>/);
+
+    assert.match(detailHtml, /detail-stats-tokens/);
+    assert.match(detailHtml, />本轮消耗<\/span>/);
+    assert.match(detailHtml, />48k<\/span>/);
+    assert.match(detailHtml, /新入 4\.8k · 输出 1\.4k/);
+    assert.match(detailHtml, />缓存命中<\/span>/);
+    assert.match(detailHtml, />90%<\/span>/);
+    assert.match(detailHtml, /命中读 42k/);
+    assert.match(detailHtml, />会话累计<\/span>/);
+    assert.match(detailHtml, />182k<\/span>/);
+    assert.match(detailHtml, /总命中 89%/);
+  }
+
+  // 3. Dispatched worker with session-scoped tokens shows 本任务消耗
+  const workerDetailHtml: string = h.api.buildEntryDetailHtml(workerWithTokens, 'hover');
+  assert.match(workerDetailHtml, />本任务消耗<\/span>/);
+  assert.match(workerDetailHtml, /独立计时/);
+
+  // 4. Entry without real token data MUST NOT render Row 2 and MUST NEVER fabricate 0%
+  const noTokDetailHtml: string = h.api.buildEntryDetailHtml(withoutTokens, 'hover');
+  assert.match(noTokDetailHtml, /detail-stats-primary/);
+  assert.doesNotMatch(noTokDetailHtml, /detail-stats-tokens|本轮消耗|缓存命中|会话累计|0%/);
+  assert.doesNotMatch(noTokDetailHtml, /最新进展|你的提问|完成结果/);
 });
