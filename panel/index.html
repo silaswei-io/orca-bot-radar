@@ -2176,6 +2176,83 @@
     .detail-section-label.quiet { opacity: 0.7; font-weight: 600; }
     .detail-section .detail-human { font-style: italic; opacity: 0.9; }
     .detail-timing-line { font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    /* ===== Global hierarchy pass: section > card > content > meta > nested child ===== */
+    :root { --fg-3: #6b7280; }
+    @media (prefers-color-scheme: dark) { :root:not([data-radar-theme="light"]) { --fg-3: #8592a5; } }
+    :root[data-radar-theme="dark"] { --fg-3: #8592a5; }
+
+    /* Section level: clear titles with count pills, hairline separation between Home Dock and sub-sessions */
+    .section-title, .section-toggle { font-size: 12px; font-weight: 700; }
+    .section-count {
+      display: inline-flex;
+      align-items: center;
+      height: 16px;
+      padding: 0 6px;
+      border-radius: 999px;
+      background: var(--well-bg);
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--fg-2);
+    }
+    .home-dock { padding-bottom: 10px; border-bottom: 1px solid var(--hairline); }
+    .home-dock.collapsed { padding-bottom: 8px; }
+    .home-tile-snippet { color: var(--fg-3); }
+
+    /* Card content level: title (primary) > summary (secondary) > meta (tertiary) */
+    .item-msg { color: var(--muted); font-size: 12px; }
+    .meta-line { color: var(--fg-3); }
+    .meta-seg.actor { color: var(--fg-2); font-weight: 600; }
+    .meta-sep { color: var(--fg-3); opacity: 0.6; font-weight: 400; }
+    .ctx-num { font-weight: 600; }
+    .ctx-num.warn { color: var(--fg-2); font-weight: 700; }
+
+    /* Nested child level: footer separated by a hairline, subtask shown as an inset child row */
+    .item-foot {
+      height: 29px;
+      min-height: 29px;
+      max-height: 29px;
+      margin-top: 1px;
+      padding-top: 6px;
+      border-top: 1px solid var(--hairline);
+    }
+    .card-subbar,
+    .card-subbar.live,
+    .card-subbar.urgent {
+      flex: 1;
+      height: 23px;
+      padding: 0 8px;
+      border-radius: 7px;
+      background: var(--well-bg);
+      box-shadow: inset 0 0 0 1px var(--hairline);
+      color: var(--fg-2);
+      font-weight: 600;
+    }
+    .card-subbar.urgent { color: var(--warn); }
+    .card-subbar:hover { background: var(--well-hover); color: var(--fg); }
+    .card-subbar-left { gap: 5px; }
+    .card-subbar-branch {
+      width: 11px;
+      height: 11px;
+      flex-shrink: 0;
+      stroke: var(--fg-3);
+      fill: none;
+      stroke-width: 2.2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+    /* Status is carried by the right-side status chip text color: drop the big left color rails */
+    .tree-item::before,
+    .home-tile::before { display: none; }
+    .tree-item { padding-left: 13px; }
+    .home-tile { padding-left: 11px; }
+    /* Hierarchy QA round: sections dominate cards; numbers never out-shout status chips; no residual rails */
+    .section-title, .section-toggle { font-size: 13px; font-weight: 700; color: var(--fg); }
+    .item-title { font-size: 12.5px; font-weight: 650; }
+    .hover-tree-node::before { display: none; }
+    .ctx-num, .ctx-num.warn, .ctx-num.high, .ctx-num.critical { font-weight: 600; }
+    .ctx-num.high { color: color-mix(in srgb, var(--ctx-high) 82%, var(--fg-3)); }
+    .ctx-num.critical { color: color-mix(in srgb, var(--danger) 80%, var(--fg-3)); }
+    .meta-seg.live { font-weight: 500; }
   </style>
 </head>
 <body>
@@ -3017,13 +3094,13 @@
           : `点击直接跳转到子会话：${targetName}`;
         const rightText = descendants.length > 1 ? `共 ${descendants.length} 项 →` : '直达 →';
         if (urgentKids.length > 0) {
-          subbarHtml = `<button type="button" class="card-subbar urgent" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(targetName)} 待处理</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          subbarHtml = `<button type="button" class="card-subbar urgent" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(targetName)} · 待处理</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         } else if (activeKids.length > 0) {
-          const leadText = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} 工作中`;
-          subbarHtml = `<button type="button" class="card-subbar live" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(leadText)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          const leadText = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} · 工作中`;
+          subbarHtml = `<button type="button" class="card-subbar live" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(leadText)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         } else {
-          const summaryTxt = descendants.length === 1 ? `子任务 · ${targetName}` : `${targetName} 等 ${descendants.length} 个子任务`;
-          subbarHtml = `<button type="button" class="card-subbar" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(summaryTxt)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          const summaryTxt = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
+          subbarHtml = `<button type="button" class="card-subbar" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(summaryTxt)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
         }
       }
 
