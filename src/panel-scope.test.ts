@@ -310,6 +310,9 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       openBatchConfirmModal: (m) => openBatchConfirmModal(m),
       hydratePanelCache: () => hydratePanelCache(),
       loadScopePreference: () => loadScopePreference(),
+      buildHoverHierarchyHtml: (entry) => buildHoverHierarchyHtml(entry),
+      renderChatItem: (entry, isDel, groupKeys, desc) => renderChatItem(entry, isDel, groupKeys, desc),
+      resolveContextBarVisual: (entry) => resolveContextBarVisual(entry),
     })`,
     context
   );
@@ -352,7 +355,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.0',
+    version: '2.16.1',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -610,10 +613,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.0', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.0');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.0';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.0</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.1', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.1');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.1';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.1</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -624,6 +627,14 @@ test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub l
   assert.match(PANEL_HTML, /\.scope-tab\s*\{[^}]*white-space:\s*nowrap;[^}]*flex-shrink:\s*0;/s);
   assert.match(PANEL_HTML, /\.sort-select\s*\{[^}]*white-space:\s*nowrap;/s);
   assert.match(PANEL_HTML, /@media\s*\(max-width:\s*280px\)/);
+
+  // Unified soft-pastel semantic palette: closable (--info) uses calm Sky Blue, never indistinguishable gray
+  assert.match(PANEL_HTML, /--info:\s*#0369a1;/);
+  assert.match(PANEL_HTML, /--info-bg:\s*#edf6fd;/);
+  // Compact no-wrap guards for subtask context numbers & metadata
+  assert.match(PANEL_HTML, /\.hover-tree-meta\s*\{[^}]*text-overflow:\s*ellipsis;[^}]*white-space:\s*nowrap;/s);
+  assert.match(PANEL_HTML, /\.hover-tree-row2\s+\.ctx-num\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
+  assert.match(PANEL_HTML, /\.card-subbar-right\s*\{[^}]*display:\s*inline-flex;[^}]*white-space:\s*nowrap;/s);
 });
 
 test('Default scope falls back to sub and persists independently of expired snapshot cache', async () => {
@@ -783,4 +794,265 @@ test('Batch clean confirmation modal NEVER pre-checks Home Chats by default, eve
   assert.equal(h.elements.get('chkCleanHomes')!.checked, false);
   assert.equal(h.api.getState().batchModalSelectedHomes.size, 0);
   assert.equal(h.elements.get('btnConfirmBatchModal')!.disabled, true);
+});
+
+test('Dispatched child Bot hover tree reuses main-card context thresholds (low/warn/high/critical/compact) and unified semantic status badges', () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+  const parentSid = '11111111-1111-1111-1111-111111111111';
+
+  const makeChild = (overrides: Record<string, unknown>) => ({
+    workspaceId: 'ws-bot-03',
+    name: 'MacMini-03-UI美化🎨',
+    botName: 'MacMini-03-UI美化🎨',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    isDispatchedWorker: false,
+    canDirectClose: true,
+    delegatedFrom: 'MacMini-01-招财💰',
+    delegatedFromSessionId: parentSid,
+    updatedAt: now - 30_000,
+    stateStartedAt: now - 120_000,
+    sessionCreatedAt: now - 120_000,
+    lastTurnCompletedAt: now - 30_000,
+    lastTurnDurationMs: 90_000,
+    ...overrides,
+  });
+
+  const parent = {
+    key: 'home:parent',
+    workspaceId: 'ws-bot-01',
+    sessionId: parentSid,
+    name: 'MacMini-01-招财💰',
+    botName: 'MacMini-01-招财💰',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '星流 APP 优化',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    lastMessage: '等待子任务回流',
+    updatedAt: now - 5_000,
+    stateStartedAt: now - 5_000,
+    sessionCreatedAt: now - 600_000,
+    lastTurnDurationMs: 40_000,
+    contextTokens: 120_000,
+    contextLevel: 'warn',
+  };
+
+  const children = [
+    // 1. working + critical context (389k >= 250k)
+    makeChild({
+      key: 'child:working-critical',
+      sessionId: '22222222-2222-2222-2222-222222222201',
+      title: '双端收口纯瓷白星轨',
+      bucket: 'working',
+      rawState: 'working',
+      waitingOnChildren: false,
+      lastTurnCompletedAt: null,
+      contextTokens: 389_000,
+      contextLevel: 'critical',
+    }),
+    // 2. waiting-parent + high context (185k >= 160k)
+    makeChild({
+      key: 'child:waiting-high',
+      sessionId: '22222222-2222-2222-2222-222222222202',
+      title: '协调子任务汇总',
+      bucket: 'working',
+      rawState: 'done',
+      waitingOnChildren: true,
+      contextTokens: 185_000,
+      contextLevel: 'high',
+    }),
+    // 3. just_done (fresh) + warn context (110k >= 90k)
+    makeChild({
+      key: 'child:just-done-warn',
+      sessionId: '22222222-2222-2222-2222-222222222203',
+      title: '详情抽屉视觉精修',
+      bucket: 'just_done',
+      rawState: 'done',
+      justCompletedAt: now - 20_000,
+      lastTurnCompletedAt: now - 20_000,
+      contextTokens: 110_000,
+      contextLevel: 'warn',
+    }),
+    // 4. closable + critical context (425k >= 250k)
+    makeChild({
+      key: 'child:closable-critical',
+      sessionId: '22222222-2222-2222-2222-222222222204',
+      title: '弹窗防杂乱清零',
+      bucket: 'closable',
+      rawState: 'done',
+      contextTokens: 425_000,
+      contextLevel: 'critical',
+    }),
+    // 5. needs_you + low context (42k < 90k)
+    makeChild({
+      key: 'child:needs-low',
+      sessionId: '22222222-2222-2222-2222-222222222205',
+      title: '等待主人拍板方案',
+      bucket: 'needs_you',
+      rawState: 'needs_you',
+      contextTokens: 42_000,
+      contextLevel: 'ok',
+    }),
+    // 6. interrupted + compacted context
+    makeChild({
+      key: 'child:interrupted-compact',
+      sessionId: '22222222-2222-2222-2222-222222222206',
+      title: '打包构建异常',
+      bucket: 'interrupted',
+      rawState: 'done',
+      interruptReason: '上游超时',
+      justCompacted: true,
+      contextTokens: 20_000,
+      contextLevel: 'ok',
+    }),
+  ];
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [parent, ...children],
+  });
+
+  const treeHtml: string = h.api.buildHoverHierarchyHtml(parent);
+  // Header reflects counts cleanly
+  assert.match(treeHtml, /子任务（6 项 · 1 异常 · 1 待确认 · 1 工作中 · 1 等回流）/);
+
+  // Helper to isolate one rendered hover-tree-node block by its data-key
+  const nodeBlock = (key: string): string => {
+    const marker = `data-key="${key}"`;
+    const idx = treeHtml.indexOf(marker);
+    assert.ok(idx !== -1, `Expected node block for ${key}`);
+    const start = treeHtml.lastIndexOf('<div class="hover-tree-node', idx);
+    const next = treeHtml.indexOf('<div class="hover-tree-node', idx);
+    return treeHtml.slice(start, next === -1 ? treeHtml.length : next);
+  };
+
+  // 1. working + 389k critical
+  const n1 = nodeBlock('child:working-critical');
+  assert.match(n1, /class="status-chip working active-working"><span class="dot live"><\/span>工作中<\/span>/);
+  assert.match(n1, /class="hover-tree-meta live"/);
+  assert.match(n1, /class="ctx-num critical"[^>]*>389k<\/span>/);
+  assert.doesNotMatch(n1, /style="padding:1px 6px/);
+
+  // 2. waiting-parent + 185k high
+  const n2 = nodeBlock('child:waiting-high');
+  assert.match(n2, /class="status-chip working waiting-parent"><span class="dot"><\/span>等待回流<\/span>/);
+  assert.match(n2, /class="hover-tree-meta waiting-parent"/);
+  assert.match(n2, /class="ctx-num high"[^>]*>185k<\/span>/);
+
+  // 3. just_done + 110k warn
+  const n3 = nodeBlock('child:just-done-warn');
+  assert.match(n3, /class="status-chip just_done"><span class="dot"><\/span>刚完成<\/span>/);
+  assert.match(n3, /class="hover-tree-meta just_done"/);
+  assert.match(n3, /class="ctx-num warn"[^>]*>110k<\/span>/);
+
+  // 4. closable + 425k critical (must NOT mix 425k as plain gray text inside hover-tree-meta)
+  const n4 = nodeBlock('child:closable-critical');
+  assert.match(n4, /class="status-chip closable"><span class="dot"><\/span>可关闭<\/span>/);
+  assert.match(n4, /class="ctx-num critical"[^>]*>425k<\/span>/);
+  assert.doesNotMatch(n4, /hover-tree-meta[^>]*>[^<]*425k/);
+
+  // 5. needs_you + 42k low (default ctx-num without elevated class)
+  const n5 = nodeBlock('child:needs-low');
+  assert.match(n5, /class="status-chip needs_you"><span class="dot"><\/span>待确认<\/span>/);
+  assert.match(n5, /class="hover-tree-meta needs_you"/);
+  assert.match(n5, /class="ctx-num"[^>]*>42k<\/span>/);
+
+  // 6. interrupted + compacted
+  const n6 = nodeBlock('child:interrupted-compact');
+  assert.match(n6, /class="status-chip interrupted"><span class="dot"><\/span>异常中断<\/span>/);
+  assert.match(n6, /class="hover-tree-meta interrupted"/);
+  assert.match(n6, /class="ctx-num compact"[^>]*>已压缩<\/span>/);
+});
+
+test('Main card bottom subtask strip (card-subbar) applies distinct semantic status classes and target child context coloring', () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+  h.setSnapshot(makeSampleSnapshot());
+
+  const parent = {
+    key: 'home:p',
+    workspaceId: 'ws-bot-01',
+    sessionId: '33333333-3333-3333-3333-333333333333',
+    name: 'MacMini-01-招财💰',
+    botName: 'MacMini-01-招财💰',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '主任务',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    lastMessage: '等待子任务回流',
+    updatedAt: now,
+    stateStartedAt: now,
+    contextTokens: 50_000,
+    contextLevel: 'ok',
+  };
+
+  const cases = [
+    {
+      label: 'interrupted + critical 292k',
+      child: { key: 'c:int', workspaceId: 'ws-3', name: 'MacMini-03-UI美化🎨', isBot: true, isHome: false, bucket: 'interrupted', rawState: 'done', contextTokens: 292_000, contextLevel: 'critical' },
+      expectBarCls: 'card-subbar interrupted',
+      expectCtxCls: 'card-subbar-ctx ctx-num critical',
+      expectCtxText: '292k',
+    },
+    {
+      label: 'needs_you + high 175k',
+      child: { key: 'c:needs', workspaceId: 'ws-3', name: 'MacMini-03-UI美化🎨', isBot: true, isHome: false, bucket: 'needs_you', rawState: 'needs_you', contextTokens: 175_000, contextLevel: 'high' },
+      expectBarCls: 'card-subbar needs_you urgent',
+      expectCtxCls: 'card-subbar-ctx ctx-num high',
+      expectCtxText: '175k',
+    },
+    {
+      label: 'working + warn 105k',
+      child: { key: 'c:work', workspaceId: 'ws-3', name: 'MacMini-03-UI美化🎨', isBot: true, isHome: false, bucket: 'working', rawState: 'working', waitingOnChildren: false, contextTokens: 105_000, contextLevel: 'warn' },
+      expectBarCls: 'card-subbar live',
+      expectCtxCls: 'card-subbar-ctx ctx-num warn',
+      expectCtxText: '105k',
+    },
+    {
+      label: 'waiting-parent + low 36k',
+      child: { key: 'c:wait', workspaceId: 'ws-4', name: 'MacMini-04-功能开发⚙️', isBot: true, isHome: false, bucket: 'working', rawState: 'done', waitingOnChildren: true, contextTokens: 36_000, contextLevel: 'ok' },
+      expectBarCls: 'card-subbar waiting-parent',
+      expectCtxCls: 'card-subbar-ctx ctx-num',
+      expectCtxText: '36k',
+    },
+    {
+      label: 'just_done + compact',
+      child: { key: 'c:done', workspaceId: 'ws-2', name: 'MacMini-02-调研分析🔎', isBot: true, isHome: false, bucket: 'just_done', rawState: 'done', justCompletedAt: now - 10_000, lastTurnCompletedAt: now - 10_000, justCompacted: true, contextTokens: 15_000, contextLevel: 'ok' },
+      expectBarCls: 'card-subbar just_done',
+      expectCtxCls: 'card-subbar-ctx ctx-num compact',
+      expectCtxText: '已压缩',
+    },
+    {
+      label: 'closable + critical 389k',
+      child: { key: 'c:close', workspaceId: 'ws-3', name: 'MacMini-03-UI美化🎨', isBot: true, isHome: false, bucket: 'closable', rawState: 'done', contextTokens: 389_000, contextLevel: 'critical' },
+      expectBarCls: 'card-subbar closable',
+      expectCtxCls: 'card-subbar-ctx ctx-num critical',
+      expectCtxText: '389k',
+    },
+  ];
+
+  for (const tc of cases) {
+    const html: string = h.api.renderChatItem(parent, false, null, [tc.child]);
+    assert.ok(
+      html.includes(`class="${tc.expectBarCls}"`),
+      `[${tc.label}] expected "${tc.expectBarCls}" in card-subbar`
+    );
+    assert.ok(
+      html.includes(`class="${tc.expectCtxCls}"`) && html.includes(`>${tc.expectCtxText}</span>`),
+      `[${tc.label}] expected "${tc.expectCtxCls}" with "${tc.expectCtxText}"`
+    );
+  }
 });

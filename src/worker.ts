@@ -1360,9 +1360,64 @@ export function isLivePtyTerminalHandle(handle: string | null | undefined): bool
   if (!handle || typeof handle !== 'string') return false;
   const h = handle.trim();
   if (!h) return false;
-  // Orchestration structured worker handles (`structworker_...`, `dispatch:...`) are NOT PTY terminals
+  // Orchestration structured worker handles (`structworker_...`, `dispatch:...`) and chat session IDs are NOT PTY terminals
   if (isWorkerOrchestrationHandle(h)) return false;
+  const lower = h.toLowerCase();
+  if (lower.startsWith('orca_session_id:') || lower.startsWith('chat:')) return false;
   return true;
+}
+
+export type FocusStep =
+  | { kind: 'terminal'; terminalId: string }
+  | { kind: 'bot_chat'; botName: string; sessionId: string }
+  | { kind: 'workspace'; workspaceId: string };
+
+export function resolveFocusPlan(params: {
+  workspaceId: string;
+  terminalId?: string | null;
+  sessionId?: string | null;
+  botName?: string | null;
+  isBot: boolean;
+  isDispatchedWorker: boolean;
+}): FocusStep[] {
+  const steps: FocusStep[] = [];
+  const wsId = (params.workspaceId || '').trim();
+  const termId = (params.terminalId || '').trim();
+  const hasLivePty = isLivePtyTerminalHandle(termId);
+  const trimmedBot = (params.botName || '').trim();
+  const cleanSid = (params.sessionId || '')
+    .trim()
+    .replace(/^chat:/i, '')
+    .replace(/^orca_session_id:/i, '')
+    .trim();
+  const isBotFolderWs = !wsId || wsId.startsWith('folder:');
+
+  if (params.isDispatchedWorker) {
+    // 1. Only real PTY terminal handles (`term_...`) can be focused via `terminal.focus` / `orca terminal switch`.
+    //    Structured chat workers (`structworker_...`) are rejected by Orca with `terminal_unsupported_for_agent_session`.
+    if (hasLivePty) {
+      steps.push({ kind: 'terminal', terminalId: termId });
+    }
+    // 2. `orca bot chats open` only accepts chats residing in that Bot's folder (`folder:...`), never Git worktrees.
+    if (trimmedBot && cleanSid && isBotFolderWs) {
+      steps.push({ kind: 'bot_chat', botName: trimmedBot, sessionId: cleanSid });
+    }
+  } else if (params.isBot) {
+    // Normal Bot side/home chat: exact `orca bot chats open chat:<id> --bot <name> --focus --json` FIRST, ZERO terminal hijack
+    if (trimmedBot && cleanSid) {
+      steps.push({ kind: 'bot_chat', botName: trimmedBot, sessionId: cleanSid });
+    }
+  } else if (hasLivePty) {
+    // Non-Bot standalone workspace session with a live PTY terminal handle
+    steps.push({ kind: 'terminal', terminalId: termId });
+  }
+
+  // Fallback for regular Git worktrees / folder workspaces (or Bot workspace only when no sessionId exists)
+  if (wsId && (!params.isBot || params.isDispatchedWorker || !cleanSid)) {
+    steps.push({ kind: 'workspace', workspaceId: wsId });
+  }
+
+  return steps;
 }
 
 export function resolveEntryCloseStrategy(params: {
@@ -1597,7 +1652,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.16.0';
+  const PLUGIN_VERSION = '2.16.1';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -3975,46 +4030,39 @@ export default function activate(orca: OrcaWorkerApi) {
 
     const trimmedBot = (botName || '').trim();
     const rawSid = (sessionId || '').trim() || (isBot && !isDispatchedWorker && trimmedBot ? (latestBotHomeChatIds.get(trimmedBot) || '') : '');
-    const cleanSid = rawSid.replace(/^chat:/i, '').replace(/^orca_session_id:/i, '').trim();
+    const plan = resolveFocusPlan({
+      workspaceId,
+      terminalId,
+      sessionId: rawSid,
+      botName: trimmedBot,
+      isBot,
+      isDispatchedWorker,
+    });
 
-    if (isDispatchedWorker) {
-      // Dispatched Worker (including workers launched inside a Bot's folder):
-      // 1. Exact terminal handle (`hostAgents` or `dispatch_contexts.assignee_handle`)
-      if (terminalId) {
-        focused = await tryFocusTerminal(terminalId);
-      }
-      // 2. Bot-folder worker chat focus via `orca bot chats open`
-      if (!focused && trimmedBot && cleanSid) {
-        focused = await tryFocusBotChat(trimmedBot, cleanSid);
-      }
-    } else if (isBot) {
-      // Normal Bot side/home chat: exact `orca bot chats open chat:<id> --bot <name> --focus --json` FIRST, ZERO terminal hijack
-      if (trimmedBot && cleanSid) {
-        focused = await tryFocusBotChat(trimmedBot, cleanSid);
-      }
-    } else if (terminalId) {
-      // Non-Bot standalone workspace session with a live terminal handle
-      focused = await tryFocusTerminal(terminalId);
-    }
-
-    // Fallback for regular Git worktrees / folder workspaces (or Bot workspace only when no sessionId exists)
-    if (!focused && workspaceId && (!isBot || isDispatchedWorker || !cleanSid)) {
-      try {
-        await orca.host.call('workspace.open', { workspaceId });
-        focused = true;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
-      }
-      if (!focused && bin && !workspaceId.startsWith('folder:')) {
+    for (const step of plan) {
+      if (focused) break;
+      if (step.kind === 'terminal') {
+        focused = await tryFocusTerminal(step.terminalId);
+      } else if (step.kind === 'bot_chat') {
+        focused = await tryFocusBotChat(step.botName, step.sessionId);
+      } else if (step.kind === 'workspace') {
         try {
-          const activateSelector =
-            workspaceId.includes('::') && !workspaceId.startsWith('id:') && !workspaceId.startsWith('identity:')
-              ? `id:${workspaceId}`
-              : workspaceId;
-          await execFileAsync(bin, ['worktree', 'activate', '--worktree', activateSelector, '--json'], { timeout: 4500 });
+          await orca.host.call('workspace.open', { workspaceId: step.workspaceId });
           focused = true;
         } catch (err) {
           lastError = err instanceof Error ? err.message : String(err);
+        }
+        if (!focused && bin && !step.workspaceId.startsWith('folder:')) {
+          try {
+            const activateSelector =
+              step.workspaceId.includes('::') && !step.workspaceId.startsWith('id:') && !step.workspaceId.startsWith('identity:')
+                ? `id:${step.workspaceId}`
+                : step.workspaceId;
+            await execFileAsync(bin, ['worktree', 'activate', '--worktree', activateSelector, '--json'], { timeout: 4500 });
+            focused = true;
+          } catch (err) {
+            lastError = err instanceof Error ? err.message : String(err);
+          }
         }
       }
     }

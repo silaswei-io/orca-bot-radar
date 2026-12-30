@@ -93,11 +93,11 @@
       --danger-glow: rgba(239, 68, 68, 0.09);
 
       /* 6. 可关闭 Closable (Sky Blue) */
-      --info: #475569;
-      --info-bar: #94a3b8;
-      --info-bg: #f1f5f9;
-      --info-ring: rgba(100, 116, 139, 0.16);
-      --info-glow: rgba(100, 116, 139, 0.06);
+      --info: #0369a1;
+      --info-bar: #0ea5e9;
+      --info-bg: #edf6fd;
+      --info-ring: rgba(14, 165, 233, 0.18);
+      --info-glow: rgba(14, 165, 233, 0.08);
 
       /* Radius Scale */
       --r-sm: 8px;
@@ -180,11 +180,11 @@
         --danger-ring: rgba(239, 68, 68, 0.30);
         --danger-glow: rgba(239, 68, 68, 0.14);
 
-        --info: #cbd5e1;
-        --info-bar: #64748b;
-        --info-bg: rgba(148, 163, 184, 0.14);
-        --info-ring: rgba(148, 163, 184, 0.22);
-        --info-glow: rgba(148, 163, 184, 0.08);
+        --info: #7dd3fc;
+        --info-bar: #38bdf8;
+        --info-bg: rgba(56, 189, 248, 0.16);
+        --info-ring: rgba(56, 189, 248, 0.28);
+        --info-glow: rgba(56, 189, 248, 0.12);
       }
     }
 
@@ -262,11 +262,11 @@
       --danger-ring: rgba(239, 68, 68, 0.30);
       --danger-glow: rgba(239, 68, 68, 0.14);
 
-      --info: #cbd5e1;
-      --info-bar: #64748b;
-      --info-bg: rgba(148, 163, 184, 0.14);
-      --info-ring: rgba(148, 163, 184, 0.22);
-      --info-glow: rgba(148, 163, 184, 0.08);
+      --info: #7dd3fc;
+      --info-bar: #38bdf8;
+      --info-bg: rgba(56, 189, 248, 0.16);
+      --info-ring: rgba(56, 189, 248, 0.28);
+      --info-glow: rgba(56, 189, 248, 0.12);
     }
 
     * { box-sizing: border-box; }
@@ -1210,15 +1210,28 @@
       height: 6px;
       border-radius: 50%;
       flex-shrink: 0;
-      background: var(--info-bar);
+      background: var(--muted);
     }
-    .card-subbar.live .card-subbar-dot { background: var(--ok-bar); }
+    .card-subbar.live .card-subbar-dot { background: var(--ok-bar); animation: softBreath 1.8s ease-in-out infinite; }
+    .card-subbar.waiting-parent .card-subbar-dot { background: var(--wait-bar); }
+    .card-subbar.just_done .card-subbar-dot { background: var(--done-bar); }
+    .card-subbar.closable .card-subbar-dot { background: var(--info-bar); }
+    .card-subbar.needs_you .card-subbar-dot,
     .card-subbar.urgent .card-subbar-dot { background: var(--warn-bar); }
+    .card-subbar.interrupted .card-subbar-dot { background: var(--danger-bar); }
     .card-subbar-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       flex-shrink: 0;
+      white-space: nowrap;
       font-size: 10.5px;
       color: var(--muted);
       transition: color 0.12s;
+    }
+    .card-subbar-ctx {
+      min-width: 0;
+      font-size: 10px;
     }
     .card-subbar.live .card-subbar-right { color: var(--muted); }
     .card-subbar.urgent .card-subbar-right { color: var(--muted); }
@@ -1504,6 +1517,10 @@
       gap: 5px;
       flex-shrink: 0;
     }
+    .hover-tree-node .status-chip {
+      padding: 1.5px 6.5px;
+      font-size: 10px;
+    }
     .hover-tree-go { font-size: 11px; color: var(--muted); transition: color 0.12s; }
     .hover-tree-node:hover .hover-tree-go { color: var(--accent); }
     .hover-tree-row2 {
@@ -1511,12 +1528,31 @@
       align-items: center;
       justify-content: space-between;
       gap: 6px;
+      min-width: 0;
       font-size: 10.5px;
       color: var(--muted);
       font-variant-numeric: tabular-nums;
     }
+    .hover-tree-meta {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .hover-tree-meta.live,
     .hover-tree-row2.live { color: var(--ok); }
+    .hover-tree-meta.waiting-parent { color: var(--wait); }
+    .hover-tree-meta.needs_you { color: var(--warn); }
+    .hover-tree-meta.interrupted,
     .hover-tree-row2.interrupted { color: var(--danger); }
+    .hover-tree-meta.just_done { color: var(--done); }
+    .hover-tree-row2 .ctx-num {
+      font-size: 10.5px;
+      min-width: 0;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
 
     /* Bento Metric Cells for Timing & Details (Borderless Recessed Wells) */
     .detail-timing {
@@ -2052,6 +2088,11 @@
     }
     .card-subbar,
     .card-subbar.live,
+    .card-subbar.waiting-parent,
+    .card-subbar.just_done,
+    .card-subbar.closable,
+    .card-subbar.needs_you,
+    .card-subbar.interrupted,
     .card-subbar.urgent {
       flex: 1;
       height: 23px;
@@ -2063,25 +2104,46 @@
       font-weight: 500;
       transition: background 0.12s ease, color 0.12s ease;
     }
+    .card-subbar.needs_you,
     .card-subbar.urgent { color: var(--warn); font-weight: 600; }
+    .card-subbar.interrupted { color: var(--danger); font-weight: 600; }
     .card-subbar:hover,
-    .card-subbar.live:hover {
+    .card-subbar.live:hover,
+    .card-subbar.waiting-parent:hover,
+    .card-subbar.just_done:hover,
+    .card-subbar.closable:hover {
       background: var(--subbar-hover);
       color: var(--subbar-fg-hover);
       filter: none;
     }
+    .card-subbar.needs_you:hover,
     .card-subbar.urgent:hover {
       background: var(--subbar-hover);
       color: var(--warn);
       filter: none;
     }
+    .card-subbar.interrupted:hover {
+      background: var(--subbar-hover);
+      color: var(--danger);
+      filter: none;
+    }
     .card-subbar:active,
     .card-subbar.live:active,
+    .card-subbar.waiting-parent:active,
+    .card-subbar.just_done:active,
+    .card-subbar.closable:active,
+    .card-subbar.needs_you:active,
+    .card-subbar.interrupted:active,
     .card-subbar.urgent:active {
       transform: none;
     }
     .card-subbar .card-subbar-right,
     .card-subbar.live .card-subbar-right,
+    .card-subbar.waiting-parent .card-subbar-right,
+    .card-subbar.just_done .card-subbar-right,
+    .card-subbar.closable .card-subbar-right,
+    .card-subbar.needs_you .card-subbar-right,
+    .card-subbar.interrupted .card-subbar-right,
     .card-subbar.urgent .card-subbar-right {
       color: var(--subbar-muted);
     }
@@ -2224,7 +2286,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.0</span>
+            <span id="setCurrentVer">v2.16.1</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -2968,24 +3030,51 @@
       const isPreviewing = Boolean(wideMode && state.wideActiveKey === e.key);
       let subbarHtml = '';
       if (Array.isArray(descendants) && descendants.length > 0) {
+        const interruptedKids = descendants.filter((d) => d.bucket === 'interrupted');
+        const needsKids = descendants.filter((d) => d.bucket === 'needs_you');
         const activeKids = descendants.filter(isActivelyWorking);
-        const urgentKids = descendants.filter((d) => d.bucket === 'needs_you' || d.bucket === 'interrupted');
-        const targetChild = urgentKids[0] || activeKids[0] || descendants[0];
+        const waitingKids = descendants.filter(isWaitingParent);
+        const freshDoneKids = descendants.filter((d) => d.bucket === 'just_done' && !isJustDoneAged(d));
+        const targetChild = interruptedKids[0] || needsKids[0] || activeKids[0] || waitingKids[0] || freshDoneKids[0] || descendants[0];
         const targetName = workerDisplayName(targetChild);
         const targetAttrs = `data-action="focus" data-key="${esc(targetChild.key)}" data-ws="${esc(targetChild.workspaceId || '')}" data-term="${esc(targetChild.terminalId || '')}" data-sid="${esc(targetChild.sessionId || '')}" data-bot="${esc(targetChild.botName || '')}"`;
         const barTip = descendants.length > 1
           ? `点击直接跳转到子会话：${targetName}（悬停卡片查看全部 ${descendants.length} 项）`
           : `点击直接跳转到子会话：${targetName}`;
         const rightText = descendants.length > 1 ? `共 ${descendants.length} 项 →` : '直达 →';
-        if (urgentKids.length > 0) {
-          subbarHtml = `<button type="button" class="card-subbar urgent" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(targetName)} · 待处理</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+        const targetHasCtx = Boolean(
+          targetChild.justCompacted ||
+          (typeof targetChild.contextTokens === 'number' && isFinite(targetChild.contextTokens) && targetChild.contextTokens > 0)
+        );
+        const targetCtxV = targetHasCtx ? resolveContextBarVisual(targetChild) : null;
+        const targetCtxHtml = targetCtxV
+          ? `<span class="card-subbar-ctx ctx-num${targetCtxV.cls ? ` ${targetCtxV.cls}` : ''}" title="${esc(`${targetName}：${targetCtxV.tip}`)}">${esc(targetCtxV.label)}</span>`
+          : '';
+
+        let barStateCls = '';
+        let barLabel = '';
+        if (interruptedKids.length > 0) {
+          barStateCls = ' interrupted';
+          barLabel = interruptedKids.length > 1 ? `${targetName} 等 ${interruptedKids.length} 个异常` : `${targetName} · 异常中断`;
+        } else if (needsKids.length > 0) {
+          barStateCls = ' needs_you urgent';
+          barLabel = needsKids.length > 1 ? `${targetName} 等 ${needsKids.length} 个待处理` : `${targetName} · 待处理`;
         } else if (activeKids.length > 0) {
-          const leadText = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} · 工作中`;
-          subbarHtml = `<button type="button" class="card-subbar live" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(leadText)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          barStateCls = ' live';
+          barLabel = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} · 工作中`;
+        } else if (waitingKids.length > 0) {
+          barStateCls = ' waiting-parent';
+          barLabel = waitingKids.length > 1 ? `${targetName} 等 ${waitingKids.length} 个等回流` : `${targetName} · 等待回流`;
+        } else if (freshDoneKids.length > 0) {
+          barStateCls = ' just_done';
+          barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
         } else {
-          const summaryTxt = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
-          subbarHtml = `<button type="button" class="card-subbar" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(summaryTxt)}</span></span><span class="card-subbar-right">${esc(rightText)}</span></button>`;
+          if (targetChild.bucket === 'closable' || targetChild.bucket === 'just_done') {
+            barStateCls = ' closable';
+          }
+          barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
         }
+        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span><span class="card-subbar-right">${targetCtxHtml}<span>${esc(rightText)}</span></span></button>`;
       }
 
       const actorLabel = workerDisplayName(e);
@@ -3928,7 +4017,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.0';
+      const curVer = u?.currentVersion || snap?.version || '2.16.1';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -4725,7 +4814,11 @@
       if (rows.length === 0) return '';
       const activeN = rows.filter((r) => isActivelyWorking(r.node)).length;
       const waitN = rows.filter((r) => isWaitingParent(r.node)).length;
+      const intN = rows.filter((r) => r.node.bucket === 'interrupted').length;
+      const needsN = rows.filter((r) => r.node.bucket === 'needs_you').length;
       const statParts = [`${rows.length} 项`];
+      if (intN > 0) statParts.push(`${intN} 异常`);
+      if (needsN > 0) statParts.push(`${needsN} 待确认`);
       if (activeN > 0) statParts.push(`${activeN} 工作中`);
       if (waitN > 0) statParts.push(`${waitN} 等回流`);
 
@@ -4733,6 +4826,8 @@
         const isWork = isActivelyWorking(node);
         const isWait = isWaitingParent(node);
         const isInt = node.bucket === 'interrupted';
+        const isNeeds = node.bucket === 'needs_you';
+        const isFreshDone = node.bucket === 'just_done' && !isJustDoneAged(node);
         const indentPx = 9 + Math.min(Math.max(0, depth - 1), 3) * 12;
         const dur = resolveDurationMs(node);
         const doneAt = resolveCompletedAt(node);
@@ -4747,14 +4842,33 @@
           if (node.toolName) subParts.push(node.toolName);
         } else if (isWait) {
           subParts.push('等待子任务回流');
+        } else if (isNeeds) {
+          if (doneAt) subParts.push(`${fmtClockShort(doneAt)} 等待`);
+          if (dur !== null) subParts.push(fmtDuration(dur));
+          if (!doneAt && dur === null) subParts.push('等待确认');
         } else {
           if (doneAt) subParts.push(`${fmtClockShort(doneAt)} 完成`);
           if (dur !== null) subParts.push(fmtDuration(dur));
         }
-        if (typeof node.contextTokens === 'number' && node.contextTokens > 0) {
-          subParts.push(fmtTokens(node.contextTokens));
-        }
-        const row2Cls = isInt ? ' interrupted' : (isWork ? ' live' : '');
+        const hasCtx = Boolean(
+          node.justCompacted ||
+          (typeof node.contextTokens === 'number' && isFinite(node.contextTokens) && node.contextTokens > 0)
+        );
+        const ctxV = hasCtx ? resolveContextBarVisual(node) : null;
+        const ctxHtml = ctxV
+          ? `<span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}" title="${esc(ctxV.tip)}">${esc(ctxV.label)}</span>`
+          : '';
+        const metaStateCls = isInt
+          ? ' interrupted'
+          : isNeeds
+            ? ' needs_you'
+            : isWork
+              ? ' live'
+              : isWait
+                ? ' waiting-parent'
+                : isFreshDone
+                  ? ' just_done'
+                  : '';
         const nodeStateCls = isWork ? ' active-working' : (isWait ? ' waiting-parent' : ` ${esc(node.bucket)}`);
         const titleTxt = resolveHumanTitle(node);
         return `
@@ -4765,12 +4879,12 @@
                 <span class="hover-tree-name" title="${esc(workerDisplayName(node))}">${esc(workerDisplayName(node))}</span>
               </div>
               <div class="hover-tree-right">
-                <span class="status-chip ${esc(badgeClassFor(node))}" style="padding:1px 6px;font-size:10px"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
+                <span class="status-chip ${esc(badgeClassFor(node))}"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
                 <span class="hover-tree-go">→</span>
               </div>
             </div>
             ${titleTxt ? `<div class="hover-tree-title">${esc(titleTxt)}</div>` : ''}
-            ${subParts.length > 0 ? `<div class="hover-tree-row2${row2Cls}"><span>${esc(subParts.join(' · '))}</span></div>` : ''}
+            ${(subParts.length > 0 || ctxHtml) ? `<div class="hover-tree-row2"><span class="hover-tree-meta${metaStateCls}">${esc(subParts.join(' · '))}</span>${ctxHtml}</div>` : ''}
           </div>
         `;
       }).join('');
