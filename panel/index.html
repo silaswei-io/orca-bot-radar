@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.5 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.6 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -2685,51 +2685,6 @@
       color: var(--subbar-fg-hover);
     }
     .card-subbar-left { gap: 5px; }
-    .card-subbar[data-subbar-mode="single"] {
-      padding: 0;
-      gap: 0;
-      overflow: hidden;
-      cursor: default;
-    }
-    .card-subbar-main {
-      appearance: none;
-      border: none;
-      background: transparent;
-      color: inherit;
-      font: inherit;
-      flex: 1;
-      min-width: 0;
-      height: 100%;
-      padding: 0 7px 0 8px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-      cursor: pointer;
-      text-align: left;
-    }
-    .card-subbar-jump {
-      appearance: none;
-      border: none;
-      border-left: 1px solid var(--hairline);
-      background: transparent;
-      color: var(--subbar-muted);
-      font-size: 10.5px;
-      font-weight: 600;
-      height: 100%;
-      padding: 0 8px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      white-space: nowrap;
-      cursor: pointer;
-      transition: background 0.12s ease, color 0.12s ease;
-    }
-    .card-subbar-jump:hover {
-      background: color-mix(in srgb, var(--fg) 5%, transparent);
-      color: var(--accent);
-    }
     .card-subbar-branch {
       width: 11px;
       height: 11px;
@@ -2864,7 +2819,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.5</span>
+            <span id="setCurrentVer">v2.17.6</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3074,6 +3029,20 @@
       el.classList.add('show');
       if (toastTimer) clearTimeout(toastTimer);
       toastTimer = setTimeout(() => el.classList.remove('show'), 6000);
+    }
+
+    function notifyFocusResult(res) {
+      if (!res) return;
+      if (res.ok === false) {
+        disarmFocusReopenGuard();
+        showToast(res.error || '无法跳转到该会话');
+        return;
+      }
+      if (res.focusMode === 'workspace_only') {
+        const wsLabel = res.workspaceLabel || '目标工作区';
+        const titlePart = res.targetTitle ? `「${res.targetTitle}」` : '目标会话';
+        showToast(`已切到「${wsLabel}」，受 Orca 接口限制请点选顶栏${titlePart}标签`);
+      }
     }
 
     function esc(str) {
@@ -3661,8 +3630,39 @@
     }
 
     const EXPAND_CHEVRON_SVG = '<svg class="expand-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>';
-    const SUBBAR_CARET_SVG = '<svg class="subbar-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>';
     const COLLAPSE_CARET_SVG = '<svg class="collapse-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5 9 7.5"/></svg>';
+
+    function childRecentActivityTs(d) {
+      if (!d) return 0;
+      const vals = [
+        d.lastActivityAt,
+        d.lastTurnStartedAt,
+        d.stateStartedAt,
+        d.updatedAt,
+        d.lastTurnCompletedAt,
+        d.completedAt,
+        d.sessionCreatedAt,
+      ];
+      let best = 0;
+      for (const v of vals) {
+        if (typeof v === 'number' && isFinite(v) && v > best) best = v;
+      }
+      return best;
+    }
+
+    function pickMostRecent(list) {
+      if (!Array.isArray(list) || list.length === 0) return null;
+      let best = list[0];
+      let bestTs = childRecentActivityTs(best);
+      for (let i = 1; i < list.length; i++) {
+        const ts = childRecentActivityTs(list[i]);
+        if (ts > bestTs) {
+          best = list[i];
+          bestTs = ts;
+        }
+      }
+      return best;
+    }
 
     function renderChatItem(e, isDelegatedChild = false, groupCloseKeys = null, descendants = []) {
       hoverEntryMap.set(e.key, e);
@@ -3676,16 +3676,24 @@
       const hasDescendants = Array.isArray(descendants) && descendants.length > 0;
       let subbarHtml = '';
       if (hasDescendants && !isExpanded) {
+        const activeKids = descendants.filter(isActivelyWorking);
         const interruptedKids = descendants.filter((d) => d.bucket === 'interrupted');
         const needsKids = descendants.filter((d) => d.bucket === 'needs_you');
-        const activeKids = descendants.filter(isActivelyWorking);
         const waitingKids = descendants.filter(isWaitingParent);
         const schedKids = descendants.filter(isScheduledWait);
         const freshDoneKids = descendants.filter((d) => d.bucket === 'just_done' && !isJustDoneAged(d));
         const blockedKids = descendants.filter((d) => d.bucket === 'stale_task_blocked');
-        const targetChild = interruptedKids[0] || needsKids[0] || activeKids[0] || waitingKids[0] || schedKids[0] || freshDoneKids[0] || blockedKids[0] || descendants[0];
+        const targetChild =
+          pickMostRecent(activeKids) ||
+          pickMostRecent(interruptedKids) ||
+          pickMostRecent(needsKids) ||
+          pickMostRecent(waitingKids) ||
+          pickMostRecent(schedKids) ||
+          pickMostRecent(freshDoneKids) ||
+          pickMostRecent(blockedKids) ||
+          pickMostRecent(descendants);
         const targetName = workerDisplayName(targetChild);
-        const targetAttrs = `data-action="focus" data-key="${esc(targetChild.key)}" data-ws="${esc(targetChild.workspaceId || '')}" data-term="${esc(targetChild.terminalId || '')}" data-sid="${esc(targetChild.sessionId || '')}" data-bot="${esc(targetChild.botName || '')}"`;
+        const targetAttrs = `data-action="focus" data-key="${esc(targetChild.key)}" data-ws="${esc(targetChild.workspaceId || '')}" data-term="${esc(targetChild.terminalId || '')}" data-sid="${esc(targetChild.sessionId || '')}" data-bot="${esc(targetChild.botName || '')}" data-dispatched="${targetChild.isDispatchedWorker ? '1' : '0'}"`;
         const targetHasCtx = Boolean(
           targetChild.justCompacted ||
           (typeof targetChild.contextTokens === 'number' && isFinite(targetChild.contextTokens) && targetChild.contextTokens > 0)
@@ -3697,15 +3705,15 @@
 
         let barStateCls = '';
         let barLabel = '';
-        if (interruptedKids.length > 0) {
+        if (activeKids.length > 0) {
+          barStateCls = ' live';
+          barLabel = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} · 工作中`;
+        } else if (interruptedKids.length > 0) {
           barStateCls = ' interrupted';
           barLabel = interruptedKids.length > 1 ? `${targetName} 等 ${interruptedKids.length} 个异常` : `${targetName} · 异常中断`;
         } else if (needsKids.length > 0) {
           barStateCls = ' needs_you urgent';
           barLabel = needsKids.length > 1 ? `${targetName} 等 ${needsKids.length} 个待处理` : `${targetName} · 待处理`;
-        } else if (activeKids.length > 0) {
-          barStateCls = ' live';
-          barLabel = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} · 工作中`;
         } else if (waitingKids.length > 0) {
           barStateCls = ' waiting-parent';
           barLabel = waitingKids.length > 1 ? `${targetName} 等 ${waitingKids.length} 个等回流` : `${targetName} · 等待回流`;
@@ -3729,11 +3737,9 @@
           barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
         }
         const leftContentHtml = `<span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span>`;
-        if (descendants.length > 1) {
-          subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="multi" data-action="toggleCard" data-key="${esc(e.key)}" aria-label="展开完整详情与子任务">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span class="card-subbar-count">共 ${descendants.length} 项${SUBBAR_CARET_SVG}</span></span></button>`;
-        } else {
-          subbarHtml = `<div class="card-subbar${barStateCls}" data-subbar-mode="single"><button type="button" class="card-subbar-main" data-action="toggleCard" data-key="${esc(e.key)}" aria-label="展开完整详情与子任务">${leftContentHtml}${targetCtxHtml ? `<span class="card-subbar-right">${targetCtxHtml}</span>` : ''}</button><button type="button" class="card-subbar-jump" ${targetAttrs}>直达 →</button></div>`;
-        }
+        const subbarMode = descendants.length > 1 ? 'multi' : 'single';
+        const rightActionText = descendants.length > 1 ? `共 ${descendants.length} 项 →` : '直达 →';
+        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="${subbarMode}" ${targetAttrs} aria-label="直达 ${esc(targetName)}">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span class="card-subbar-count">${rightActionText}</span></span></button>`;
       }
 
       const actorLabel = workerDisplayName(e);
@@ -3761,13 +3767,13 @@
         ops.push(`<button class="mini-btn" aria-label="忽略异常提示" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
         if (!e.isHome) {
           if (e.closeStrategy === 'manual_only') {
-            ops.push(`<button class="mini-btn" aria-label="跳转并手动关闭" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭</button>`);
+            ops.push(`<button class="mini-btn" aria-label="跳转并手动关闭" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">去关闭</button>`);
           } else {
             ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} aria-label="关闭该会话" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中' : '关闭'}</button>`);
           }
         }
       } else if (e.bucket === 'needs_you') {
-        ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>`);
+        ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">去处理 →</button>`);
       } else if (e.bucket === 'just_done') {
         ops.push(`<button class="mini-btn" aria-label="标为已读" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
       } else if (e.isHome && isHomeResettable(e)) {
@@ -3791,7 +3797,7 @@
           const isClosing = state.closingKeys.has(e.key);
           const disabledAttr = isClosing ? ' disabled' : '';
           if (e.closeStrategy === 'manual_only') {
-            ops.push(`<button class="mini-btn" aria-label="跳转并手动关闭" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去关闭</button>`);
+            ops.push(`<button class="mini-btn" aria-label="跳转并手动关闭" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">去关闭</button>`);
           } else {
             ops.push(`<button class="mini-btn danger"${disabledAttr} aria-label="关闭该会话" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中' : '关闭'}</button>`);
           }
@@ -3851,7 +3857,7 @@
       const hasOps = ops.length > 0;
       // Avoid duplicating jump button on needs_you expanded bar (left button upgrades to 去处理 ↗)
       const expandedOps = e.bucket === 'needs_you' ? [] : ops;
-      const focusDataAttrs = `data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}"`;
+      const focusDataAttrs = `data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}"`;
 
       const subtaskSectionHtml = (isExpanded && hasDescendants)
         ? `
@@ -4716,7 +4722,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.5';
+      const curVer = u?.currentVersion || snap?.version || '2.17.6';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5100,10 +5106,7 @@
             botName: next.botName,
             isDispatchedWorker: Boolean(next.isDispatchedWorker),
           });
-          if (res && res.ok === false) {
-            disarmFocusReopenGuard();
-            showToast(res.error || '无法跳转到该会话');
-          }
+          notifyFocusResult(res);
         }
         return;
       }
@@ -5420,12 +5423,11 @@
           terminalId: liveEntry ? ((liveEntry.isBot && !liveEntry.isDispatchedWorker) ? null : liveEntry.terminalId) : (target.getAttribute('data-term') || null),
           sessionId: liveEntry?.sessionId || target.getAttribute('data-sid') || null,
           botName: liveEntry?.botName || target.getAttribute('data-bot') || null,
-          isDispatchedWorker: Boolean(liveEntry?.isDispatchedWorker),
+          isDispatchedWorker: liveEntry
+            ? Boolean(liveEntry.isDispatchedWorker)
+            : target.getAttribute('data-dispatched') === '1',
         });
-        if (res && res.ok === false) {
-          disarmFocusReopenGuard();
-          showToast(res.error || '无法跳转到该会话');
-        }
+        notifyFocusResult(res);
       }
     });
 
@@ -5623,7 +5625,7 @@
         const nodeStateCls = isWork ? ' active-working' : (isWait ? ' waiting-parent' : ` ${esc(node.bucket)}`);
         const titleTxt = resolveHumanTitle(node);
         return `
-          <div class="hover-tree-node${nodeStateCls}" style="padding-left:${indentPx + 2}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}">
+          <div class="hover-tree-node${nodeStateCls}" style="padding-left:${indentPx + 2}px" data-action="focus" data-key="${esc(node.key)}" data-ws="${esc(node.workspaceId)}" data-term="${esc(node.terminalId || '')}" data-sid="${esc(node.sessionId || '')}" data-bot="${esc(node.botName || '')}" data-dispatched="${node.isDispatchedWorker ? '1' : '0'}">
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
                 ${depth > 1 ? '<span class="hover-tree-branch">└</span>' : ''}
@@ -6035,7 +6037,7 @@
       applyDetailCardStateClass(panelEl, rootEntry);
       const pinSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
       const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${state.widePinned ? '已固定当前详情，点击恢复跟随悬停' : '固定当前详情，避免移动鼠标时切换'}">${pinSvg}${state.widePinned ? '已固定' : '固定'}</button>`;
-      const openBtn = `<button type="button" class="mini-btn cta" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" title="直接跳转到该会话">打开会话 →</button>`;
+      const openBtn = `<button type="button" class="mini-btn cta" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" data-dispatched="${rootEntry.isDispatchedWorker ? '1' : '0'}" title="直接跳转到该会话">打开会话 →</button>`;
       const nextHtml = `
         <div class="side-inspector-bar">
           <span class="side-inspector-label">任务详情</span>

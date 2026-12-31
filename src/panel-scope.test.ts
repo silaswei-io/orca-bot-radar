@@ -135,6 +135,7 @@ class MockElement {
 interface HarnessOptions {
   initialStorage?: Record<string, string>;
   snapshot?: Record<string, unknown> | null;
+  rpcHandler?: (method: string, data?: unknown) => unknown;
 }
 
 function createPanelHarness(opts: HarnessOptions = {}) {
@@ -273,6 +274,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       plugin: {
         request: async (method: string, data?: unknown) => {
           rpcCalls.push({ method, data });
+          if (opts.rpcHandler) return opts.rpcHandler(method, data);
           if (method === 'getState') return opts.snapshot ?? null;
           return { ok: true };
         },
@@ -399,7 +401,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.5',
+    version: '2.17.6',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,10 +659,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.5', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.5');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.5';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.5</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.6', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.6');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.6';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.6</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
   // Narrow sidebar hoverCard popup & dead hover-popover code must be 100% removed
   assert.doesNotMatch(
@@ -2064,13 +2066,14 @@ test('v2.17.5 Unified card architecture: pure read-only status-chip, Zero-Shift 
   // - Row 1 eyebrow has Bot identity (+ · + static ctx when present) on left, read-only status-chip + fixed top-right .card-expand-btn on right
   // - Row 2 full-width .item-title directly inside .tree-item
   // - Zero middle .item-meta-row / .detail-toggle-btn; zero interactive status-chip
-  // - Multi subtask subbar shows 共 N 项 + downward chevron (.subbar-caret); single subtask subbar main triggers toggleCard + independent 直达 →
+  // - Collapsed outer card subbar is ALWAYS a direct focus button (NEVER toggleCard, zero downward caret):
+  //   multi shows 共 N 项 →, single shows 直达 →, both carry data-dispatched
   assert.match(treeHtml, /<div class="item-eyebrow">[\s\S]*<span class="meta-seg actor">01-招财💰<\/span><span class="eyebrow-sep" aria-hidden="true">·<\/span><span class="eyebrow-ctx ctx-num high">174k<\/span>[\s\S]*<span class="status-chip working active-working"><span class="dot live"><\/span>工作中<\/span>[\s\S]*<button type="button" class="card-expand-btn" data-action="toggleCard" data-key="home:parent-multi" aria-expanded="false" aria-label="展开卡片详情"><svg class="expand-chevron"/);
   assert.match(treeHtml, /<div class="item-title">Bot 工作台取消 Hover 弹窗改原地展开<\/div>/);
   assert.match(treeHtml, /<span class="meta-seg actor">05-测试<\/span>\s*<\/div>\s*<div class="item-eyebrow-right">\s*<span class="status-chip home_idle">/);
-  assert.doesNotMatch(treeHtml, /item-meta-row|detail-toggle-btn|is-toggleable|role="button"/);
-  assert.match(treeHtml, /data-subbar-mode="multi" data-action="toggleCard" data-key="home:parent-multi"[^>]*>(?:(?!<\/button>)[\s\S])*<span class="card-subbar-count">共 2 项<svg class="subbar-caret"[^>]*>.*<\/svg><\/span><\/span><\/button>/);
-  assert.match(treeHtml, /data-subbar-mode="single"><button type="button" class="card-subbar-main" data-action="toggleCard" data-key="home:parent-single"[^>]*>(?:(?!<\/button>)[\s\S])*<\/button><button type="button" class="card-subbar-jump" data-action="focus" data-key="sub:single-child"[^>]*>直达 →<\/button>/);
+  assert.doesNotMatch(treeHtml, /item-meta-row|detail-toggle-btn|is-toggleable|role="button"|subbar-caret|card-subbar-main|card-subbar-jump/);
+  assert.match(treeHtml, /class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="sub:child-1"[^>]*data-dispatched="0"[^>]*>(?:(?!<\/button>)[\s\S])*<span class="card-subbar-count">共 2 项 →<\/span><\/span><\/button>/);
+  assert.match(treeHtml, /class="card-subbar live" data-subbar-mode="single" data-action="focus" data-key="sub:single-child"[^>]*data-dispatched="0"[^>]*>(?:(?!<\/button>)[\s\S])*<span class="card-subbar-count">直达 →<\/span><\/span><\/button>/);
   // Zero native title="..." anywhere inside rendered cards!
   assert.doesNotMatch(treeHtml, /\btitle=/, 'collapsed outer cards MUST contain zero native title attributes');
 
@@ -2169,28 +2172,31 @@ test('v2.17.5 Unified card architecture: pure read-only status-chip, Zero-Shift 
   assert.equal(h.rpcCalls[0].method, 'focus');
   assert.equal((h.rpcCalls[0].data as { key?: string }).key, 'sub:child-1');
 
-  // 5. Single-subtask bar: main body expands full card (detail + full subtask) without jumping; right 直达 → jumps directly to child without changing expand state
-  const singleJumpBtn = new MockElement('', 'BUTTON', 'card-subbar-jump', {
+  // 5. Collapsed .card-subbar (both single and multi) is purely a direct jump to targetChild (NEVER toggles expand);
+  //    expanding single-subtask card goes solely through top-right .card-expand-btn
+  const singleSubbarBtn = new MockElement('', 'BUTTON', 'card-subbar live', {
+    'data-subbar-mode': 'single',
     'data-action': 'focus',
     'data-key': 'sub:single-child',
     'data-ws': 'ws-bot-03',
     'data-sid': singleChild.sessionId,
     'data-bot': singleChild.botName,
+    'data-dispatched': '0',
   });
   h.rpcCalls.length = 0;
-  await h.clickEl(singleJumpBtn);
+  await h.clickEl(singleSubbarBtn);
   assert.equal(h.rpcCalls.length, 1);
   assert.equal(h.rpcCalls[0].method, 'focus');
   assert.equal((h.rpcCalls[0].data as { key?: string }).key, 'sub:single-child');
-  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), false, '直达 → MUST NOT toggle parent expand state');
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), false, '.card-subbar click MUST NOT toggle parent expand state');
 
-  const singleMainBtn = new MockElement('', 'BUTTON', 'card-subbar-main', {
+  const singleExpandBtn = new MockElement('', 'BUTTON', 'card-expand-btn', {
     'data-action': 'toggleCard',
     'data-key': 'home:parent-single',
   });
   h.rpcCalls.length = 0;
-  await h.clickEl(singleMainBtn);
-  assert.equal(h.rpcCalls.length, 0, 'single-subtask main click MUST NOT trigger focus');
+  await h.clickEl(singleExpandBtn);
+  assert.equal(h.rpcCalls.length, 0, 'top-right expand button click MUST NOT trigger focus');
   assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), true);
   treeHtml = h.elements.get('treeContent')!.innerHTML;
   assert.match(treeHtml, /data-drawer-root="home:parent-single"[\s\S]*子任务链路 \(1\)[\s\S]*单子任务超长完整标题在原地展开后可完整阅读且显示耗时与上下文/);
@@ -2596,4 +2602,160 @@ test('v2.17.3 Zero-gutter hidden scrollbars & non-clipped inline subtask expansi
 
   // In-card inline subtask tree MUST expand naturally without local max-height scrolling or nested scrollbar clipping
   assert.match(PANEL_HTML, /\.card-inline-subtasks\s+\.hover-tree-list\s*\{[^}]*max-height:\s*none;[^}]*overflow-y:\s*visible;/s);
+});
+
+test('v2.17.6 Focus hardening & pure-jump subbar: pickMostRecent prefers active working child, data-dispatched fallback works on stale entry, workspace_only shows guidance toast while exact stays silent', async () => {
+  const now = Date.now();
+  const h = createPanelHarness({
+    rpcHandler: (method, data) => {
+      if (method === 'focus') {
+        const d = data as { key?: string };
+        if (d.key === 'wt:multi-tab-worker') {
+          return {
+            ok: true,
+            focusMode: 'workspace_only',
+            workspaceLabel: 'ca-workspace · develop_V2.2.0',
+            targetTitle: '只读核查：A-0187 及 Item538',
+          };
+        }
+        return { ok: true, focusMode: 'exact' };
+      }
+      return { ok: true };
+    },
+  });
+
+  const parent = {
+    key: 'home:p-recent',
+    workspaceId: 'folder:bot-1',
+    sessionId: 'aaaaaaaa-1111-4111-8111-111111111111',
+    name: 'MacMini-01-招财💰',
+    botName: 'MacMini-01-招财💰',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '主任务',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    lastMessage: '等待子任务',
+    updatedAt: now,
+    stateStartedAt: now,
+  };
+  const olderWorkingChild = {
+    key: 'sub:work-older',
+    workspaceId: 'repo::/tmp/wt-older',
+    sessionId: 'bbbbbbbb-1111-4111-8111-111111111111',
+    name: 'older-branch',
+    botName: null,
+    project: 'ca-workspace',
+    isBot: false,
+    isDispatchedWorker: true,
+    isHome: false,
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    title: '较早启动的工作中子任务',
+    updatedAt: now - 120_000,
+    stateStartedAt: now - 120_000,
+    lastTurnStartedAt: now - 120_000,
+  };
+  const newerWorkingChild = {
+    key: 'wt:multi-tab-worker',
+    workspaceId: 'repo::/tmp/ca-workspace',
+    sessionId: 'cccccccc-1111-4111-8111-111111111111',
+    name: 'develop_V2.2.0',
+    botName: null,
+    project: 'ca-workspace',
+    isBot: false,
+    isDispatchedWorker: true,
+    isHome: false,
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    title: '只读核查：A-0187 及 Item538',
+    updatedAt: now - 5_000,
+    stateStartedAt: now - 5_000,
+    lastTurnStartedAt: now - 5_000,
+  };
+  const interruptedChild = {
+    key: 'sub:interrupted-older',
+    workspaceId: 'folder:bot-3',
+    sessionId: 'dddddddd-1111-4111-8111-111111111111',
+    name: 'MacMini-03-UI美化🎨',
+    botName: 'MacMini-03-UI美化🎨',
+    project: 'Bots',
+    isBot: true,
+    isDispatchedWorker: false,
+    isHome: false,
+    bucket: 'interrupted',
+    rawState: 'done',
+    title: '历史异常子任务',
+    updatedAt: now - 1_000,
+    stateStartedAt: now - 1_000,
+  };
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    entries: [parent, olderWorkingChild, newerWorkingChild, interruptedChild],
+  });
+
+  // 1. Subbar picks active working child FIRST over interrupted, and picks the MOST RECENT active working child (`newerWorkingChild`)
+  const subbarCardHtml: string = h.api.renderChatItem(parent, false, null, [
+    interruptedChild,
+    olderWorkingChild,
+    newerWorkingChild,
+  ]);
+  assert.match(
+    subbarCardHtml,
+    /<button type="button" class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="wt:multi-tab-worker"[^>]*data-dispatched="1"[^>]*>[\s\S]*ca-workspace · develop_V2\.2\.0 等 2 个工作中[\s\S]*共 3 项 →<\/span><\/span><\/button>/
+  );
+  assert.doesNotMatch(subbarCardHtml, /class="card-subbar[^"]*"[^>]*data-action="toggleCard"/);
+
+  // 2. When NO child is working, subbar picks the most recent interrupted child
+  const newerInterrupted = { ...interruptedChild, key: 'sub:int-newer', name: 'MacMini-04-功能开发⚙️', updatedAt: now + 5_000 };
+  const olderInterrupted = { ...interruptedChild, key: 'sub:int-older', name: 'MacMini-02-调研分析🔎', updatedAt: now - 50_000 };
+  const intSubbarHtml: string = h.api.renderChatItem(parent, false, null, [olderInterrupted, newerInterrupted]);
+  assert.match(
+    intSubbarHtml,
+    /class="card-subbar interrupted" data-subbar-mode="multi" data-action="focus" data-key="sub:int-newer"[^>]*>[\s\S]*04-功能开发⚙️ 等 2 个异常[\s\S]*共 2 项 →/
+  );
+
+  // 3. Clicking a card whose liveEntry is temporarily missing falls back to `data-dispatched="1"` attribute
+  const staleWorkerBtn = new MockElement('', 'BUTTON', 'card-subbar live', {
+    'data-action': 'focus',
+    'data-key': 'wt:stale-missing-from-snapshot',
+    'data-ws': 'repo::/tmp/ca-workspace',
+    'data-term': 'structworker_1234',
+    'data-sid': 'cccccccc-1111-4111-8111-111111111111',
+    'data-bot': '',
+    'data-dispatched': '1',
+  });
+  h.rpcCalls.length = 0;
+  h.elements.get('toast')!.textContent = '';
+  h.elements.get('toast')!.classList.remove('show');
+  await h.clickEl(staleWorkerBtn);
+  assert.equal(h.rpcCalls.length, 1);
+  assert.equal(h.rpcCalls[0].method, 'focus');
+  assert.equal((h.rpcCalls[0].data as { isDispatchedWorker?: boolean }).isDispatchedWorker, true);
+  // exact focus stays silent (zero toast)
+  assert.equal(h.elements.get('toast')!.classList.contains('show'), false);
+
+  // 4. Clicking a multi-tab Git worktree worker returning `workspace_only` displays clear guidance toast
+  const multiTabBtn = new MockElement('', 'BUTTON', 'card-subbar live', {
+    'data-action': 'focus',
+    'data-key': 'wt:multi-tab-worker',
+    'data-ws': 'repo::/tmp/ca-workspace',
+    'data-sid': 'cccccccc-1111-4111-8111-111111111111',
+    'data-dispatched': '1',
+  });
+  h.rpcCalls.length = 0;
+  await h.clickEl(multiTabBtn);
+  assert.equal(h.rpcCalls.length, 1);
+  assert.equal(h.elements.get('toast')!.classList.contains('show'), true);
+  assert.equal(
+    h.elements.get('toast')!.textContent,
+    '已切到「ca-workspace · develop_V2.2.0」，受 Orca 接口限制请点选顶栏「只读核查：A-0187 及 Item538」标签'
+  );
 });

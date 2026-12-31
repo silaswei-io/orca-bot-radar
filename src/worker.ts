@@ -1511,12 +1511,12 @@ export function buildStaleTaskRecoveryCommand(tasks: readonly StaleOrchestration
 export async function inspectSessionTabStateInProfileDb(
   sessionId: string,
   dbDir?: string
-): Promise<{ isActiveTab: boolean; isPinned: boolean }> {
+): Promise<{ isActiveTab: boolean; isPinned: boolean; groupTabCount: number }> {
   const cleanSid = normalizeSessionUuid(sessionId);
-  if (!cleanSid) return { isActiveTab: false, isPinned: false };
+  if (!cleanSid) return { isActiveTab: false, isPinned: false, groupTabCount: 0 };
   const relPath = join('profiles', 'local-default', 'profile-state.db');
   const fullPath = resolveOrcaDbPath(relPath, dbDir);
-  if (!existsSync(fullPath)) return { isActiveTab: false, isPinned: false };
+  if (!existsSync(fullPath)) return { isActiveTab: false, isPinned: false, groupTabCount: 0 };
 
   const targetTabId = `structured-agent-session-${cleanSid}`;
   const [groupRows, tabRows] = await Promise.all([
@@ -1539,13 +1539,22 @@ export async function inspectSessionTabStateInProfileDb(
   ]);
 
   let isActiveTab = false;
+  let groupTabCount = 0;
   for (const r of groupRows || []) {
     if (typeof r.payload !== 'string') continue;
     try {
-      const groups = JSON.parse(r.payload) as Array<{ activeTabId?: string | null }>;
-      if (Array.isArray(groups) && groups.some((g) => (g?.activeTabId || '').toLowerCase() === targetTabId)) {
-        isActiveTab = true;
-        break;
+      const groups = JSON.parse(r.payload) as Array<{ activeTabId?: string | null; tabOrder?: unknown[] }>;
+      if (!Array.isArray(groups)) continue;
+      for (const g of groups) {
+        const activeMatches = (g?.activeTabId || '').toLowerCase() === targetTabId;
+        if (activeMatches) isActiveTab = true;
+        const order = Array.isArray(g?.tabOrder) ? g.tabOrder : null;
+        if (
+          order &&
+          (activeMatches || order.some((id) => typeof id === 'string' && id.toLowerCase() === targetTabId))
+        ) {
+          groupTabCount = Math.max(groupTabCount, order.length);
+        }
       }
     } catch {
       // ignore malformed JSON
@@ -1573,7 +1582,7 @@ export async function inspectSessionTabStateInProfileDb(
     }
   }
 
-  return { isActiveTab, isPinned };
+  return { isActiveTab, isPinned, groupTabCount };
 }
 
 export interface SessionCloseBlockersInspection {
@@ -2019,6 +2028,111 @@ export type FocusStep =
   | { kind: 'terminal'; terminalId: string }
   | { kind: 'bot_chat'; botName: string; sessionId: string }
   | { kind: 'workspace'; workspaceId: string };
+
+export type FocusMode = 'exact' | 'workspace_only';
+
+export interface FocusResult {
+  ok: boolean;
+  focusMode?: FocusMode;
+  targetTitle?: string;
+  workspaceLabel?: string;
+  error?: string;
+}
+
+export interface BotJsonMeta {
+  id: string | null;
+  name: string | null;
+}
+
+export function readBotJsonMeta(workspacePath?: string | null): BotJsonMeta | null {
+  const dir = typeof workspacePath === 'string' ? workspacePath.trim() : '';
+  if (!dir) return null;
+  const botJsonPath = join(dir, 'bot.json');
+  if (!existsSync(botJsonPath)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(botJsonPath, 'utf8')) as { id?: unknown; name?: unknown };
+    const id = typeof raw?.id === 'string' && raw.id.trim() ? raw.id.trim() : null;
+    const name = typeof raw?.name === 'string' && raw.name.trim() ? raw.name.trim() : null;
+    if (!id && !name) return null;
+    return { id, name };
+  } catch {
+    return null;
+  }
+}
+
+export function resolveCanonicalBotName(params: {
+  psBot?: string | null;
+  displayName?: string | null;
+  botJsonMeta?: BotJsonMeta | null;
+  botListById?: ReadonlyMap<string, string>;
+  botListNames?: ReadonlySet<string>;
+}): string | null {
+  const jsonId = params.botJsonMeta?.id?.trim() || '';
+  const jsonName = params.botJsonMeta?.name?.trim() || '';
+  const psBot = (params.psBot || '').trim();
+  const displayName = (params.displayName || '').trim();
+  const byId = params.botListById;
+  const knownNames = params.botListNames;
+  const hasKnownNames = Boolean(knownNames && knownNames.size > 0);
+
+  if (jsonId && byId) {
+    const liveName = byId.get(jsonId)?.trim();
+    if (liveName) return liveName;
+  }
+  if (jsonName && (!hasKnownNames || knownNames?.has(jsonName))) {
+    return jsonName;
+  }
+  if (psBot && (!hasKnownNames || knownNames?.has(psBot))) {
+    return psBot;
+  }
+  if (displayName && knownNames?.has(displayName)) {
+    return displayName;
+  }
+  return jsonName || psBot || displayName || null;
+}
+
+export function formatEntryWorkspaceLabel(entry?: {
+  isBot?: boolean;
+  isBotFolder?: boolean;
+  botName?: string | null;
+  name?: string | null;
+  project?: string | null;
+} | null): string | null {
+  if (!entry) return null;
+  if (entry.isBot || entry.isBotFolder) {
+    return (entry.botName || entry.name || '').trim() || null;
+  }
+  const proj = (entry.project || '').trim();
+  const name = (entry.name || '').trim();
+  if (proj && name && proj !== name && proj !== '工作区' && proj !== 'Bots') {
+    return `${proj} · ${name}`;
+  }
+  return name || proj || null;
+}
+
+export function resolveFocusOutcome(params: {
+  focusedStepKind: FocusStep['kind'];
+  hasTargetSessionId: boolean;
+  worktreeTabCount: number;
+  isActiveTab: boolean;
+  targetTitle?: string | null;
+  workspaceLabel?: string | null;
+}): FocusResult {
+  if (params.focusedStepKind === 'terminal' || params.focusedStepKind === 'bot_chat') {
+    return { ok: true, focusMode: 'exact' };
+  }
+  if (params.hasTargetSessionId && params.worktreeTabCount > 1 && !params.isActiveTab) {
+    const title = (params.targetTitle || '').trim();
+    const wsLabel = (params.workspaceLabel || '').trim();
+    return {
+      ok: true,
+      focusMode: 'workspace_only',
+      ...(title ? { targetTitle: title } : {}),
+      ...(wsLabel ? { workspaceLabel: wsLabel } : {}),
+    };
+  }
+  return { ok: true, focusMode: 'exact' };
+}
 
 export function resolveFocusPlan(params: {
   workspaceId: string;
@@ -2748,8 +2862,11 @@ export default function activate(orca: OrcaWorkerApi) {
   const recentClosedAt = new Map<string, number>();
   let ignoredAlertsMap: Record<string, number> = {};
   const latestBotHomeChatIds = new Map<string, string>();
+  const canonicalBotNameByWorkspaceId = new Map<string, string>();
   const originBirthCache = new Map<string, { envelope: SessionBirthEnvelope; fetchedAt: number }>();
   const proseFallbackCache = new Map<string, { fetchedAt: number; text: string }>();
+  let botListCache: { fetchedAt: number; byId: Map<string, string>; names: Set<string> } | null = null;
+  const BOT_LIST_CACHE_TTL_MS = 30 * 1000;
   let botItemsCache: { fetchedAt: number; byBot: Map<string, BotItemMeta[]> } | null = null;
   let automationsCache: { fetchedAt: number; bySid: Map<string, SessionAutomationBinding> } | null = null;
   let contextMetricsCache: { fetchedAt: number; key: string; bySession: Map<string, SessionContextMetric> } | null = null;
@@ -2772,7 +2889,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.17.5';
+  const PLUGIN_VERSION = '2.17.6';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -3367,6 +3484,49 @@ export default function activate(orca: OrcaWorkerApi) {
     }
   }
 
+  async function fetchCanonicalBotList(
+    cliPath: string,
+    force = false
+  ): Promise<{ byId: Map<string, string>; names: Set<string> }> {
+    const now = Date.now();
+    if (!force && botListCache && now - botListCache.fetchedAt < BOT_LIST_CACHE_TTL_MS) {
+      return { byId: botListCache.byId, names: botListCache.names };
+    }
+    const bin = resolveOrcaCli(cliPath);
+    if (!bin) {
+      return botListCache
+        ? { byId: botListCache.byId, names: botListCache.names }
+        : { byId: new Map(), names: new Set() };
+    }
+    try {
+      const { stdout } = await execFileAsync(bin, ['bot', 'list', '--json'], {
+        timeout: 4500,
+        maxBuffer: 2 * 1024 * 1024,
+      });
+      const parsed = JSON.parse(stdout) as {
+        ok?: boolean;
+        result?: { bots?: Array<{ id?: unknown; name?: unknown }> };
+      };
+      if (parsed?.ok && Array.isArray(parsed.result?.bots)) {
+        const byId = new Map<string, string>();
+        const names = new Set<string>();
+        for (const b of parsed.result.bots) {
+          const id = typeof b?.id === 'string' ? b.id.trim() : '';
+          const name = typeof b?.name === 'string' ? b.name.trim() : '';
+          if (id && name) byId.set(id, name);
+          if (name) names.add(name);
+        }
+        botListCache = { fetchedAt: now, byId, names };
+        return { byId, names };
+      }
+    } catch {
+      // Preserve cached canonical Bot list on transient CLI failure
+    }
+    return botListCache
+      ? { byId: botListCache.byId, names: botListCache.names }
+      : { byId: new Map(), names: new Set() };
+  }
+
   async function fetchBotChatsMeta(cliPath: string, botNames: string[]): Promise<Map<string, BotChatMeta>> {
     const map = new Map<string, BotChatMeta>();
     const bin = resolveOrcaCli(cliPath);
@@ -3713,7 +3873,7 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function doRefresh(forceItems = false): Promise<RadarSnapshot> {
     const settings = await readSettings();
-    const [wsResult, psResult, openAgentsMap, openTabsResult, sessionAutomationsMap] = await Promise.all([
+    const [wsResult, psResult, openAgentsMap, openTabsResult, sessionAutomationsMap, botListMeta] = await Promise.all([
       orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({
         workspaces: [],
         truncated: false,
@@ -3722,19 +3882,40 @@ export default function activate(orca: OrcaWorkerApi) {
       fetchOpenAgents(settings.orcaCliPath),
       fetchAuthoritativeOpenTabs(),
       fetchSessionAutomations(settings.orcaCliPath, forceItems),
+      fetchCanonicalBotList(settings.orcaCliPath, forceItems),
     ]);
 
     const psByPath = new Map<string, PsWorktree>();
     const psById = new Map<string, PsWorktree>();
     const sessionToBotName = new Map<string, string>();
     const botNamesSet = new Set<string>();
+    const botJsonMetaByPath = new Map<string, BotJsonMeta | null>();
+    const getBotJsonMetaCached = (wsPath?: string | null): BotJsonMeta | null => {
+      const norm = normalizeFsPath(wsPath);
+      if (!norm) return null;
+      if (botJsonMetaByPath.has(norm)) return botJsonMetaByPath.get(norm) || null;
+      const meta = readBotJsonMeta(wsPath);
+      botJsonMetaByPath.set(norm, meta);
+      return meta;
+    };
 
     for (const wt of psResult.items) {
       const normWtPath = normalizeFsPath(wt.path);
       if (normWtPath) psByPath.set(normWtPath, wt);
       if (wt.worktreeId) psById.set(wt.worktreeId, wt);
-      if (wt.botHome && wt.bot) botNamesSet.add(wt.bot);
-      const ownerName = wt.bot || wt.displayName || '';
+      const isWtBot = looksLikeBotHome(wt.path, wt.repo, wt.botHome);
+      const wtCanonicalBot = isWtBot
+        ? resolveCanonicalBotName({
+            psBot: wt.bot,
+            displayName: wt.displayName,
+            botJsonMeta: getBotJsonMetaCached(wt.path),
+            botListById: botListMeta.byId,
+            botListNames: botListMeta.names,
+          })
+        : null;
+      if (wtCanonicalBot) botNamesSet.add(wtCanonicalBot);
+      else if (wt.botHome && wt.bot) botNamesSet.add(wt.bot);
+      const ownerName = wtCanonicalBot || wt.bot || wt.displayName || '';
       if (ownerName) {
         for (const ag of wt.agents || []) {
           if (ag.orcaSessionId) sessionToBotName.set(ag.orcaSessionId.toLowerCase(), ownerName);
@@ -3748,6 +3929,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const wsById = new Map<string, (typeof wsList)[number]>();
     const wsByPath = new Map<string, (typeof wsList)[number]>();
     const wsByPsWorktreeId = new Map<string, (typeof wsList)[number]>();
+    canonicalBotNameByWorkspaceId.clear();
     for (const w of wsList) {
       wsById.set(w.id, w);
       const normWPath = normalizeFsPath(w.path);
@@ -3755,7 +3937,19 @@ export default function activate(orca: OrcaWorkerApi) {
       const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       if (ps?.worktreeId) wsByPsWorktreeId.set(ps.worktreeId, w);
       if (looksLikeBotHome(w.path, w.project, ps?.botHome)) {
-        botNamesSet.add(ps?.bot || w.name);
+        const canonicalBot = resolveCanonicalBotName({
+          psBot: ps?.bot,
+          displayName: ps?.displayName || w.name,
+          botJsonMeta: getBotJsonMetaCached(w.path || ps?.path),
+          botListById: botListMeta.byId,
+          botListNames: botListMeta.names,
+        });
+        if (canonicalBot) {
+          canonicalBotNameByWorkspaceId.set(w.id, canonicalBot);
+          botNamesSet.add(canonicalBot);
+        } else if (ps?.bot || w.name) {
+          botNamesSet.add(ps?.bot || w.name);
+        }
       }
     }
 
@@ -3834,10 +4028,11 @@ export default function activate(orca: OrcaWorkerApi) {
       const wPath = normWPath || normalizeFsPath(ps?.path);
       const isBot = looksLikeBotHome(w.path, w.project, ps?.botHome);
       if (isBot) botFolderWorkspaceIds.add(w.id);
+      const canonicalBot = isBot ? (canonicalBotNameByWorkspaceId.get(w.id) || null) : null;
       const displayName = isBot
-        ? (ps?.bot || ps?.displayName || w.name || 'Bot')
+        ? (canonicalBot || ps?.bot || ps?.displayName || w.name || 'Bot')
         : (w.name || w.branch || ps?.displayName || '工作区');
-      const botName = isBot ? displayName : (ps?.bot || null);
+      const botName = isBot ? (canonicalBot || displayName) : (ps?.bot || null);
       const projectName = w.project || ps?.repo || (isBot ? 'Bots' : '工作区');
 
       const hostAgents = agentsByWorkspace.get(w.id) || [];
@@ -4320,8 +4515,9 @@ export default function activate(orca: OrcaWorkerApi) {
         const isBot = matchedWs
           ? looksLikeBotHome(matchedWs.path, matchedWs.project, matchedPs?.botHome)
           : Boolean(matchedPs?.botHome || (oa.workspace && botNamesSet.has(oa.workspace)));
+        const canonicalBot = isBot && wsId ? (canonicalBotNameByWorkspaceId.get(wsId) || null) : null;
         const name = isBot
-          ? (matchedPs?.bot || matchedPs?.displayName || matchedWs?.name || oa.workspace || 'Bot')
+          ? (canonicalBot || matchedPs?.bot || matchedPs?.displayName || matchedWs?.name || oa.workspace || 'Bot')
           : (matchedWs?.name || matchedWs?.branch || matchedPs?.displayName || oa.workspace || '工作区');
         const projectName = matchedWs?.project || matchedPs?.repo || oa.repo || (isBot ? 'Bots' : '工作区');
         const matchedHostAgents = matchedWs ? (agentsByWorkspace.get(matchedWs.id) || []) : [];
@@ -4406,7 +4602,7 @@ export default function activate(orca: OrcaWorkerApi) {
       const normWPath = normalizeFsPath(w.path);
       const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       if (looksLikeBotHome(w.path, w.project, ps?.botHome)) {
-        const bName = ps?.bot || ps?.displayName || w.name || 'Bot';
+        const bName = canonicalBotNameByWorkspaceId.get(w.id) || ps?.bot || ps?.displayName || w.name || 'Bot';
         botWorkspaceInfo.set(bName, { wsId: w.id, project: w.project || ps?.repo || 'Bots' });
       }
     }
@@ -4616,7 +4812,7 @@ export default function activate(orca: OrcaWorkerApi) {
       const ps = (normWPath ? psByPath.get(normWPath) : undefined) || psById.get(w.id);
       const isBotWs = looksLikeBotHome(w.path, w.project, ps?.botHome);
       if (isBotWs && !entries.some((e) => e.workspaceId === w.id && e.isBot)) {
-        const displayName = ps?.bot || ps?.displayName || w.name || 'Bot';
+        const displayName = canonicalBotNameByWorkspaceId.get(w.id) || ps?.bot || ps?.displayName || w.name || 'Bot';
         entries.push({
           key: `${w.id}::home`,
           workspaceId: w.id,
@@ -5300,9 +5496,15 @@ export default function activate(orca: OrcaWorkerApi) {
     botName?: string | null,
     isBot = true,
     restorePanel = false,
-    isDispatchedWorker = false
-  ): Promise<{ ok: boolean; error?: string }> {
+    isDispatchedWorker = false,
+    meta?: {
+      worktreeTabCount?: number;
+      targetTitle?: string | null;
+      workspaceLabel?: string | null;
+    }
+  ): Promise<FocusResult> {
     let focused = false;
+    let focusedStepKind: FocusStep['kind'] | null = null;
     let lastError = '';
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
@@ -5357,8 +5559,14 @@ export default function activate(orca: OrcaWorkerApi) {
       return false;
     };
 
-    const trimmedBot = (botName || '').trim();
+    const rawBot = (botName || '').trim();
+    const mappedBot = workspaceId ? (canonicalBotNameByWorkspaceId.get(workspaceId) || '') : '';
+    const trimmedBot =
+      mappedBot && (!rawBot || (botListCache && botListCache.names.size > 0 && !botListCache.names.has(rawBot)))
+        ? mappedBot
+        : (rawBot || mappedBot);
     const rawSid = (sessionId || '').trim() || (isBot && !isDispatchedWorker && trimmedBot ? (latestBotHomeChatIds.get(trimmedBot) || '') : '');
+    const cleanSid = normalizeSessionUuid(rawSid);
     const plan = resolveFocusPlan({
       workspaceId,
       terminalId,
@@ -5372,12 +5580,15 @@ export default function activate(orca: OrcaWorkerApi) {
       if (focused) break;
       if (step.kind === 'terminal') {
         focused = await tryFocusTerminal(step.terminalId);
+        if (focused) focusedStepKind = 'terminal';
       } else if (step.kind === 'bot_chat') {
         focused = await tryFocusBotChat(step.botName, step.sessionId);
+        if (focused) focusedStepKind = 'bot_chat';
       } else if (step.kind === 'workspace') {
         try {
           await orca.host.call('workspace.open', { workspaceId: step.workspaceId });
           focused = true;
+          focusedStepKind = 'workspace';
         } catch (err) {
           lastError = err instanceof Error ? err.message : String(err);
         }
@@ -5389,6 +5600,7 @@ export default function activate(orca: OrcaWorkerApi) {
                 : step.workspaceId;
             await execFileAsync(bin, ['worktree', 'activate', '--worktree', activateSelector, '--json'], { timeout: 4500 });
             focused = true;
+            focusedStepKind = 'workspace';
           } catch (err) {
             lastError = err instanceof Error ? err.message : String(err);
           }
@@ -5396,11 +5608,24 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
 
-    if (focused) {
+    if (focused && focusedStepKind) {
+      let outcome: FocusResult = { ok: true, focusMode: 'exact' };
+      if (focusedStepKind === 'workspace' && cleanSid) {
+        const tabState = await inspectSessionTabStateInProfileDb(cleanSid);
+        const totalTabs = Math.max(meta?.worktreeTabCount || 0, tabState.groupTabCount || 0);
+        outcome = resolveFocusOutcome({
+          focusedStepKind,
+          hasTargetSessionId: true,
+          worktreeTabCount: totalTabs,
+          isActiveTab: tabState.isActiveTab,
+          targetTitle: meta?.targetTitle ? cleanSnippet(meta.targetTitle, 36) : null,
+          workspaceLabel: meta?.workspaceLabel || null,
+        });
+      }
       if (restorePanel) {
         await keepPanelOpen();
       }
-      return { ok: true };
+      return outcome;
     }
     return {
       ok: false,
@@ -5874,7 +6099,7 @@ export default function activate(orca: OrcaWorkerApi) {
     focusVerifyDone = true;
     reopenRequestedDuringFocus = false;
     focusInFlightCount++;
-    let res: { ok: boolean; error?: string };
+    let res: FocusResult;
     try {
       res = await focusEntry(
         p.workspaceId || entry?.workspaceId || '',
@@ -5883,7 +6108,12 @@ export default function activate(orca: OrcaWorkerApi) {
         p.botName || entry?.botName || null,
         entry ? entry.isBot : Boolean(p.botName && !p.isDispatchedWorker),
         false,
-        Boolean(entry?.isDispatchedWorker ?? p.isDispatchedWorker)
+        Boolean(entry?.isDispatchedWorker ?? p.isDispatchedWorker),
+        {
+          worktreeTabCount: entry?.worktreeTabCount,
+          targetTitle: entry?.title || null,
+          workspaceLabel: formatEntryWorkspaceLabel(entry),
+        }
       );
     } finally {
       focusInFlightCount = Math.max(0, focusInFlightCount - 1);
