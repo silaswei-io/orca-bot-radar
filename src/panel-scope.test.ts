@@ -136,6 +136,9 @@ interface HarnessOptions {
   initialStorage?: Record<string, string>;
   snapshot?: Record<string, unknown> | null;
   rpcHandler?: (method: string, data?: unknown) => unknown;
+  locale?: string;
+  navigatorLanguage?: string;
+  innerWidth?: number;
 }
 
 function createPanelHarness(opts: HarnessOptions = {}) {
@@ -166,21 +169,33 @@ function createPanelHarness(opts: HarnessOptions = {}) {
   reg('workspaceSplit', 'DIV', 'workspace-split open');
   reg('listShell', 'DIV', 'list-shell');
   reg('scopeSectionHead', 'DIV', 'section-head');
+  reg('scopeTabsGroup', 'DIV', 'scope-tabs');
   reg('tabScopeHome', 'BUTTON', 'scope-tab', { 'data-scope': 'home', 'aria-selected': 'false' });
+  reg('tabScopeHomeLabel', 'SPAN', 'scope-tab-label');
   reg('scopeHomeCount', 'SPAN', 'scope-tab-count');
   reg('scopeHomeDot', 'SPAN', 'scope-tab-dot hidden');
   reg('tabScopeSub', 'BUTTON', 'scope-tab active', { 'data-scope': 'sub', 'aria-selected': 'true' });
+  reg('tabScopeSubLabel', 'SPAN', 'scope-tab-label');
   reg('scopeSubCount', 'SPAN', 'scope-tab-count');
   reg('scopeSubDot', 'SPAN', 'scope-tab-dot hidden');
   reg('sortWrap', 'DIV', 'sort-wrap');
   const sortSelect = reg('sortSelect', 'SELECT', 'sort-select');
   sortSelect.value = 'default';
+  reg('sortOptDefault', 'OPTION');
+  reg('sortOptContext', 'OPTION');
+  reg('sortOptDuration', 'OPTION');
+  reg('filterStrip', 'DIV', 'filter-strip');
+  reg('kpiAllLabel', 'SPAN', 'kpi-label');
   reg('kpiAll', 'SPAN', 'kpi-num');
+  reg('kpiInterruptedLabel', 'SPAN', 'kpi-label');
   reg('kpiInterrupted', 'SPAN', 'kpi-num');
+  reg('kpiNeedsLabel', 'SPAN', 'kpi-label');
   reg('kpiNeeds', 'SPAN', 'kpi-num');
   reg('kpiWorkingLabel', 'SPAN', 'kpi-label');
   reg('kpiWorking', 'SPAN', 'kpi-num');
+  reg('kpiJustDoneLabel', 'SPAN', 'kpi-label');
   reg('kpiJustDone', 'SPAN', 'kpi-num');
+  reg('kpiClosableLabel', 'SPAN', 'kpi-label');
   reg('kpiClosable', 'SPAN', 'kpi-num');
   reg('subToolbar', 'DIV', 'sub-toolbar hidden');
   reg('botFilterScroll', 'DIV', 'bot-filter-scroll');
@@ -190,19 +205,48 @@ function createPanelHarness(opts: HarnessOptions = {}) {
   reg('btnAckAllDone', 'BUTTON', 'batch-action-btn primary');
   reg('btnBatchClose', 'BUTTON', 'batch-action-btn danger');
   reg('treeContent', 'DIV', 'tree-content');
+  reg('emptyLoadingText', 'DIV', 'empty');
   reg('sideInspector', 'ASIDE', 'side-inspector');
   reg('settingsShell', 'DIV', 'settings-shell');
+  reg('settingsHeadTitle', 'SPAN');
   reg('btnSettingsBack', 'BUTTON', 'mini-btn');
+  reg('settingsCardLangTitle', 'SPAN');
+  reg('lblLanguage', 'LABEL');
+  const setLanguage = reg('setLanguage', 'SELECT');
+  setLanguage.value = 'auto';
+  reg('langOptAuto', 'OPTION');
+  reg('descLanguage', 'DIV');
+  reg('settingsVerCardTitle', 'SPAN');
   reg('setCurrentVer', 'SPAN');
   reg('setSourceTag', 'SPAN');
   reg('updateBadge', 'SPAN');
   reg('updateSummary', 'DIV');
   reg('updateMeta', 'DIV');
   reg('approveBox', 'DIV');
+  reg('approveReason', 'SPAN');
   reg('approveCmd', 'CODE');
+  reg('btnCopyApprove', 'BUTTON');
   reg('btnCheckUpdate', 'BUTTON');
   reg('btnRunUpdate', 'BUTTON');
+  reg('settingsCardNotifyTitle', 'SPAN');
+  reg('lblNotifyNeeds', 'SPAN');
+  reg('descNotifyNeeds', 'SPAN');
+  reg('lblNotifyDone', 'SPAN');
+  reg('descNotifyDone', 'SPAN');
+  reg('descNotifyTip', 'DIV');
+  reg('lblOnlyBots', 'SPAN');
+  reg('descOnlyBots', 'SPAN');
+  reg('settingsCardSyncTitle', 'SPAN');
+  reg('lblPollInterval', 'LABEL');
+  reg('lblWarnK', 'LABEL');
+  reg('lblHighK', 'LABEL');
+  reg('lblCliPath', 'LABEL');
+  reg('btnResetSettings', 'BUTTON');
   reg('btnSaveSettings', 'BUTTON');
+  reg('settingsCardMaintTitle', 'SPAN');
+  reg('descMaint', 'DIV');
+  reg('btnClearDismissed', 'BUTTON');
+  reg('btnClearIgnored', 'BUTTON');
   reg('setNotifyNeeds', 'INPUT');
   reg('setNotifyDone', 'INPUT');
   reg('setOnlyBots', 'INPUT');
@@ -220,6 +264,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
   reg('modalHomeSection', 'DIV', 'modal-section');
   reg('chkCleanHomes', 'INPUT');
   reg('modalHomeTitle', 'SPAN');
+  reg('modalHomeDesc', 'DIV');
   reg('modalHomeBotChips', 'DIV');
   reg('btnCancelBatchModal', 'BUTTON');
   reg('btnConfirmBatchModal', 'BUTTON');
@@ -261,7 +306,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
   const winListeners = new Map<string, Array<(ev: unknown) => void>>();
   let currentSelectionText = '';
   const windowMock: Record<string, unknown> = {
-    innerWidth: 320,
+    innerWidth: opts.innerWidth ?? 320,
     innerHeight: 720,
     getSelection: () => ({ toString: () => currentSelectionText }),
     addEventListener: (type: string, fn: (ev: unknown) => void) => {
@@ -271,6 +316,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
     },
     matchMedia: () => ({ matches: false, addEventListener: () => {} }),
     orca: {
+      locale: opts.locale !== undefined ? opts.locale : 'zh-CN',
       plugin: {
         request: async (method: string, data?: unknown) => {
           rpcCalls.push({ method, data });
@@ -305,7 +351,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       return 0;
     },
     cancelAnimationFrame: () => {},
-    navigator: {},
+    navigator: opts.navigatorLanguage !== undefined ? { language: opts.navigatorLanguage } : {},
     console,
     Date,
     Math,
@@ -411,11 +457,12 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.14',
+    version: '2.18.0',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
     settings: {
+      language: 'auto',
       notifyOnNeedsYou: false,
       notifyOnDone: false,
       onlyBotsDefault: false,
@@ -669,17 +716,17 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.14', () => {
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.18.0', () => {
   assert.equal(MANIFEST_JSON.id, 'bot-radar');
-  assert.equal(MANIFEST_JSON.name, 'Bot Radar');
-  assert.equal(MANIFEST_JSON.contributes.panels[0].title, 'Bot Radar');
+  assert.equal(MANIFEST_JSON.name, 'Bot 任务台 · Bot Deck');
+  assert.equal(MANIFEST_JSON.contributes.panels[0].title, 'Bot 任务台');
   assert.equal(typeof MANIFEST_JSON.contributes.panels[0].icon?.path, 'string');
   assert.match(MANIFEST_JSON.contributes.panels[0].icon.path, /^M/);
   assert.equal(MANIFEST_JSON.contributes.statusBarItems[0].icon, 'activity');
-  assert.equal(MANIFEST_JSON.version, '2.17.14');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.14';/);
-  assert.match(PANEL_HTML, /<title>Bot Radar<\/title>/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.14</);
+  assert.equal(MANIFEST_JSON.version, '2.18.0');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.18\.0';/);
+  assert.match(PANEL_HTML, /<title>Bot 任务台 · Bot Deck<\/title>/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.18\.0</);
   assert.match(
     PANEL_HTML,
     /\.toast\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s
@@ -1650,7 +1697,7 @@ test('v2.17.11 Stale Task UI: stale_task_blocked shows 残留任务阻断 + conc
   for (const mode of ['hover', 'side'] as const) {
     const detailHtml: string = h.api.buildEntryDetailHtml(staleBlockedEntry, mode);
     assert.match(detailHtml, /class="detail-stale-box"/);
-    assert.match(detailHtml, /存在 1 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台。/);
+    assert.match(detailHtml, /存在 1 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出任务台。/);
     assert.doesNotMatch(detailHtml, /copyRecoveryCmd|复制恢复命令|orca orchestration run-use|detail-stale-cmd|run_9762fe8f72a3|task_d762c0565e6a/);
     assert.match(detailHtml, /detail-stats-primary/);
     assert.match(detailHtml, />3 轮<\/span>/);
@@ -3687,7 +3734,7 @@ test('v2.17.11 removeStale interaction: in-flight disabled 删除中... + double
   await firstClick;
   assert.equal(hHidden.elements.get('kpiInterrupted')!.textContent, '0');
   assert.equal(hHidden.elements.get('kpiAll')!.textContent, '0');
-  assert.equal(hHidden.elements.get('toast')!.textContent, '已从工作台移除');
+  assert.equal(hHidden.elements.get('toast')!.textContent, '已从任务台移除');
   assert.equal(hHidden.api.getState().removingStaleKeys.size, 0);
 
   // 2. mode === 'closed' -> toast '已关闭' & refreshes KPI to 0

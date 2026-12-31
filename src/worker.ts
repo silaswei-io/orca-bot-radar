@@ -193,7 +193,30 @@ export interface RadarEntry {
   justCompacted?: boolean;
 }
 
+export type UiLang = 'zh' | 'en';
+export type LanguagePreference = 'auto' | 'zh' | 'en';
+
+export function normalizeLanguagePreference(raw: unknown): LanguagePreference {
+  const v = String(raw || '').trim().toLowerCase();
+  if (v === 'zh' || v === 'en' || v === 'auto') return v;
+  return 'auto';
+}
+
+export function resolveEffectiveLanguage(
+  preference: unknown,
+  hostLocale?: string | null
+): UiLang {
+  const pref = normalizeLanguagePreference(preference);
+  if (pref === 'zh') return 'zh';
+  if (pref === 'en') return 'en';
+  const loc = String(hostLocale || '').trim().toLowerCase();
+  return loc.startsWith('zh') ? 'zh' : 'en';
+}
+
+export const HOST_LOCALE_STORAGE_KEY = 'botRadar.hostLocale.v1';
+
 export interface RadarSettings {
+  language: LanguagePreference;
   notifyOnNeedsYou: boolean;
   notifyOnDone: boolean;
   onlyBotsDefault: boolean;
@@ -206,6 +229,7 @@ export interface RadarSettings {
 export interface RadarSnapshot {
   version: string;
   updatedAt: number;
+  hostLocale?: string;
   counts: {
     interrupted: number;
     needsYou: number;
@@ -438,10 +462,12 @@ export async function executeRemoveStaleAction(params: {
   payloadBotName?: string | null;
   hiddenStaleMap: HiddenStaleMap;
   now?: number;
+  lang?: UiLang;
   tryNativeClose?: (botName: string, sessionId: string) => Promise<{ closed: boolean; focusShifted?: boolean }>;
   onClosed?: (key: string, sessionId: string | null) => void;
   onSaveHiddenStale: () => Promise<void>;
 }): Promise<{ ok: boolean; mode?: 'closed' | 'hidden'; focusShifted?: boolean; error?: string }> {
+  const lang: UiLang = params.lang === 'en' ? 'en' : 'zh';
   const now = typeof params.now === 'number' && Number.isFinite(params.now) && params.now > 0
     ? params.now
     : Date.now();
@@ -465,7 +491,13 @@ export async function executeRemoveStaleAction(params: {
     target.itemStatus === 'needs_you' ||
     target.itemStatus === 'waiting'
   ) {
-    return { ok: false, error: '该对话当前正在运行或待确认，已取消删除' };
+    return {
+      ok: false,
+      error:
+        lang === 'en'
+          ? 'This chat is currently active or awaiting confirmation; removal cancelled'
+          : '该对话当前正在运行或待确认，已取消删除',
+    };
   }
 
   const cleanSid = normalizeSessionUuid(target.sessionId || params.payloadSessionId || null);
@@ -813,7 +845,9 @@ export function detectInterruptReason(params: {
   rawLastMessage?: string | null;
   prompt?: string | null;
   isHome?: boolean;
+  lang?: UiLang;
 }): string | null {
+  const lang: UiLang = params.lang === 'en' ? 'en' : 'zh';
   const s = (params.rawState || '').toLowerCase();
   if (s === 'working' || s === 'running' || s === 'blocked' || s === 'waiting' || s === 'permission') {
     return null;
@@ -821,9 +855,9 @@ export function detectInterruptReason(params: {
   const out = (params.outcome || '').toLowerCase();
   // Structured turn outcomes take sole authority — zero prose-text keyword regexes
   if (out === 'cancellation' || out === 'cancelled' || out === 'canceled') return null;
-  if (out === 'failure') return '执行失败';
-  if (out === 'interruption') return '会话中断';
-  if (params.interrupted) return '会话异常中断';
+  if (out === 'failure') return lang === 'en' ? 'Execution failed' : '执行失败';
+  if (out === 'interruption') return lang === 'en' ? 'Session interrupted' : '会话中断';
+  if (params.interrupted) return lang === 'en' ? 'Session interrupted unexpectedly' : '会话异常中断';
   if (out === 'success') return null;
 
   // Intentional silent finish (e.g. multi-bot reply ending with NO_REPLY) is not an empty-reply interruption
@@ -834,7 +868,7 @@ export function detectInterruptReason(params: {
   const msg = (params.lastMessage || '').trim();
   const p = (params.prompt || '').trim();
   if (!params.isHome && s === 'done' && !msg && p && p !== 'Getting set up') {
-    return '无回复异常中断';
+    return lang === 'en' ? 'Interrupted with no reply' : '无回复异常中断';
   }
   return null;
 }
@@ -872,13 +906,13 @@ function resolveOrcaCli(customPath: string): string | null {
   return process.platform === 'win32' ? 'orca.exe' : 'orca';
 }
 
-function cleanHumanPrompt(text: string | null | undefined, maxLen = 140): string {
+function cleanHumanPrompt(text: string | null | undefined, maxLen = 140, lang: UiLang = 'zh'): string {
   if (!text) return '';
   // Strip any system/orca metadata blocks or leading tags if present
   const stripped = text
     .replace(/\[(?:Orca|Your MEMORY\.md)[^\]]*\][\s\S]*?>>>\s*/g, '')
     .replace(/\[(?:Orca|Your MEMORY\.md)[^\]]*\]\s*/g, '')
-    .replace(/\[Image #\d+\]\s*/g, '[图片] ')
+    .replace(/\[Image #\d+\]\s*/g, lang === 'en' ? '[Image] ' : '[图片] ')
     .trim();
   if (
     !stripped ||
@@ -2363,7 +2397,7 @@ export function formatEntryWorkspaceLabel(entry?: {
   }
   const proj = (entry.project || '').trim();
   const name = (entry.name || '').trim();
-  if (proj && name && proj !== name && proj !== '工作区' && proj !== 'Bots') {
+  if (proj && name && proj !== name && proj !== '工作区' && proj !== 'Workspace' && proj !== 'Bots') {
     return `${proj} · ${name}`;
   }
   return name || proj || null;
@@ -2452,7 +2486,8 @@ const LIVE_RAW_STATES = new Set(['working', 'running', 'blocked', 'waiting', 'pe
  * Separates one-shot active Waits (`once != null`) from recurring chat-bound automations (`once == null`).
  */
 export function parseSessionAutomationsMap(
-  automations: readonly unknown[] | null | undefined
+  automations: readonly unknown[] | null | undefined,
+  lang: UiLang = 'zh'
 ): Map<string, SessionAutomationBinding> {
   const bySid = new Map<string, SessionAutomationBinding>();
   if (!Array.isArray(automations) || automations.length === 0) return bySid;
@@ -2489,7 +2524,11 @@ export function parseSessionAutomationsMap(
 
     const item: ScheduledWaitItem = {
       id,
-      name: name || (isOnceWait ? '定时等待任务' : '自动化任务'),
+      name:
+        name ||
+        (isOnceWait
+          ? (lang === 'en' ? 'Scheduled Wait' : '定时等待任务')
+          : (lang === 'en' ? 'Automation' : '自动化任务')),
       kind: isOnceWait ? 'once_wait' : 'recurring',
       triggerAt,
       rrule,
@@ -2580,41 +2619,94 @@ export function evaluateEntryCloseGuard(
     waitName?: string | null;
     staleBlockedTasks?: readonly StaleOrchestrationTask[] | null;
   },
-  options?: { allowInterrupted?: boolean }
+  options?: { allowInterrupted?: boolean; lang?: UiLang }
 ): EntryCloseGuardResult {
+  const lang: UiLang = options?.lang === 'en' ? 'en' : 'zh';
   if (entry.isHome) {
-    return { allowed: false, reason: '这是 Bot 主入口（Home Chat），请使用「清空」重置主会话' };
+    return {
+      allowed: false,
+      reason:
+        lang === 'en'
+          ? 'This is a Bot Home Chat; use Reset to clear context instead'
+          : '这是 Bot 主入口（Home Chat），请使用「清空」重置主会话',
+    };
   }
   if (entry.waitingOnChildren || entry.hasPendingDecisionGate) {
-    return { allowed: false, reason: '该对话仍在等待子任务回流或决策审批，已禁止关闭' };
+    return {
+      allowed: false,
+      reason:
+        lang === 'en'
+          ? 'This chat is waiting on child tasks or a pending decision gate'
+          : '该对话仍在等待子任务回流或决策审批，已禁止关闭',
+    };
   }
   if (entry.hasActiveWait || entry.bucket === 'scheduled_wait') {
-    const label = entry.waitName ? `（${entry.waitName}）` : '';
-    return { allowed: false, reason: `该对话存在启用中的定时等待任务${label}，已禁止关闭` };
+    const label = entry.waitName ? (lang === 'en' ? ` (${entry.waitName})` : `（${entry.waitName}）`) : '';
+    return {
+      allowed: false,
+      reason:
+        lang === 'en'
+          ? `This chat has an active scheduled wait${label} and cannot be closed`
+          : `该对话存在启用中的定时等待任务${label}，已禁止关闭`,
+    };
   }
   if (entry.hasEnabledAutomation || entry.bucket === 'automation_bound') {
-    return { allowed: false, reason: '该对话绑定了启用中的 Orca 自动化任务，已禁止关闭' };
+    return {
+      allowed: false,
+      reason:
+        lang === 'en'
+          ? 'This chat is bound to an enabled Orca automation and cannot be closed'
+          : '该对话绑定了启用中的 Orca 自动化任务，已禁止关闭',
+    };
   }
   if (entry.itemStatus === 'needs_you' || entry.itemStatus === 'waiting') {
-    return { allowed: false, reason: '该对话关联未完成的待办/Item，请先处理后再关闭' };
+    return {
+      allowed: false,
+      reason:
+        lang === 'en'
+          ? 'This chat is linked to an open Item; resolve it before closing'
+          : '该对话关联未完成的待办/Item，请先处理后再关闭',
+    };
   }
   const normRaw = (entry.rawState || '').trim().toLowerCase();
   if (normRaw && LIVE_RAW_STATES.has(normRaw)) {
-    return { allowed: false, reason: '该对话当前正在运行或等待确认，已禁止关闭' };
+    return {
+      allowed: false,
+      reason:
+        lang === 'en'
+          ? 'This chat is currently active or awaiting confirmation'
+          : '该对话当前正在运行或等待确认，已禁止关闭',
+    };
   }
   if (entry.bucket === 'stale_task_blocked' || (Array.isArray(entry.staleBlockedTasks) && entry.staleBlockedTasks.length > 0)) {
     const count = entry.staleBlockedTasks?.length || 0;
+    if (lang === 'en') {
+      const prefix =
+        count > 0
+          ? `${count} stale stopped-worker task${count === 1 ? '' : 's'} blocking close`
+          : 'Stale stopped-worker tasks blocking close';
+      return {
+        allowed: false,
+        reason: `${prefix}; cancel inside the chat or click Remove to hide from Bot Deck`,
+      };
+    }
     const prefix = count > 0 ? `该对话存在 ${count} 条已停 Worker 残留任务阻断关闭` : '该对话存在已停 Worker 残留任务阻断关闭';
     return {
       allowed: false,
-      reason: `${prefix}；可在对话内让 Bot 取消，或点击「删除」直接移出工作台`,
+      reason: `${prefix}；可在对话内让 Bot 取消，或点击「删除」直接移出任务台`,
     };
   }
   const allowInterrupted = options?.allowInterrupted ?? true;
   const allowedBucket =
     entry.bucket === 'closable' || (allowInterrupted && entry.bucket === 'interrupted');
   if (!allowedBucket) {
-    return { allowed: false, reason: '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）' };
+    return {
+      allowed: false,
+      reason:
+        lang === 'en'
+          ? 'This chat cannot be closed right now (active, waiting, needs confirmation, or Home Chat)'
+          : '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）',
+    };
   }
   return { allowed: true };
 }
@@ -2746,8 +2838,10 @@ export function sanitizeOrcaCallerIdentityEnv(env: NodeJS.ProcessEnv = process.e
  */
 export function formatStructuredCloseBlockersReason(
   activeBlockers: readonly string[],
-  staleTasks?: readonly StaleOrchestrationTask[] | null
+  staleTasks?: readonly StaleOrchestrationTask[] | null,
+  lang: UiLang = 'zh'
 ): string {
+  const isEn = lang === 'en';
   const labels: string[] = [];
   const pushUnique = (label: string) => {
     if (!labels.includes(label)) labels.push(label);
@@ -2757,49 +2851,53 @@ export function formatStructuredCloseBlockersReason(
     const code = (raw || '').trim();
     if (!code) continue;
     if (code === 'pinned_tab') {
-      pushUnique('标签已固定（Pinned），请先取消固定');
+      pushUnique(isEn ? 'tab is pinned (unpin first)' : '标签已固定（Pinned），请先取消固定');
     } else if (code === 'live_turn_open') {
-      pushUnique('仍有进行中的回复轮次');
+      pushUnique(isEn ? 'an active turn is still running' : '仍有进行中的回复轮次');
     } else if (code === 'open_bot_item') {
-      pushUnique('关联未完成的待办/Item');
+      pushUnique(isEn ? 'linked to an open Item' : '关联未完成的待办/Item');
     } else if (code === 'unread_mail') {
-      pushUnique('存在未读的跨 Bot 消息');
+      pushUnique(isEn ? 'has unread cross-Bot mail' : '存在未读的跨 Bot 消息');
     } else if (code === 'awaiting_bot_request') {
-      pushUnique('存在等待答复的跨 Bot 请求');
+      pushUnique(isEn ? 'has an awaiting Bot request' : '存在等待答复的跨 Bot 请求');
     } else if (code === 'open_bot_request') {
-      pushUnique('存在尚未收回的对外 Bot 请求');
+      pushUnique(isEn ? 'has an open outbound Bot request' : '存在尚未收回的对外 Bot 请求');
     } else if (code === 'active_scheduled_wait') {
-      pushUnique('存在启用中的定时等待任务');
+      pushUnique(isEn ? 'has an active scheduled wait' : '存在启用中的定时等待任务');
     } else if (code === 'automation_chat') {
-      pushUnique('绑定了启用中的 Orca 自动化任务');
+      pushUnique(isEn ? 'bound to an enabled Orca automation' : '绑定了启用中的 Orca 自动化任务');
     } else if (code === 'pending_question_thread') {
-      pushUnique('存在待回复的提问线程');
+      pushUnique(isEn ? 'has an unanswered question thread' : '存在待回复的提问线程');
     } else if (code === 'pending_decision_gate') {
-      pushUnique('存在待决决策门（Decision Gate）');
+      pushUnique(isEn ? 'has a pending Decision Gate' : '存在待决决策门（Decision Gate）');
     } else if (code === 'active_dispatch') {
-      pushUnique('存在运行中的 Worker 调度');
+      pushUnique(isEn ? 'has a running worker dispatch' : '存在运行中的 Worker 调度');
     } else if (code === 'unreleased_worker') {
-      pushUnique('存在尚未释放的 Worker 终端');
+      pushUnique(isEn ? 'has an unreleased worker terminal' : '存在尚未释放的 Worker 终端');
     } else if (code === 'active_remote_dispatch') {
-      pushUnique('存在运行中的远端 Worker 调度');
+      pushUnique(isEn ? 'has a running remote worker dispatch' : '存在运行中的远端 Worker 调度');
     } else if (code === 'reserved_remote_placement') {
-      pushUnique('存在远端预留中的调度资源');
+      pushUnique(isEn ? 'has reserved remote dispatch resources' : '存在远端预留中的调度资源');
     } else if (code === 'open_remote_question') {
-      pushUnique('存在未结束的远端提问');
+      pushUnique(isEn ? 'has an open remote question' : '存在未结束的远端提问');
     } else if (code.startsWith('task_dispatched:')) {
-      pushUnique('存在已派发未结束的编排任务');
+      pushUnique(isEn ? 'has an unsettled dispatched task' : '存在已派发未结束的编排任务');
     } else if (code.startsWith('open_task:')) {
-      pushUnique('存在未结束的编排任务');
+      pushUnique(isEn ? 'has an open orchestration task' : '存在未结束的编排任务');
     }
   }
 
   if (labels.length > 0) {
-    return `该对话${labels.join('、')}，暂不可关闭`;
+    return isEn
+      ? `Cannot close chat: ${labels.join('; ')}`
+      : `该对话${labels.join('、')}，暂不可关闭`;
   }
   if (Array.isArray(staleTasks) && staleTasks.length > 0) {
-    return `该对话存在 ${staleTasks.length} 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台`;
+    return isEn
+      ? `${staleTasks.length} stale stopped-worker task${staleTasks.length === 1 ? '' : 's'} blocking close; cancel inside the chat or click Remove to hide from Bot Deck`
+      : `该对话存在 ${staleTasks.length} 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出任务台`;
   }
-  return 'Orca 保护策略阻止关闭该对话';
+  return isEn ? 'Orca protection policy blocked closing this chat' : 'Orca 保护策略阻止关闭该对话';
 }
 
 /**
@@ -2808,23 +2906,44 @@ export function formatStructuredCloseBlockersReason(
  * structured error code) ONLY AFTER structured DB inspection reports zero blockers and zero
  * stale tasks. NEVER used for flow control, retries, remediation, or state classification.
  */
-export function translateBotChatCloseReason(reason: string | null | undefined): string {
+export function translateBotChatCloseReason(reason: string | null | undefined, lang: UiLang = 'zh'): string {
+  const isEn = lang === 'en';
   const r = (reason || '').trim();
-  if (!r) return 'Orca 保护策略阻止关闭该对话';
-  if (/home chat/i.test(r)) return '这是 Bot 主入口（Home Chat），不可关闭';
-  if (/asking from/i.test(r)) return '当前正从该对话发起请求，不可关闭';
+  if (!r) return isEn ? 'Orca protection policy blocked closing this chat' : 'Orca 保护策略阻止关闭该对话';
+  if (/home chat/i.test(r)) {
+    return isEn ? 'This is a Bot Home Chat and cannot be closed' : '这是 Bot 主入口（Home Chat），不可关闭';
+  }
+  if (/asking from/i.test(r)) {
+    return isEn ? 'Cannot close while initiating a request from this chat' : '当前正从该对话发起请求，不可关闭';
+  }
   if (/looking at|someone is viewing|currently viewing/i.test(r)) {
-    return '当前正停留在该对话标签中，请先切到其他标签再关闭';
+    return isEn
+      ? 'This tab is currently active; switch to another tab first'
+      : '当前正停留在该对话标签中，请先切到其他标签再关闭';
   }
-  if (/slack|linear|github|another app|external/i.test(r)) return '该对话绑定了外部应用会话，不可关闭';
-  if (/group/i.test(r)) return '群聊会话不可通过此处关闭';
-  if (/teammate/i.test(r)) return '其他成员的会话不可关闭';
-  if (/has no chat|not found/i.test(r)) return '该对话不属于该 Bot 的聊天列表（可能已归档或属于独立工作区）';
-  if (/work to continue after a restart/i.test(r)) return '该对话含重启待续任务，暂不可关闭';
+  if (/slack|linear|github|another app|external/i.test(r)) {
+    return isEn ? 'This chat is bound to an external integration and cannot be closed' : '该对话绑定了外部应用会话，不可关闭';
+  }
+  if (/group/i.test(r)) {
+    return isEn ? 'Group chats cannot be closed here' : '群聊会话不可通过此处关闭';
+  }
+  if (/teammate/i.test(r)) {
+    return isEn ? 'Another member’s chat cannot be closed' : '其他成员的会话不可关闭';
+  }
+  if (/has no chat|not found/i.test(r)) {
+    return isEn
+      ? 'Chat not found in this Bot’s list (may be archived or in a standalone workspace)'
+      : '该对话不属于该 Bot 的聊天列表（可能已归档或属于独立工作区）';
+  }
+  if (/work to continue after a restart/i.test(r)) {
+    return isEn ? 'This chat has pending work to resume after restart' : '该对话含重启待续任务，暂不可关闭';
+  }
   if (/changed while it was being closed|cannot tell yet|could not close/i.test(r)) {
-    return '对话状态正在变化，请稍后重试关闭';
+    return isEn ? 'Chat state changed while closing; please retry' : '对话状态正在变化，请稍后重试关闭';
   }
-  return 'Orca 保护策略阻止关闭该对话（请检查会话状态或进入标签手动关闭）';
+  return isEn
+    ? 'Orca protection policy blocked closing this chat (check chat state or close manually)'
+    : 'Orca 保护策略阻止关闭该对话（请检查会话状态或进入标签手动关闭）';
 }
 
 /**
@@ -2846,6 +2965,7 @@ export async function closeBotChatsNative(
   options?: {
     dbDir?: string;
     env?: NodeJS.ProcessEnv;
+    lang?: UiLang;
     automationsBySid?: ReadonlyMap<string, SessionAutomationBinding> | null;
     runCli?: (args: string[], timeoutMs?: number, env?: NodeJS.ProcessEnv) => Promise<{ stdout: string }>;
     sleepMs?: (ms: number) => Promise<void>;
@@ -2859,6 +2979,8 @@ export async function closeBotChatsNative(
   staleBlockedTasksBySid: Map<string, StaleOrchestrationTask[]>;
   error?: string;
 }> {
+  const lang: UiLang = options?.lang === 'en' ? 'en' : 'zh';
+  const isEn = lang === 'en';
   const cleanSids = Array.from(
     new Set(sessionIds.map((s) => normalizeSessionUuid(s)).filter((s): s is string => Boolean(s)))
   );
@@ -2874,7 +2996,7 @@ export async function closeBotChatsNative(
       focusShifted: false,
       initialRefusals,
       staleBlockedTasksBySid,
-      error: '缺少 Bot 名称或会话 ID',
+      error: isEn ? 'Missing Bot name or session ID' : '缺少 Bot 名称或会话 ID',
     };
   }
 
@@ -2905,14 +3027,14 @@ export async function closeBotChatsNative(
         10000,
         cleanEnv
       );
-      const parsed = parseBotChatsCloseOutput(stdout, chunk);
+      const parsed = parseBotChatsCloseOutput(stdout, chunk, lang);
       const unsupported = !parsed.ok && Boolean(parsed.errorCode && UNSUPPORTED_CMD_CODES.has(parsed.errorCode));
       return { parsed, unsupported, rawError: parsed.errorMessage };
     } catch (err) {
       const e = err as { stdout?: string; stderr?: string; message?: string };
       const stdout = (e.stdout || '').trim();
       if (stdout.startsWith('{')) {
-        const parsed = parseBotChatsCloseOutput(stdout, chunk);
+        const parsed = parseBotChatsCloseOutput(stdout, chunk, lang);
         const unsupported = !parsed.ok && Boolean(parsed.errorCode && UNSUPPORTED_CMD_CODES.has(parsed.errorCode));
         return { parsed, unsupported, rawError: parsed.errorMessage };
       }
@@ -2937,11 +3059,11 @@ export async function closeBotChatsNative(
       };
     }
     if (!res.parsed) {
-      for (const sid of chunk) refused.set(sid, res.rawError || '执行 orca bot chats close 失败');
+      for (const sid of chunk) refused.set(sid, res.rawError || (isEn ? 'Failed to run orca bot chats close' : '执行 orca bot chats close 失败'));
       continue;
     }
     if (!res.parsed.ok && res.parsed.closedIds.size === 0 && res.parsed.refused.size === 0) {
-      for (const sid of chunk) refused.set(sid, res.parsed.errorMessage || '关闭失败');
+      for (const sid of chunk) refused.set(sid, res.parsed.errorMessage || (isEn ? 'Close failed' : '关闭失败'));
       continue;
     }
     for (const id of res.parsed.closedIds) closedIds.add(id);
@@ -2964,14 +3086,14 @@ export async function closeBotChatsNative(
       mergedBlockers.push('automation_chat');
     }
     if (mergedBlockers.length > 0) {
-      refused.set(sid, formatStructuredCloseBlockersReason(mergedBlockers));
+      refused.set(sid, formatStructuredCloseBlockersReason(mergedBlockers, undefined, lang));
     } else if (check.hasStaleBlockedTasks) {
       staleBlockedTasksBySid.set(sid, check.staleTasks);
-      refused.set(sid, formatStructuredCloseBlockersReason([], check.staleTasks));
+      refused.set(sid, formatStructuredCloseBlockersReason([], check.staleTasks, lang));
     } else if (check.isActiveTab) {
       activeTabRetryIds.push(sid);
     } else {
-      refused.set(sid, translateBotChatCloseReason(rawReason));
+      refused.set(sid, translateBotChatCloseReason(rawReason, lang));
     }
   }
 
@@ -3005,24 +3127,39 @@ export async function closeBotChatsNative(
           initialRefusals.set(id, reason);
           const postCheck = await inspectSessionStaleCloseBlockers(id, options?.dbDir);
           if (postCheck.activeBlockers.length > 0) {
-            refused.set(id, formatStructuredCloseBlockersReason(postCheck.activeBlockers));
+            refused.set(id, formatStructuredCloseBlockersReason(postCheck.activeBlockers, undefined, lang));
           } else if (postCheck.hasStaleBlockedTasks) {
             staleBlockedTasksBySid.set(id, postCheck.staleTasks);
-            refused.set(id, formatStructuredCloseBlockersReason([], postCheck.staleTasks));
+            refused.set(id, formatStructuredCloseBlockersReason([], postCheck.staleTasks, lang));
           } else if (postCheck.isActiveTab) {
-            refused.set(id, '当前正停留在该对话标签中，请先切到其他标签再关闭');
+            refused.set(
+              id,
+              isEn
+                ? 'This tab is currently active; switch to another tab first'
+                : '当前正停留在该对话标签中，请先切到其他标签再关闭'
+            );
           } else {
-            refused.set(id, translateBotChatCloseReason(reason));
+            refused.set(id, translateBotChatCloseReason(reason, lang));
           }
         }
       } else {
         for (const id of activeTabRetryIds) {
-          refused.set(id, '当前正停留在该对话标签中，切走后再试');
+          refused.set(
+            id,
+            isEn
+              ? 'This tab is currently active; switch away and retry'
+              : '当前正停留在该对话标签中，切走后再试'
+          );
         }
       }
     } else {
       for (const id of activeTabRetryIds) {
-        refused.set(id, '当前正停留在该对话标签中，请先切到其他标签再关闭');
+        refused.set(
+          id,
+          isEn
+            ? 'This tab is currently active; switch to another tab first'
+            : '当前正停留在该对话标签中，请先切到其他标签再关闭'
+        );
       }
     }
   }
@@ -3039,7 +3176,8 @@ export async function closeBotChatsNative(
 
 export function parseBotChatsCloseOutput(
   stdout: string,
-  requestedSids: string[]
+  requestedSids: string[],
+  lang: UiLang = 'zh'
 ): {
   ok: boolean;
   closedIds: Set<string>;
@@ -3047,6 +3185,7 @@ export function parseBotChatsCloseOutput(
   errorCode?: string;
   errorMessage?: string;
 } {
+  const isEn = lang === 'en';
   const closedIds = new Set<string>();
   const refused = new Map<string, string>();
   try {
@@ -3068,7 +3207,7 @@ export function parseBotChatsCloseOutput(
         closedIds,
         refused,
         errorCode: typeof parsed?.error?.code === 'string' ? parsed.error.code.trim().toLowerCase() : undefined,
-        errorMessage: parsed?.error?.message || 'orca bot chats close 返回失败',
+        errorMessage: parsed?.error?.message || (isEn ? 'orca bot chats close failed' : 'orca bot chats close 返回失败'),
       };
     }
     const rows = Array.isArray(parsed.result?.chats) ? parsed.result.chats : [];
@@ -3087,7 +3226,7 @@ export function parseBotChatsCloseOutput(
     if (rows.length === 0 && requestedSids.length > 0) {
       for (const sid of requestedSids) {
         const norm = normalizeSessionUuid(sid);
-        if (norm) refused.set(norm, 'Orca 未返回关闭确认');
+        if (norm) refused.set(norm, isEn ? 'Orca did not return close confirmation' : 'Orca 未返回关闭确认');
       }
     }
     return { ok: true, closedIds, refused };
@@ -3099,6 +3238,124 @@ export function parseBotChatsCloseOutput(
       errorMessage: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+export function formatNotificationPayload(
+  kind: 'interrupted' | 'needs_you' | 'just_done',
+  entry: Pick<RadarEntry, 'name' | 'title' | 'lastMessage' | 'interruptReason'>,
+  lang: UiLang = 'zh'
+): { title: string; body: string } {
+  const isEn = lang === 'en';
+  if (kind === 'interrupted') {
+    return isEn
+      ? {
+          title: `⚠️ ${entry.name} interrupted`,
+          body: `${entry.interruptReason || 'Model/session error'}: ${entry.lastMessage || entry.title}`,
+        }
+      : {
+          title: `⚠️ ${entry.name} 异常中断`,
+          body: `${entry.interruptReason || '模型/会话异常'}：${entry.lastMessage || entry.title}`,
+        };
+  }
+  if (kind === 'needs_you') {
+    return isEn
+      ? {
+          title: `🤖 ${entry.name} needs your attention`,
+          body: entry.lastMessage || entry.title || 'Waiting for your confirmation or approval',
+        }
+      : {
+          title: `🤖 ${entry.name} 需要你确认`,
+          body: entry.lastMessage || entry.title || '等待你的确认或授权',
+        };
+  }
+  return isEn
+    ? {
+        title: `✅ ${entry.name} finished a task`,
+        body: entry.lastMessage || entry.title || 'Your active task just finished; open to inspect',
+      }
+    : {
+        title: `✅ ${entry.name} 任务刚完成`,
+        body: entry.lastMessage || entry.title || '上次进行中的任务已转为完成，点击查看结果',
+      };
+}
+
+export function formatStatusBarPayload(
+  snapshot: Pick<RadarSnapshot, 'counts' | 'entries'>,
+  lang: UiLang = 'zh',
+  now = Date.now()
+): { text: string; tooltip: string } {
+  const isEn = lang === 'en';
+  const {
+    interrupted,
+    needsYou,
+    working,
+    waiting,
+    scheduledWait = 0,
+    closable,
+    justCompleted,
+    heavyContext,
+    maxContextTokens,
+  } = snapshot.counts;
+  const freshJustDone = snapshot.entries.filter((e) => {
+    if (e.bucket !== 'just_done') return false;
+    const doneAt = e.lastTurnCompletedAt || e.justCompletedAt || e.updatedAt || 0;
+    return doneAt > 0 && now - doneAt < JUST_DONE_FRESH_MS;
+  }).length;
+
+  if (isEn) {
+    const doneLabel = freshJustDone > 0 ? 'just done' : 'done';
+    let text = 'All Idle';
+    if (interrupted > 0) {
+      text = justCompleted > 0 ? `${interrupted} alerts · ${justCompleted} ${doneLabel}` : `${interrupted} alert${interrupted === 1 ? '' : 's'}`;
+    } else if (needsYou > 0) {
+      text = working > 0 ? `${needsYou} review · ${working} working` : `${needsYou} needs you`;
+    } else if (justCompleted > 0) {
+      text = working > 0 ? `${justCompleted} ${doneLabel} · ${working} working` : `${justCompleted} ${doneLabel}`;
+    } else if (working > 0) {
+      text = closable > 0 ? `${working} working · ${closable} closable` : `${working} working`;
+    } else if (waiting > 0) {
+      text = `${waiting} waiting`;
+    } else if (scheduledWait > 0) {
+      text = `${scheduledWait} scheduled`;
+    } else if (closable > 0) {
+      text = `${closable} closable`;
+    }
+    const ctxTip =
+      heavyContext > 0
+        ? ` | Heavy ctx: ${heavyContext} (max ${formatContextTokensShort(maxContextTokens)})`
+        : '';
+    const waitTip = waiting > 0 ? ` | Waiting: ${waiting}` : '';
+    const schedTip = scheduledWait > 0 ? ` | Scheduled: ${scheduledWait}` : '';
+    const tooltip = `Bot Deck — Alerts: ${interrupted} | Needs You: ${needsYou} | Working: ${working}${waitTip}${schedTip} | Unread Done: ${justCompleted} | Closable: ${closable}${ctxTip} (Click to refresh)`;
+    return { text, tooltip };
+  }
+
+  const doneLabel = freshJustDone > 0 ? '刚完成' : '待看完成';
+  let text = '全员空闲';
+  if (interrupted > 0) {
+    text = justCompleted > 0 ? `${interrupted} 异常 · ${justCompleted} ${doneLabel}` : `${interrupted} 异常中断`;
+  } else if (needsYou > 0) {
+    text = working > 0 ? `${needsYou} 待确认 · ${working} 工作中` : `${needsYou} 待确认`;
+  } else if (justCompleted > 0) {
+    text = working > 0 ? `${justCompleted} ${doneLabel} · ${working} 工作中` : `${justCompleted} ${doneLabel}`;
+  } else if (working > 0) {
+    text = closable > 0 ? `${working} 工作中 · ${closable} 可清理` : `${working} 工作中`;
+  } else if (waiting > 0) {
+    text = `${waiting} 等待回流`;
+  } else if (scheduledWait > 0) {
+    text = `${scheduledWait} 定时等待`;
+  } else if (closable > 0) {
+    text = `${closable} 可清理`;
+  }
+
+  const ctxTip =
+    heavyContext > 0
+      ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
+      : '';
+  const waitTip = waiting > 0 ? ` | 等待回流: ${waiting}` : '';
+  const schedTip = scheduledWait > 0 ? ` | 定时等待: ${scheduledWait}` : '';
+  const tooltip = `Bot 任务台 — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip}${schedTip} | 未读完成: ${justCompleted} | 可清理: ${closable}${ctxTip}（点击刷新）`;
+  return { text, tooltip };
 }
 
 async function mapWithConcurrency<T, R>(
@@ -3177,10 +3434,51 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.17.14';
+  const PLUGIN_VERSION = '2.18.0';
+  let cachedHostLocale = '';
+
+  function getWorkerHostLocale(): string {
+    const runtimeLocale = (orca as unknown as { locale?: unknown }).locale;
+    if (typeof runtimeLocale === 'string' && runtimeLocale.trim()) {
+      return runtimeLocale.trim();
+    }
+    if (cachedHostLocale) return cachedHostLocale;
+    try {
+      const intlLoc = Intl.DateTimeFormat().resolvedOptions().locale;
+      if (intlLoc) return intlLoc;
+    } catch {}
+    return process.env.LC_ALL || process.env.LANG || '';
+  }
+
+  function resolveWorkerLang(settings?: Pick<RadarSettings, 'language'> | null): UiLang {
+    return resolveEffectiveLanguage(settings?.language ?? latestSnapshot.settings.language, getWorkerHostLocale());
+  }
+
+  async function loadHostLocale(): Promise<void> {
+    try {
+      const saved = await orca.storage.get(HOST_LOCALE_STORAGE_KEY);
+      if (typeof saved === 'string' && saved.trim()) {
+        cachedHostLocale = saved.trim();
+      }
+    } catch {}
+  }
+
+  async function syncHostLocale(locale: unknown): Promise<boolean> {
+    const norm = typeof locale === 'string' ? locale.trim() : '';
+    if (!norm || norm === cachedHostLocale) return false;
+    cachedHostLocale = norm;
+    try {
+      await orca.storage.set(HOST_LOCALE_STORAGE_KEY, norm);
+    } catch {}
+    lastStatusBarKey = '';
+    lastPostedSnapshotSig = '';
+    return true;
+  }
+
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
+    hostLocale: '',
     counts: {
       interrupted: 0,
       needsYou: 0,
@@ -3200,6 +3498,7 @@ export default function activate(orca: OrcaWorkerApi) {
     platform: process.platform,
     entries: [],
     settings: {
+      language: 'auto',
       notifyOnNeedsYou: false,
       notifyOnDone: false,
       onlyBotsDefault: false,
@@ -3219,6 +3518,7 @@ export default function activate(orca: OrcaWorkerApi) {
       const warnTokens = Number.isFinite(rawWarn) ? Math.min(500_000, Math.max(20_000, Math.round(rawWarn))) : 90_000;
       const highTokens = Number.isFinite(rawHigh) ? Math.min(800_000, Math.max(warnTokens + 20_000, Math.round(rawHigh))) : Math.max(160_000, warnTokens + 20_000);
       return {
+        language: normalizeLanguagePreference(all.language),
         notifyOnNeedsYou: Boolean(all.notifyOnNeedsYou),
         notifyOnDone: Boolean(all.notifyOnDone),
         onlyBotsDefault: Boolean(all.onlyBotsDefault),
@@ -3334,7 +3634,7 @@ export default function activate(orca: OrcaWorkerApi) {
     for (const row of humanPromptRows || []) {
       const sid = String(row.session_id || '').toLowerCase();
       if (!sid || lastHumanPromptBySid.has(sid)) continue;
-      const cleaned = cleanHumanPrompt(typeof row.txt === 'string' ? row.txt : '', 140);
+      const cleaned = cleanHumanPrompt(typeof row.txt === 'string' ? row.txt : '', 140, resolveWorkerLang());
       if (cleaned) {
         lastHumanPromptBySid.set(sid, cleaned);
         const tsMs = extractHumanPromptTimestampMs(row.observed_at, row.item_id);
@@ -3909,7 +4209,8 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function fetchSessionAutomations(
     cliPath: string,
-    force = false
+    force = false,
+    lang: UiLang = 'zh'
   ): Promise<Map<string, SessionAutomationBinding>> {
     const now = Date.now();
     if (!force && automationsCache && now - automationsCache.fetchedAt < AUTOMATIONS_CACHE_TTL_MS) {
@@ -3924,7 +4225,7 @@ export default function activate(orca: OrcaWorkerApi) {
       });
       const parsed = JSON.parse(stdout) as { ok?: boolean; result?: { automations?: unknown[] } };
       if (parsed?.ok && Array.isArray(parsed.result?.automations)) {
-        const bySid = parseSessionAutomationsMap(parsed.result.automations);
+        const bySid = parseSessionAutomationsMap(parsed.result.automations, lang);
         automationsCache = { fetchedAt: Date.now(), bySid };
         return bySid;
       }
@@ -4095,24 +4396,16 @@ export default function activate(orca: OrcaWorkerApi) {
       const lastSent = lastNotifyAt.get(e.key) || 0;
       if (now - lastSent < NOTIFY_COOLDOWN_MS) continue;
 
+      const notifyLang = resolveWorkerLang(settings);
       if (e.bucket === 'interrupted' && settings.notifyOnNeedsYou) {
         lastNotifyAt.set(e.key, now);
-        await orca.host.call('notifications.show', {
-          title: `⚠️ ${e.name} 异常中断`,
-          body: `${e.interruptReason || '模型/会话异常'}：${e.lastMessage || e.title}`,
-        }).catch(() => {});
+        await orca.host.call('notifications.show', formatNotificationPayload('interrupted', e, notifyLang)).catch(() => {});
       } else if (e.bucket === 'needs_you' && settings.notifyOnNeedsYou) {
         lastNotifyAt.set(e.key, now);
-        await orca.host.call('notifications.show', {
-          title: `🤖 ${e.name} 需要你确认`,
-          body: e.lastMessage || e.title || '等待你的确认或授权',
-        }).catch(() => {});
+        await orca.host.call('notifications.show', formatNotificationPayload('needs_you', e, notifyLang)).catch(() => {});
       } else if (isTopLevelBotChat && prev === 'working' && e.bucket === 'just_done' && settings.notifyOnDone) {
         lastNotifyAt.set(e.key, now);
-        await orca.host.call('notifications.show', {
-          title: `✅ ${e.name} 任务刚完成`,
-          body: e.lastMessage || e.title || '上次进行中的任务已转为完成，点击查看结果',
-        }).catch(() => {});
+        await orca.host.call('notifications.show', formatNotificationPayload('just_done', e, notifyLang)).catch(() => {});
       }
     }
 
@@ -4123,50 +4416,9 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   async function updateStatusBar(snapshot: RadarSnapshot): Promise<void> {
-    const {
-      interrupted,
-      needsYou,
-      working,
-      waiting,
-      scheduledWait = 0,
-      closable,
-      justCompleted,
-      heavyContext,
-      maxContextTokens,
-    } = snapshot.counts;
-    const now = Date.now();
-    const freshJustDone = snapshot.entries.filter((e) => {
-      if (e.bucket !== 'just_done') return false;
-      const doneAt = e.lastTurnCompletedAt || e.justCompletedAt || e.updatedAt || 0;
-      return doneAt > 0 && now - doneAt < JUST_DONE_FRESH_MS;
-    }).length;
-    const doneLabel = freshJustDone > 0 ? '刚完成' : '待看完成';
-    let text = '全员空闲';
-
-    if (interrupted > 0) {
-      text = justCompleted > 0 ? `${interrupted} 异常 · ${justCompleted} ${doneLabel}` : `${interrupted} 异常中断`;
-    } else if (needsYou > 0) {
-      text = working > 0 ? `${needsYou} 待确认 · ${working} 工作中` : `${needsYou} 待确认`;
-    } else if (justCompleted > 0) {
-      text = working > 0 ? `${justCompleted} ${doneLabel} · ${working} 工作中` : `${justCompleted} ${doneLabel}`;
-    } else if (working > 0) {
-      text = closable > 0 ? `${working} 工作中 · ${closable} 可清理` : `${working} 工作中`;
-    } else if (waiting > 0) {
-      text = `${waiting} 等待回流`;
-    } else if (scheduledWait > 0) {
-      text = `${scheduledWait} 定时等待`;
-    } else if (closable > 0) {
-      text = `${closable} 可清理`;
-    }
-
-    const ctxTip =
-      heavyContext > 0
-        ? ` | 重上下文: ${heavyContext}（最高 ${formatContextTokensShort(maxContextTokens)}）`
-        : '';
-    const waitTip = waiting > 0 ? ` | 等待回流: ${waiting}` : '';
-    const schedTip = scheduledWait > 0 ? ` | 定时等待: ${scheduledWait}` : '';
-    const tooltip = `Bot Radar — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip}${schedTip} | 未读完成: ${justCompleted} | 可清理: ${closable}${ctxTip}（点击刷新）`;
-    const sbKey = `${text}|${tooltip}`;
+    const lang = resolveWorkerLang(snapshot.settings);
+    const { text, tooltip } = formatStatusBarPayload(snapshot, lang, Date.now());
+    const sbKey = `${lang}|${text}|${tooltip}`;
     if (sbKey === lastStatusBarKey) return;
     lastStatusBarKey = sbKey;
     await orca.host.call('statusBar.update', {
@@ -4181,6 +4433,8 @@ export default function activate(orca: OrcaWorkerApi) {
 
   async function doRefresh(forceItems = false): Promise<RadarSnapshot> {
     const settings = await readSettings();
+    const lang = resolveWorkerLang(settings);
+    const isEn = lang === 'en';
     const [wsResult, psResult, openAgentsMap, openTabsResult, sessionAutomationsMap, botListMeta] = await Promise.all([
       orca.host.call('workspace.list', { includeStatus: true }).catch(() => ({
         workspaces: [],
@@ -4189,7 +4443,7 @@ export default function activate(orca: OrcaWorkerApi) {
       fetchWorktreePs(settings.orcaCliPath),
       fetchOpenAgents(settings.orcaCliPath),
       fetchAuthoritativeOpenTabs(),
-      fetchSessionAutomations(settings.orcaCliPath, forceItems),
+      fetchSessionAutomations(settings.orcaCliPath, forceItems, lang),
       fetchCanonicalBotList(settings.orcaCliPath, forceItems),
     ]);
 
@@ -4339,9 +4593,9 @@ export default function activate(orca: OrcaWorkerApi) {
       const canonicalBot = isBot ? (canonicalBotNameByWorkspaceId.get(w.id) || null) : null;
       const displayName = isBot
         ? (canonicalBot || ps?.bot || ps?.displayName || w.name || 'Bot')
-        : (w.name || w.branch || ps?.displayName || '工作区');
+        : (w.name || w.branch || ps?.displayName || (isEn ? 'Workspace' : '工作区'));
       const botName = isBot ? (canonicalBot || displayName) : (ps?.bot || null);
-      const projectName = w.project || ps?.repo || (isBot ? 'Bots' : '工作区');
+      const projectName = w.project || ps?.repo || (isBot ? 'Bots' : (isEn ? 'Workspace' : '工作区'));
 
       const hostAgents = agentsByWorkspace.get(w.id) || [];
       const livePtyCount = hostAgents.filter((ag) => isLivePtyTerminalHandle(ag.terminalId)).length;
@@ -4432,7 +4686,7 @@ export default function activate(orca: OrcaWorkerApi) {
           tabTitle ||
           pa.taskTitle ||
           delegationLabel ||
-          (isHome ? 'Home 主入口' : displayName);
+          (isHome ? (isEn ? 'Home Chat' : 'Home 主入口') : displayName);
 
         const outcome = (useFreshEv ? freshEv?.outcome : null) || pa.mainAgent?.outcome || tabRec?.lastTurnOutcome || null;
         const rawLastMsg = pa.lastAssistantMessage || chatMeta?.lastSaid || tabRec?.lastReply || null;
@@ -4445,6 +4699,7 @@ export default function activate(orca: OrcaWorkerApi) {
           rawLastMessage: rawLastMsg,
           prompt: pa.prompt || chatMeta?.lastAsked || tabRec?.lastPrompt,
           isHome,
+          lang,
         });
 
         let bucket: BucketKind;
@@ -4541,12 +4796,13 @@ export default function activate(orca: OrcaWorkerApi) {
             rawLastMessage: rawLastMsg,
             prompt: chatMeta?.lastAsked || tabRec?.lastPrompt,
             isHome,
+            lang,
           });
           const rawTitle =
             (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
             (oa.title && oa.title !== displayName ? oa.title : '') ||
             (tabRec?.conversationName && tabRec.conversationName !== 'Home' ? tabRec.conversationName : '') ||
-            (isHome ? 'Home 主入口' : displayName);
+            (isHome ? (isEn ? 'Home Chat' : 'Home 主入口') : displayName);
           const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(chatMeta?.lastAsked || tabRec?.lastPrompt) : null;
           if (fallbackHintUuid && fallbackHintUuid !== sid && !fallbackParentBySid.has(sid)) {
             fallbackParentBySid.set(sid, fallbackHintUuid);
@@ -4641,12 +4897,13 @@ export default function activate(orca: OrcaWorkerApi) {
             rawLastMessage: rawLastMsg,
             prompt: chatMeta?.lastAsked || rec.lastPrompt,
             isHome,
+            lang,
           });
           const rawTitle =
             (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
             (rec.conversationName && rec.conversationName !== 'Home' ? rec.conversationName : '') ||
             extractPromptSubject(chatMeta?.lastAsked || rec.lastPrompt) ||
-            (isHome ? 'Home 主入口' : displayName);
+            (isHome ? (isEn ? 'Home Chat' : 'Home 主入口') : displayName);
           const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(chatMeta?.lastAsked || rec.lastPrompt) : null;
           if (fallbackHintUuid && fallbackHintUuid !== sid && !fallbackParentBySid.has(sid)) {
             fallbackParentBySid.set(sid, fallbackHintUuid);
@@ -4713,7 +4970,7 @@ export default function activate(orca: OrcaWorkerApi) {
         // When openAgentsMap / tab DB are available, only pull in genuine live PTY terminals (never resurrect closed chat tabs!)
         if ((openAgentsMap || openTabsResult.dbAvailable) && !hasLivePty) continue;
 
-        const title = ag.task?.title || (ag.title && ag.title !== displayName ? ag.title : '终端会话');
+        const title = ag.task?.title || (ag.title && ag.title !== displayName ? ag.title : (isEn ? 'Terminal' : '终端会话'));
         const key = `${w.id}::${sid || ag.terminalId || title}`;
         if (seenKeys.has(key)) continue;
         if (sid) {
@@ -4783,7 +5040,7 @@ export default function activate(orca: OrcaWorkerApi) {
           inTabBar: false,
           canDirectClose: false,
           agentType: null,
-          title: 'Home 主入口',
+          title: isEn ? 'Home Chat' : 'Home 主入口',
           bucket: 'home_idle',
           rawState: 'idle',
           outcome: null,
@@ -4826,8 +5083,8 @@ export default function activate(orca: OrcaWorkerApi) {
         const canonicalBot = isBot && wsId ? (canonicalBotNameByWorkspaceId.get(wsId) || null) : null;
         const name = isBot
           ? (canonicalBot || matchedPs?.bot || matchedPs?.displayName || matchedWs?.name || oa.workspace || 'Bot')
-          : (matchedWs?.name || matchedWs?.branch || matchedPs?.displayName || oa.workspace || '工作区');
-        const projectName = matchedWs?.project || matchedPs?.repo || oa.repo || (isBot ? 'Bots' : '工作区');
+          : (matchedWs?.name || matchedWs?.branch || matchedPs?.displayName || oa.workspace || (isEn ? 'Workspace' : '工作区'));
+        const projectName = matchedWs?.project || matchedPs?.repo || oa.repo || (isBot ? 'Bots' : (isEn ? 'Workspace' : '工作区'));
         const matchedHostAgents = matchedWs ? (agentsByWorkspace.get(matchedWs.id) || []) : [];
         const matchHost = matchedHostAgents.find((ag) => Boolean(ag.sessionId && ag.sessionId.toLowerCase() === sid));
         const key = `${wsId || 'open'}::${sid}`;
@@ -4853,6 +5110,7 @@ export default function activate(orca: OrcaWorkerApi) {
           rawLastMessage: rawLastMsg,
           prompt: chatMeta?.lastAsked,
           isHome,
+          lang,
         });
         const bucket: BucketKind =
           rawState === 'blocked' || rawState === 'waiting' || rawState === 'permission'
@@ -4867,7 +5125,7 @@ export default function activate(orca: OrcaWorkerApi) {
         const rawTitle =
           (chatMeta?.title && chatMeta.title !== 'Home' ? chatMeta.title : '') ||
           (oa.title && oa.title !== name ? oa.title : '') ||
-          (isHome ? 'Home 主入口' : name);
+          (isHome ? (isEn ? 'Home Chat' : 'Home 主入口') : name);
         const fallbackHintUuid = !isHome ? extractDelegatorSessionUuid(chatMeta?.lastAsked) : null;
         if (fallbackHintUuid && fallbackHintUuid !== sid && !fallbackParentBySid.has(sid)) {
           fallbackParentBySid.set(sid, fallbackHintUuid);
@@ -4999,7 +5257,7 @@ export default function activate(orca: OrcaWorkerApi) {
         isHome: false,
         canDirectClose: false,
         agentType: null,
-        title: cleanSnippet(item.title, 140) || `待确认任务 #${item.number}`,
+        title: cleanSnippet(item.title, 140) || (isEn ? `Needs You #${item.number}` : `待确认任务 #${item.number}`),
         bucket: 'needs_you',
         rawState: 'item_needs_you',
         outcome: null,
@@ -5136,7 +5394,7 @@ export default function activate(orca: OrcaWorkerApi) {
           isHome: true,
           canDirectClose: false,
           agentType: null,
-          title: 'Home 主入口',
+          title: isEn ? 'Home Chat' : 'Home 主入口',
           bucket: 'home_idle',
           rawState: 'idle',
           outcome: null,
@@ -5575,6 +5833,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const snapshot: RadarSnapshot = {
       version: PLUGIN_VERSION,
       updatedAt: Date.now(),
+      hostLocale: getWorkerHostLocale(),
       counts: {
         interrupted: entries.filter((e) => e.bucket === 'interrupted').length,
         needsYou: entries.filter((e) => e.bucket === 'needs_you').length,
@@ -5954,9 +6213,12 @@ export default function activate(orca: OrcaWorkerApi) {
       }
       return outcome;
     }
+    const isEn = resolveWorkerLang() === 'en';
     return {
       ok: false,
-      error: lastError ? `跳转失败：${cleanSnippet(lastError, 70)}` : '无法定位该会话（可能已被关闭或已失效）',
+      error: lastError
+        ? (isEn ? `Focus failed: ${cleanSnippet(lastError, 70)}` : `跳转失败：${cleanSnippet(lastError, 70)}`)
+        : (isEn ? 'Unable to locate this chat (it may have been closed or expired)' : '无法定位该会话（可能已被关闭或已失效）'),
     };
   }
 
@@ -6011,9 +6273,12 @@ export default function activate(orca: OrcaWorkerApi) {
         await execFileAsync('wtype', ['-M', 'ctrl', 'w', '-m', 'ctrl'], { timeout: 3500 });
         return { ok: true };
       } catch (err) {
+        const isEn = resolveWorkerLang() === 'en';
         return {
           ok: false,
-          error: `Linux 自动关闭需安装 xdotool 或 wtype（或手动按 Ctrl+W）: ${err instanceof Error ? err.message : String(err)}`,
+          error: isEn
+            ? `Auto-close on Linux requires xdotool or wtype (or press Ctrl+W manually): ${err instanceof Error ? err.message : String(err)}`
+            : `Linux 自动关闭需安装 xdotool 或 wtype（或手动按 Ctrl+W）: ${err instanceof Error ? err.message : String(err)}`,
         };
       }
     }
@@ -6041,7 +6306,7 @@ export default function activate(orca: OrcaWorkerApi) {
       botName,
       sessionIds,
       homeChatId || latestBotHomeChatIds.get(botName) || null,
-      { sleepMs: sleep, automationsBySid: automationsCache?.bySid || null }
+      { sleepMs: sleep, automationsBySid: automationsCache?.bySid || null, lang: resolveWorkerLang() }
     );
   }
 
@@ -6053,7 +6318,8 @@ export default function activate(orca: OrcaWorkerApi) {
     bin: string,
     botName: string
   ): Promise<{ ok: boolean; newChatId?: string | null; error?: string }> {
-    if (!bin || !botName) return { ok: false, error: '缺少 Bot 名称或 Orca CLI' };
+    const isEn = resolveWorkerLang() === 'en';
+    if (!bin || !botName) return { ok: false, error: isEn ? 'Missing Bot name or Orca CLI' : '缺少 Bot 名称或 Orca CLI' };
     try {
       const { stdout } = await execFileAsync(
         bin,
@@ -6071,7 +6337,7 @@ export default function activate(orca: OrcaWorkerApi) {
         error?: { message?: string };
       };
       if (!parsed?.ok) {
-        return { ok: false, error: parsed?.error?.message || '重置主会话失败' };
+        return { ok: false, error: parsed?.error?.message || (isEn ? 'Failed to reset Home Chat' : '重置主会话失败') };
       }
       const newId = normalizeSessionUuid(
         parsed.result?.chatId ||
@@ -6111,7 +6377,8 @@ export default function activate(orca: OrcaWorkerApi) {
     dispatchId: string,
     sessionId?: string | null
   ): Promise<{ ok: boolean; fallbackToWorktreeGui?: boolean; error?: string }> {
-    if (!bin || !dispatchId) return { ok: false, error: '缺少 dispatchId' };
+    const isEn = resolveWorkerLang() === 'en';
+    if (!bin || !dispatchId) return { ok: false, error: isEn ? 'Missing dispatchId' : '缺少 dispatchId' };
     try {
       const { stdout } = await execFileAsync(
         bin,
@@ -6129,7 +6396,7 @@ export default function activate(orca: OrcaWorkerApi) {
         error?: { message?: string };
       };
       if (!parsed?.ok) {
-        return { ok: false, fallbackToWorktreeGui: true, error: parsed?.error?.message || 'worker-release 返回失败' };
+        return { ok: false, fallbackToWorktreeGui: true, error: parsed?.error?.message || (isEn ? 'worker-release failed' : 'worker-release 返回失败') };
       }
       const RETAINED_RELEASE_STATES = new Set([
         'retained',
@@ -6141,7 +6408,7 @@ export default function activate(orca: OrcaWorkerApi) {
         .trim()
         .toLowerCase();
       if (RETAINED_RELEASE_STATES.has(st)) {
-        return { ok: false, fallbackToWorktreeGui: true, error: parsed.result?.reason || 'Orca 保留了该 Worker 标签' };
+        return { ok: false, fallbackToWorktreeGui: true, error: parsed.result?.reason || (isEn ? 'Orca retained this worker tab' : 'Orca 保留了该 Worker 标签') };
       }
       // Verify tab actually disappeared from agent_session_tabs (handles already_released historical tabs)
       const cleanSid = normalizeSessionUuid(sessionId);
@@ -6176,10 +6443,11 @@ export default function activate(orca: OrcaWorkerApi) {
     entry: { workspaceId: string; sessionId: string | null },
     options?: { skipSidebarToggle?: boolean }
   ): Promise<{ ok: boolean; permissionError?: boolean; error?: string }> {
+    const isEn = resolveWorkerLang() === 'en';
     const cleanSid = normalizeSessionUuid(entry.sessionId);
     const workspaceId = (entry.workspaceId || '').trim();
     if (!cleanSid || !workspaceId) {
-      return { ok: false, error: '缺少工作区或会话 ID，无法安全关闭' };
+      return { ok: false, error: isEn ? 'Missing workspace or session ID; cannot safely close' : '缺少工作区或会话 ID，无法安全关闭' };
     }
 
     // Gate 1: Live state + single-tab exclusivity verification
@@ -6191,7 +6459,7 @@ export default function activate(orca: OrcaWorkerApi) {
     const live = openNow?.get(cleanSid);
     const liveState = (live?.state || '').toLowerCase();
     if (live && (liveState === 'working' || liveState === 'running' || liveState === 'blocked' || liveState === 'waiting' || liveState === 'permission')) {
-      return { ok: false, error: '该 Worker 已恢复进行中/待确认状态，已自动跳过防误关' };
+      return { ok: false, error: isEn ? 'Worker resumed active/review state; skipped safely' : '该 Worker 已恢复进行中/待确认状态，已自动跳过防误关' };
     }
     const tabRec = tabsBefore.tabsBySid.get(cleanSid);
     if (tabsBefore.dbAvailable && !tabRec) {
@@ -6204,7 +6472,9 @@ export default function activate(orca: OrcaWorkerApi) {
     if (wsTabCount > 1 || livePtyCount > 0) {
       return {
         ok: false,
-        error: '该 Git 工作区包含多个打开标签，Orca 暂未提供单标签聚焦 API，为防误关请点击卡片进入后按 Cmd+W 关闭',
+        error: isEn
+          ? 'This Git worktree has multiple open tabs; open the card and press Cmd+W to close safely'
+          : '该 Git 工作区包含多个打开标签，Orca 暂未提供单标签聚焦 API，为防误关请点击卡片进入后按 Cmd+W 关闭',
       };
     }
 
@@ -6216,13 +6486,17 @@ export default function activate(orca: OrcaWorkerApi) {
       if (ctx?.workspaceId && normalizeWorkspaceIdKey(ctx.workspaceId) !== normalizeWorkspaceIdKey(workspaceId)) {
         return {
           ok: false,
-          error: '工作区焦点校验未匹配目标 Git worktree，为防误关已中止',
+          error: isEn
+            ? 'Workspace focus verification did not match target Git worktree; aborted safely'
+            : '工作区焦点校验未匹配目标 Git worktree，为防误关已中止',
         };
       }
     } catch (err) {
       return {
         ok: false,
-        error: `打开目标工作区失败（为防误关已中止）：${err instanceof Error ? err.message : String(err)}`,
+        error: isEn
+          ? `Failed to open target workspace (aborted safely): ${err instanceof Error ? err.message : String(err)}`
+          : `打开目标工作区失败（为防误关已中止）：${err instanceof Error ? err.message : String(err)}`,
       };
     }
 
@@ -6250,7 +6524,9 @@ export default function activate(orca: OrcaWorkerApi) {
       }
       return {
         ok: false,
-        error: '快捷键已发送但 Orca 未关闭该工作区标签（请检查辅助功能权限，或点击卡片进入后按 Cmd+W）',
+        error: isEn
+          ? 'Shortcut sent but tab stayed open (check Accessibility permission or press Cmd+W manually)'
+          : '快捷键已发送但 Orca 未关闭该工作区标签（请检查辅助功能权限，或点击卡片进入后按 Cmd+W）',
       };
     } finally {
       if (!options?.skipSidebarToggle) {
@@ -6269,17 +6545,28 @@ export default function activate(orca: OrcaWorkerApi) {
     entry: { sessionId: string | null; botName: string | null; workspaceId: string; isBotFolder?: boolean; isHome?: boolean },
     options?: { skipSidebarToggle?: boolean }
   ): Promise<{ ok: boolean; permissionError?: boolean; error?: string }> {
+    const isEn = resolveWorkerLang() === 'en';
     const cleanSid = normalizeSessionUuid(entry.sessionId);
     const botName = (entry.botName || '').trim();
 
     if (entry.isHome || !entry.isBotFolder || !cleanSid || !botName) {
-      return { ok: false, error: '仅支持对 Bot 目录内的支线对话执行精确聚焦关闭（已跳过防误关）' };
+      return {
+        ok: false,
+        error: isEn
+          ? 'Exact-focus close is only supported for Bot sub-chats (skipped safely)'
+          : '仅支持对 Bot 目录内的支线对话执行精确聚焦关闭（已跳过防误关）',
+      };
     }
     const openNow = await fetchOpenAgents(cliPath);
     const live = openNow?.get(cleanSid);
     const liveState = (live?.state || '').toLowerCase();
     if (live && (liveState === 'working' || liveState === 'running' || liveState === 'blocked' || liveState === 'waiting' || liveState === 'permission')) {
-      return { ok: false, error: '该对话已恢复进行中/待确认状态，已自动跳过防误关' };
+      return {
+        ok: false,
+        error: isEn
+          ? 'This chat resumed active/review state; skipped safely'
+          : '该对话已恢复进行中/待确认状态，已自动跳过防误关',
+      };
     }
     const freshItems = await fetchBotItems(cliPath, [botName], true);
     const botOpenItems = freshItems.get(botName) || [];
@@ -6289,7 +6576,12 @@ export default function activate(orca: OrcaWorkerApi) {
       return kind === 'needs_you' || kind === 'waiting' || kind === 'in_progress_active';
     });
     if (blockingItem) {
-      return { ok: false, error: `该对话关联未完成任务 #${blockingItem.number}（待确认/等回流），已禁止关闭` };
+      return {
+        ok: false,
+        error: isEn
+          ? `Linked to open Item #${blockingItem.number} (review/waiting); close blocked`
+          : `该对话关联未完成任务 #${blockingItem.number}（待确认/等回流），已禁止关闭`,
+      };
     }
 
     if (!options?.skipSidebarToggle) {
@@ -6311,13 +6603,15 @@ export default function activate(orca: OrcaWorkerApi) {
       if (!parsed?.ok || parsed?.result?.focused !== true || focusedId !== cleanSid) {
         return {
           ok: false,
-          error: parsed?.error?.message || '精准聚焦校验未通过，为防误关已中止',
+          error: parsed?.error?.message || (isEn ? 'Exact focus check failed; aborted safely' : '精准聚焦校验未通过，为防误关已中止'),
         };
       }
     } catch (err) {
       return {
         ok: false,
-        error: `精准聚焦失败（为防误关已中止）：${err instanceof Error ? err.message : String(err)}`,
+        error: isEn
+          ? `Exact focus failed (aborted safely): ${err instanceof Error ? err.message : String(err)}`
+          : `精准聚焦失败（为防误关已中止）：${err instanceof Error ? err.message : String(err)}`,
       };
     }
 
@@ -6335,13 +6629,21 @@ export default function activate(orca: OrcaWorkerApi) {
         return { ok: true };
       }
     }
-    return { ok: false, error: '快捷键已发送但标签仍未关闭（请检查辅助功能权限或手动按 Cmd+W）' };
+    return {
+      ok: false,
+      error: isEn
+        ? 'Shortcut sent but tab stayed open (check Accessibility permission or press Cmd+W manually)'
+        : '快捷键已发送但标签仍未关闭（请检查辅助功能权限或手动按 Cmd+W）',
+    };
   }
 
   async function retrySingleSession(bin: string, sessionId: string | null): Promise<{ ok: boolean; error?: string }> {
-    if (!sessionId) return { ok: false, error: '缺少会话 ID' };
+    const isEn = resolveWorkerLang() === 'en';
+    if (!sessionId) return { ok: false, error: isEn ? 'Missing session ID' : '缺少会话 ID' };
     const handle = sessionId.startsWith('orca_session_id:') ? sessionId : `orca_session_id:${sessionId}`;
-    const prompt = '上轮响应异常中断，请从断点继续完成当前任务并按原规则汇报。';
+    const prompt = isEn
+      ? 'The previous response was interrupted unexpectedly. Please continue from where you left off and report back as usual.'
+      : '上轮响应异常中断，请从断点继续完成当前任务并按原规则汇报。';
     try {
       await execFileAsync(bin, ['agent', 'send', handle, prompt, '--json'], { timeout: 8000 });
       return { ok: true };
@@ -6400,12 +6702,26 @@ export default function activate(orca: OrcaWorkerApi) {
 
   const dSettings = orca.settings.onDidChange(async () => {
     const s = await readSettings();
+    lastStatusBarKey = '';
+    lastPostedSnapshotSig = '';
     resetPollTimer(s.pollIntervalSeconds);
     scheduleRefresh(150, true);
   });
 
-  orca.panels.handle('getState', async () => {
-    if (!initialized) return await refreshNow();
+  orca.panels.handle('syncLocale', async (payload: unknown) => {
+    const p = (payload || {}) as { locale?: string };
+    const changed = await syncHostLocale(p.locale);
+    if (changed && initialized) {
+      await updateStatusBar(latestSnapshot);
+      scheduleRefresh(80, true);
+    }
+    return { ok: true, hostLocale: getWorkerHostLocale() };
+  });
+
+  orca.panels.handle('getState', async (payload: unknown) => {
+    const p = (payload || {}) as { locale?: string };
+    const locChanged = await syncHostLocale(p.locale);
+    if (!initialized || locChanged) return await refreshNow(locChanged);
     scheduleRefresh(50);
     return latestSnapshot;
   });
@@ -6528,14 +6844,15 @@ export default function activate(orca: OrcaWorkerApi) {
   orca.panels.handle('retryOne', async (payload: unknown) => {
     const p = (payload || {}) as { key?: string; sessionId?: string | null };
     const fresh = await refreshNow();
+    const isEn = resolveWorkerLang(fresh.settings) === 'en';
     const target = p.key ? fresh.entries.find((e) => e.key === p.key) : undefined;
     const sid = p.sessionId || target?.sessionId || null;
     if (target && target.bucket !== 'interrupted') {
-      return { snapshot: fresh, ok: false, error: '该对话当前不是异常中断状态' };
+      return { snapshot: fresh, ok: false, error: isEn ? 'This chat is not currently interrupted' : '该对话当前不是异常中断状态' };
     }
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
-    if (!bin) return { snapshot: fresh, ok: false, error: '未找到 orca CLI' };
+    if (!bin) return { snapshot: fresh, ok: false, error: isEn ? 'Orca CLI not found' : '未找到 orca CLI' };
     const res = await retrySingleSession(bin, sid);
     await sleep(350);
     const snap = await refreshNow();
@@ -6568,8 +6885,13 @@ export default function activate(orca: OrcaWorkerApi) {
 
   orca.panels.handle('resetHomeChat', async (payload: unknown, context) => {
     const p = (payload || {}) as { key?: string; botName?: string | null };
+    const isEn = resolveWorkerLang() === 'en';
     if (batchRunning) {
-      return { snapshot: latestSnapshot, ok: false, error: '当前有批量关闭任务正在进行中，请稍后再试' };
+      return {
+        snapshot: latestSnapshot,
+        ok: false,
+        error: isEn ? 'A batch close task is currently running; please try again shortly' : '当前有批量关闭任务正在进行中，请稍后再试',
+      };
     }
     const fresh = await refreshNow(true);
     const target = p.key
@@ -6577,7 +6899,7 @@ export default function activate(orca: OrcaWorkerApi) {
       : fresh.entries.find((e) => e.isBot && e.isHome && p.botName && (e.botName === p.botName || e.name === p.botName));
     const botName = (p.botName || target?.botName || target?.name || '').trim();
     if (!botName) {
-      return { snapshot: fresh, ok: false, error: '未识别到目标 Bot 名称' };
+      return { snapshot: fresh, ok: false, error: isEn ? 'Could not identify target Bot name' : '未识别到目标 Bot 名称' };
     }
     if (
       target &&
@@ -6589,12 +6911,18 @@ export default function activate(orca: OrcaWorkerApi) {
         target.itemStatus === 'needs_you' ||
         target.itemStatus === 'waiting')
     ) {
-      return { snapshot: fresh, ok: false, error: '该主会话当前正在运行、待确认或等待子任务回流，已禁止清空' };
+      return {
+        snapshot: fresh,
+        ok: false,
+        error: isEn
+          ? 'This Home Chat is currently active, awaiting review, or waiting on child tasks; reset blocked'
+          : '该主会话当前正在运行、待确认或等待子任务回流，已禁止清空',
+      };
     }
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
     if (!bin) {
-      return { snapshot: fresh, ok: false, error: '未找到 orca CLI' };
+      return { snapshot: fresh, ok: false, error: isEn ? 'Orca CLI not found' : '未找到 orca CLI' };
     }
     const res = await resetBotHomeChatNative(bin, botName);
     if (res.ok) {
@@ -6613,8 +6941,10 @@ export default function activate(orca: OrcaWorkerApi) {
       workspaceId?: string;
       canDirectClose?: boolean;
     };
+    const lang = resolveWorkerLang();
+    const isEn = lang === 'en';
     if (batchRunning) {
-      return { snapshot: latestSnapshot, closed: false, error: '当前有批量关闭任务正在进行中' };
+      return { snapshot: latestSnapshot, closed: false, error: isEn ? 'A batch close task is currently running' : '当前有批量关闭任务正在进行中' };
     }
     // Re-evaluate fresh state before closing
     const fresh = await refreshNow(true);
@@ -6622,12 +6952,16 @@ export default function activate(orca: OrcaWorkerApi) {
     if (!target) {
       return { snapshot: fresh, closed: true };
     }
-    const guard = evaluateEntryCloseGuard(target, { allowInterrupted: true });
+    const guard = evaluateEntryCloseGuard(target, { allowInterrupted: true, lang });
     if (!guard.allowed) {
       return {
         snapshot: fresh,
         closed: false,
-        error: guard.reason || '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）',
+        error:
+          guard.reason ||
+          (isEn
+            ? 'This chat cannot be closed right now (active, waiting, needs confirmation, or Home Chat)'
+            : '该对话当前不可关闭（待确认、等待回流、正在运行或为主入口）'),
       };
     }
 
@@ -6654,19 +6988,19 @@ export default function activate(orca: OrcaWorkerApi) {
         permissionError = Boolean(guiRes.permissionError);
         closeError = guiRes.error;
       } else {
-        closeError = rel.error || 'Worker 释放失败';
+        closeError = rel.error || (isEn ? 'Failed to release worker' : 'Worker 释放失败');
       }
     } else if (strategy === 'terminal_native' && target.terminalId && isLivePtyTerminalHandle(target.terminalId)) {
       closed = await closeTerminalOnly(target.terminalId);
-      if (!closed) closeError = '关闭终端标签失败';
+      if (!closed) closeError = isEn ? 'Failed to close terminal tab' : '关闭终端标签失败';
     } else if (strategy === 'bot_chat_native') {
       if (!bin) {
-        return { snapshot: fresh, closed: false, error: '未找到 orca CLI' };
+        return { snapshot: fresh, closed: false, error: isEn ? 'Orca CLI not found' : '未找到 orca CLI' };
       }
       const cleanSid = normalizeSessionUuid(target.sessionId);
       const bName = (target.botName || '').trim();
       if (!cleanSid || !bName) {
-        return { snapshot: fresh, closed: false, error: '缺少 Bot 名称或会话 ID' };
+        return { snapshot: fresh, closed: false, error: isEn ? 'Missing Bot name or session ID' : '缺少 Bot 名称或会话 ID' };
       }
       const nativeRes = await closeBotChatsNativeForWorker(bin, bName, [cleanSid], latestBotHomeChatIds.get(bName));
       if (nativeRes.focusShifted) focusShifted = true;
@@ -6686,7 +7020,7 @@ export default function activate(orca: OrcaWorkerApi) {
       } else if (nativeRes.closedIds.has(cleanSid)) {
         closed = true;
       } else {
-        closeError = nativeRes.refused.get(cleanSid) || nativeRes.error || 'Orca 拒绝关闭该对话';
+        closeError = nativeRes.refused.get(cleanSid) || nativeRes.error || (isEn ? 'Orca refused to close this chat' : 'Orca 拒绝关闭该对话');
       }
     } else if (strategy === 'worktree_chat_gui') {
       const guiRes = await closeWorktreeChatViaGui(s.orcaCliPath, {
@@ -6698,13 +7032,15 @@ export default function activate(orca: OrcaWorkerApi) {
       permissionError = Boolean(guiRes.permissionError);
       closeError = guiRes.error;
     } else {
-      closeError = '该工作区含多个打开标签且 Orca 暂未提供单标签关闭 API，请点击卡片进入后按 Cmd+W 关闭';
+      closeError = isEn
+        ? 'This workspace has multiple open tabs and no single-tab close API; open the card and press Cmd+W'
+        : '该工作区含多个打开标签且 Orca 暂未提供单标签关闭 API，请点击卡片进入后按 Cmd+W 关闭';
     }
 
     if (closed) {
       markRecentlyClosed(target.key, target.sessionId);
     }
-    // Always verify/keep Bot Radar panel open after ANY close (Orca can collapse the right sidebar when an active tab closes!)
+    // Always verify/keep Bot Deck panel open after ANY close (Orca can collapse the right sidebar when an active tab closes!)
     await ensurePanelVisibleAfterAction(context?.panel?.id || null, touchedGui || focusShifted);
 
     const snap = await refreshNow(true);
@@ -6718,8 +7054,14 @@ export default function activate(orca: OrcaWorkerApi) {
       botName?: string | null;
       workspaceId?: string;
     };
+    const lang = resolveWorkerLang();
+    const isEn = lang === 'en';
     if (batchRunning) {
-      return { ok: false, error: '当前有批量关闭任务正在进行中，请稍后再试', snapshot: latestSnapshot };
+      return {
+        ok: false,
+        error: isEn ? 'A batch close task is currently running; please try again shortly' : '当前有批量关闭任务正在进行中，请稍后再试',
+        snapshot: latestSnapshot,
+      };
     }
     const fresh = await refreshNow(true);
     const cleanPayloadSid = normalizeSessionUuid(p.sessionId || null);
@@ -6735,6 +7077,7 @@ export default function activate(orca: OrcaWorkerApi) {
       payloadSessionId: p.sessionId,
       payloadBotName: p.botName,
       hiddenStaleMap,
+      lang,
       tryNativeClose: bin
         ? async (bName, sid) => {
             const nativeRes = await closeBotChatsNativeForWorker(bin, bName, [sid], latestBotHomeChatIds.get(bName));
@@ -6816,6 +7159,7 @@ export default function activate(orca: OrcaWorkerApi) {
       });
 
       const s = await readSettings();
+      const batchIsEn = resolveWorkerLang(s) === 'en';
       const bin = resolveOrcaCli(s.orcaCliPath);
       const total = targets.length + eligibleHomeBots.length;
       let doneSoFar = 0;
@@ -6840,7 +7184,7 @@ export default function activate(orca: OrcaWorkerApi) {
           running: true,
           current: Math.min(total, doneSoFar + 1),
           total,
-          title: `并行原生关闭 ${botGroups.length} 个 Bot 对话...`,
+          title: batchIsEn ? `Closing chats for ${botGroups.length} Bots...` : `并行原生关闭 ${botGroups.length} 个 Bot 对话...`,
         });
         await mapWithConcurrency(botGroups, 6, async ([bName, botEntries]) => {
           if (disposed || batchCancelRequested) {
@@ -6878,7 +7222,7 @@ export default function activate(orca: OrcaWorkerApi) {
             running: true,
             current: Math.min(total, doneSoFar),
             total,
-            title: `${bName} 已处理`,
+            title: batchIsEn ? `${bName} done` : `${bName} 已处理`,
           });
         });
       }
@@ -6889,7 +7233,7 @@ export default function activate(orca: OrcaWorkerApi) {
           running: true,
           current: Math.min(total, doneSoFar + 1),
           total,
-          title: `并行清空 ${eligibleHomeBots.length} 个主会话...`,
+          title: batchIsEn ? `Resetting ${eligibleHomeBots.length} Home Chats...` : `并行清空 ${eligibleHomeBots.length} 个主会话...`,
         });
         await mapWithConcurrency(eligibleHomeBots, 6, async (bName) => {
           if (disposed || batchCancelRequested) {
@@ -6914,7 +7258,7 @@ export default function activate(orca: OrcaWorkerApi) {
             running: true,
             current: Math.min(total, doneSoFar),
             total,
-            title: `${bName} 主会话已清空`,
+            title: batchIsEn ? `${bName} Home reset` : `${bName} 主会话已清空`,
           });
         });
       }
@@ -7029,7 +7373,7 @@ export default function activate(orca: OrcaWorkerApi) {
       batchRunning = false;
       batchCancelRequested = false;
       orca.panels.post('batchProgress', { running: false, current: 0, total: 0, title: '' });
-      // Always restore & verify Bot Radar panel stays open after batch close completes!
+      // Always restore & verify Bot Deck panel stays open after batch close completes!
       await ensurePanelVisibleAfterAction(callerPanelId || null, touchedGui || focusShifted);
       const snap = await refreshNow(true);
       orca.panels.post('batchDone', {
@@ -7073,7 +7417,15 @@ export default function activate(orca: OrcaWorkerApi) {
   });
 
   orca.panels.handle('updateSettings', async (payload: unknown) => {
-    const p = (payload || {}) as Partial<RadarSettings>;
+    const p = (payload || {}) as Partial<RadarSettings> & { hostLocale?: string };
+    if (typeof p.hostLocale === 'string' && p.hostLocale.trim()) {
+      await syncHostLocale(p.hostLocale);
+    }
+    if (p.language !== undefined) {
+      await orca.settings.set('language', normalizeLanguagePreference(p.language));
+      lastStatusBarKey = '';
+      lastPostedSnapshotSig = '';
+    }
     if (typeof p.notifyOnNeedsYou === 'boolean') {
       await orca.settings.set('notifyOnNeedsYou', p.notifyOnNeedsYou);
     }
@@ -7105,6 +7457,7 @@ export default function activate(orca: OrcaWorkerApi) {
   });
 
   orca.panels.handle('resetSettings', async () => {
+    await orca.settings.set('language', 'auto');
     await orca.settings.set('notifyOnNeedsYou', false);
     await orca.settings.set('notifyOnDone', false);
     await orca.settings.set('onlyBotsDefault', false);
@@ -7112,6 +7465,8 @@ export default function activate(orca: OrcaWorkerApi) {
     await orca.settings.set('orcaCliPath', '');
     await orca.settings.set('contextWarnTokens', 90_000);
     await orca.settings.set('contextHighTokens', 160_000);
+    lastStatusBarKey = '';
+    lastPostedSnapshotSig = '';
     resetPollTimer(3);
     return await refreshNow(true);
   });
@@ -7292,6 +7647,7 @@ export default function activate(orca: OrcaWorkerApi) {
 
   orca.panels.handle('checkUpdate', async () => {
     const s = await readSettings();
+    const isEn = resolveWorkerLang(s) === 'en';
     const bin = resolveOrcaCli(s.orcaCliPath);
     const checkedAt = Date.now();
     if (!bin) {
@@ -7304,7 +7660,7 @@ export default function activate(orca: OrcaWorkerApi) {
         sourceRef: '',
         hasUpdate: false,
         canRunUpdate: false,
-        summary: '未找到 Orca CLI，请在下方填写路径后重试',
+        summary: isEn ? 'Orca CLI not found; configure the path below and retry' : '未找到 Orca CLI，请在下方填写路径后重试',
         error: 'Orca CLI not found',
       };
     }
@@ -7332,31 +7688,41 @@ export default function activate(orca: OrcaWorkerApi) {
     let hasUpdate = false;
     let updateSource: 'local' | 'remote' | 'catalog' | 'none' = 'none';
     let targetVersion: string | null = null;
-    let summary = `已是最新版本 (v${currentVersion})`;
+    let summary = isEn ? `Up to date (v${currentVersion})` : `已是最新版本 (v${currentVersion})`;
 
     if (sourceKind === 'local-path' || sourceKind === 'dev') {
       if (localVersion && compareSemver(localVersion, currentVersion) > 0) {
         hasUpdate = true;
         updateSource = 'local';
         targetVersion = localVersion;
-        summary = `本地源码有新版本 v${localVersion}（当前 v${currentVersion}），可一键更新`;
+        summary = isEn
+          ? `New local version v${localVersion} (installed v${currentVersion}); ready to update`
+          : `本地源码有新版本 v${localVersion}（当前 v${currentVersion}），可一键更新`;
       } else if (localChanged) {
         hasUpdate = true;
         updateSource = 'local';
         targetVersion = localVersion || currentVersion;
-        summary = `本地源码已修改（与运行中副本有差异），可一键同步更新`;
+        summary = isEn
+          ? 'Local source has changes vs running copy; ready to sync'
+          : '本地源码已修改（与运行中副本有差异），可一键同步更新';
       } else if (remoteInfo.localBehind > 0) {
         hasUpdate = true;
         updateSource = 'remote';
         targetVersion = remoteInfo.latestTagVersion || remoteInfo.remoteHeadCommit;
-        summary = `远程仓库领先 ${remoteInfo.localBehind} 个提交，可拉取并更新`;
+        summary = isEn
+          ? `Remote is ${remoteInfo.localBehind} commit${remoteInfo.localBehind === 1 ? '' : 's'} ahead; ready to pull & update`
+          : `远程仓库领先 ${remoteInfo.localBehind} 个提交，可拉取并更新`;
       } else if (remoteInfo.latestTagVersion && compareSemver(remoteInfo.latestTagVersion, currentVersion) > 0) {
         hasUpdate = true;
         updateSource = 'remote';
         targetVersion = remoteInfo.latestTagVersion;
-        summary = `远端发布新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}）`;
+        summary = isEn
+          ? `New remote release v${remoteInfo.latestTagVersion} (installed v${currentVersion})`
+          : `远端发布新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}）`;
       } else if (remoteInfo.localAhead > 0) {
-        summary = `已是最新版本 (v${currentVersion} · 本地领先远端 ${remoteInfo.localAhead} 提交)`;
+        summary = isEn
+          ? `Up to date (v${currentVersion} · ${remoteInfo.localAhead} ahead of remote)`
+          : `已是最新版本 (v${currentVersion} · 本地领先远端 ${remoteInfo.localAhead} 提交)`;
       }
     } else if (sourceKind === 'git') {
       const installedShort = self?.resolvedCommit ? self.resolvedCommit.slice(0, 7) : null;
@@ -7364,19 +7730,25 @@ export default function activate(orca: OrcaWorkerApi) {
         hasUpdate = true;
         updateSource = 'remote';
         targetVersion = remoteInfo.latestTagVersion;
-        summary = `发现新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}），可立即更新`;
+        summary = isEn
+          ? `New version v${remoteInfo.latestTagVersion} available (installed v${currentVersion})`
+          : `发现新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}），可立即更新`;
       } else if (remoteInfo.remoteHeadCommit && installedShort && remoteInfo.remoteHeadCommit !== installedShort) {
         hasUpdate = true;
         updateSource = 'remote';
         targetVersion = remoteInfo.remoteHeadCommit;
-        summary = `仓库有新提交 (${installedShort} → ${remoteInfo.remoteHeadCommit})，可立即更新`;
+        summary = isEn
+          ? `New commits available (${installedShort} → ${remoteInfo.remoteHeadCommit})`
+          : `仓库有新提交 (${installedShort} → ${remoteInfo.remoteHeadCommit})，可立即更新`;
       }
     } else if (sourceKind === 'catalog') {
       if (remoteInfo.latestTagVersion && compareSemver(remoteInfo.latestTagVersion, currentVersion) > 0) {
         hasUpdate = true;
         updateSource = 'catalog';
         targetVersion = remoteInfo.latestTagVersion;
-        summary = `发现新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}），可尝试更新`;
+        summary = isEn
+          ? `New version v${remoteInfo.latestTagVersion} available (installed v${currentVersion})`
+          : `发现新版本 v${remoteInfo.latestTagVersion}（当前 v${currentVersion}），可尝试更新`;
       }
     }
 
@@ -7406,9 +7778,10 @@ export default function activate(orca: OrcaWorkerApi) {
 
   orca.panels.handle('runUpdate', async () => {
     const s = await readSettings();
+    const isEn = resolveWorkerLang(s) === 'en';
     const bin = resolveOrcaCli(s.orcaCliPath);
     if (!bin) {
-      return { ok: false, error: '未找到 Orca CLI，请在设置中配置路径' };
+      return { ok: false, error: isEn ? 'Orca CLI not found; configure its path in Settings' : '未找到 Orca CLI，请在设置中配置路径' };
     }
 
     const self = await inspectInstalledSelf(bin);
@@ -7454,9 +7827,13 @@ export default function activate(orca: OrcaWorkerApi) {
         pluginKey,
         previousVersion: prevVersion,
         newVersion,
-        message: pulledRemote
-          ? `已拉取最新代码并更新插件 (${pluginKey} v${newVersion})`
-          : `插件已更新至最新 (${pluginKey} v${newVersion})`,
+        message: isEn
+          ? (pulledRemote
+              ? `Pulled latest code and updated plugin (${pluginKey} v${newVersion})`
+              : `Plugin updated to latest (${pluginKey} v${newVersion})`)
+          : (pulledRemote
+              ? `已拉取最新代码并更新插件 (${pluginKey} v${newVersion})`
+              : `插件已更新至最新 (${pluginKey} v${newVersion})`),
       };
     } catch (err) {
       const e = err as { code?: number | string; stdout?: string; stderr?: string; message?: string };
@@ -7481,7 +7858,9 @@ export default function activate(orca: OrcaWorkerApi) {
           ok: false,
           approvalRequired: true,
           approveCommand,
-          error: '新版本包含权限或能力变更，需在终端执行一次授权命令确认后才能更新。',
+          error: isEn
+            ? 'This version changes permissions; run the approval command in a terminal to update.'
+            : '新版本包含权限或能力变更，需在终端执行一次授权命令确认后才能更新。',
         };
       }
 
@@ -7489,7 +7868,7 @@ export default function activate(orca: OrcaWorkerApi) {
         errObj?.message
         || e.stderr?.trim()
         || e.message
-        || '更新失败'
+        || (isEn ? 'Update failed' : '更新失败')
       ).slice(0, 260);
       return {
         ok: false,
@@ -7499,9 +7878,10 @@ export default function activate(orca: OrcaWorkerApi) {
   });
 
   orca.panels.handle('copyToClipboard', async (payload: unknown) => {
+    const isEn = resolveWorkerLang() === 'en';
     const p = (payload || {}) as { text?: string };
     const text = typeof p.text === 'string' ? p.text : '';
-    if (!text) return { ok: false, error: '没有可复制的内容' };
+    if (!text) return { ok: false, error: isEn ? 'Nothing to copy' : '没有可复制的内容' };
 
     const writeViaSpawn = (cmd: string, args: string[]): Promise<boolean> =>
       new Promise((resolve) => {
@@ -7533,28 +7913,32 @@ export default function activate(orca: OrcaWorkerApi) {
 
     if (process.platform === 'darwin') {
       const ok = await writeViaSpawn('pbcopy', []);
-      return ok ? { ok: true } : { ok: false, error: 'pbcopy 写入剪贴板失败' };
+      return ok ? { ok: true } : { ok: false, error: isEn ? 'pbcopy failed to write clipboard' : 'pbcopy 写入剪贴板失败' };
     }
     if (process.platform === 'win32') {
       const ok = await writeViaSpawn('clip', []);
-      return ok ? { ok: true } : { ok: false, error: 'clip 写入剪贴板失败' };
+      return ok ? { ok: true } : { ok: false, error: isEn ? 'clip failed to write clipboard' : 'clip 写入剪贴板失败' };
     }
     const okWl = await writeViaSpawn('wl-copy', []);
     if (okWl) return { ok: true };
     const okXclip = await writeViaSpawn('xclip', ['-selection', 'clipboard']);
-    return okXclip ? { ok: true } : { ok: false, error: '剪贴板写入失败' };
+    return okXclip ? { ok: true } : { ok: false, error: isEn ? 'Failed to write clipboard' : '剪贴板写入失败' };
   });
 
   orca.commands.register('botRadar.refresh', async () => {
     const snap = await refreshNow(true);
-    return `已刷新：${snap.counts.needsYou} 待确认 · ${snap.counts.working} 进行中 · ${snap.counts.closable} 可安全关闭`;
+    const isEn = resolveWorkerLang(snap.settings) === 'en';
+    return isEn
+      ? `Refreshed: ${snap.counts.needsYou} needs you · ${snap.counts.working} active · ${snap.counts.closable} closable`
+      : `已刷新：${snap.counts.needsYou} 待确认 · ${snap.counts.working} 进行中 · ${snap.counts.closable} 可安全关闭`;
   });
 
   orca.commands.register('botRadar.focusNextNeedsYou', async () => {
     const snap = await refreshNow(true);
+    const isEn = resolveWorkerLang(snap.settings) === 'en';
     const target = snap.entries.find((e) => e.bucket === 'needs_you')
       || snap.entries.find((e) => e.bucket === 'closable');
-    if (!target) return '当前没有待确认或可关闭的对话。';
+    if (!target) return isEn ? 'No chats need confirmation or cleanup.' : '当前没有待确认或可关闭的对话。';
     await focusEntry(
       target.workspaceId,
       target.terminalId,
@@ -7564,24 +7948,28 @@ export default function activate(orca: OrcaWorkerApi) {
       false,
       Boolean(target.isDispatchedWorker)
     );
-    return `已跳转到 ${target.name}`;
+    return isEn ? `Focused ${target.name}` : `已跳转到 ${target.name}`;
   });
 
   orca.commands.register('botRadar.toggleNotify', async () => {
     const s = await readSettings();
+    const isEn = resolveWorkerLang(s) === 'en';
     const next = !(s.notifyOnNeedsYou || s.notifyOnDone);
     await orca.settings.set('notifyOnNeedsYou', next);
     await orca.settings.set('notifyOnDone', next);
     await refreshNow();
-    return next ? '已开启 Bot 桌面通知' : '已关闭 Bot 桌面通知';
+    return isEn
+      ? (next ? 'Bot desktop notifications enabled' : 'Bot desktop notifications muted')
+      : (next ? '已开启 Bot 桌面通知' : '已关闭 Bot 桌面通知');
   });
 
   orca.commands.register('botRadar.clearRead', async () => {
     const fresh = await refreshNow(true);
     const s = await readSettings();
+    const isEn = resolveWorkerLang(s) === 'en';
     const bin = resolveOrcaCli(s.orcaCliPath);
     const targets = fresh.entries.filter(
-      (e) => evaluateEntryCloseGuard(e, { allowInterrupted: false }).allowed
+      (e) => evaluateEntryCloseGuard(e, { allowInterrupted: false, lang: isEn ? 'en' : 'zh' }).allowed
     );
     let closedCount = 0;
 
@@ -7630,12 +8018,13 @@ export default function activate(orca: OrcaWorkerApi) {
     });
 
     await refreshNow(true);
-    return closedCount > 0
-      ? `已原生关闭 ${closedCount} 条已完成对话/标签`
-      : '当前没有可原生关闭的已完成会话';
+    return isEn
+      ? (closedCount > 0 ? `Closed ${closedCount} completed chat${closedCount === 1 ? '' : 's'}/tab${closedCount === 1 ? '' : 's'}` : 'No completed chats available to close')
+      : (closedCount > 0 ? `已原生关闭 ${closedCount} 条已完成对话/标签` : '当前没有可原生关闭的已完成会话');
   });
 
   void (async () => {
+    await loadHostLocale();
     await loadJustCompleted();
     await purgeLegacyDismissed();
     await loadIgnoredAlerts();

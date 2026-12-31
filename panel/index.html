@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bot Radar</title>
+  <title>Bot 任务台 · Bot Deck</title>
   <style>
     /*
-     * Bot Radar v2.17.14 — Pure-White Tactile Visual Card System
+     * Bot 任务台 · Bot Deck v2.18.0 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -1780,12 +1780,14 @@
       .card-inline-detail .detail-stats { gap: 4px; }
       .card-inline-detail .detail-stat { padding: 5px 4.5px 5.5px; }
       .card-inline-detail .detail-stat-val { font-size: 10.5px; letter-spacing: -0.025em; }
-      .card-inline-detail .detail-stat-label { gap: 3px; }
-      .card-inline-detail .detail-stat-flag { padding: 0 3px; font-size: 9px; }
-      .card-expanded-bar { padding: 5.5px 9px; gap: 4px; }
-      .card-expanded-ops .mini-btn { padding: 0 6px; font-size: 10.5px; }
-      .expanded-open-btn { font-size: 10.5px; }
-      .expanded-collapse-btn { font-size: 10.5px; padding: 0 4px; }
+      .card-inline-detail .detail-stat-label { gap: 2.5px; }
+      .card-inline-detail .detail-stat-flag { padding: 0 2.5px; font-size: 8.5px; letter-spacing: -0.02em; }
+      .card-expanded-bar { padding: 5.5px 8px; gap: 3px; flex-wrap: nowrap; }
+      .card-expanded-right { gap: 3px; flex-wrap: nowrap; }
+      .card-expanded-ops { gap: 3px; flex-wrap: nowrap; }
+      .card-expanded-ops .mini-btn { padding: 0 5.5px; font-size: 10px; }
+      .expanded-open-btn { font-size: 10px; padding: 0 3px; margin-left: -3px; }
+      .expanded-collapse-btn { font-size: 10px; padding: 0 3px; margin-right: -3px; gap: 2.5px; }
     }
 
     /* Detail Content Styles (Unified with main card language) */
@@ -2753,14 +2755,14 @@
       <div id="listShell" class="list-shell">
         <div id="scopeSectionHead" class="section-head">
           <div class="section-head-left">
-            <div class="scope-tabs" role="tablist" aria-label="切换会话范围">
+            <div id="scopeTabsGroup" class="scope-tabs" role="tablist" aria-label="切换会话范围">
               <button id="tabScopeHome" type="button" class="scope-tab" role="tab" data-scope="home" aria-selected="false" title="查看所有 Bot 的常驻主会话">
-                <span class="scope-tab-label">主会话</span>
+                <span id="tabScopeHomeLabel" class="scope-tab-label">主会话</span>
                 <span id="scopeHomeCount" class="scope-tab-count">0</span>
                 <span id="scopeHomeDot" class="scope-tab-dot hidden" aria-hidden="true"></span>
               </button>
               <button id="tabScopeSub" type="button" class="scope-tab active" role="tab" data-scope="sub" aria-selected="true" title="查看所有子会话与 Worker">
-                <span class="scope-tab-label">子会话</span>
+                <span id="tabScopeSubLabel" class="scope-tab-label">子会话</span>
                 <span id="scopeSubCount" class="scope-tab-count">0</span>
                 <span id="scopeSubDot" class="scope-tab-dot hidden" aria-hidden="true"></span>
               </button>
@@ -2772,9 +2774,9 @@
                 <path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>
               </svg>
               <select id="sortSelect" class="sort-select" aria-label="任务排序方式" title="切换会话排序方式">
-                <option value="default">默认序</option>
-                <option value="context">上下文↓</option>
-                <option value="duration">耗时↓</option>
+                <option id="sortOptDefault" value="default">默认序</option>
+                <option id="sortOptContext" value="context">上下文↓</option>
+                <option id="sortOptDuration" value="duration">耗时↓</option>
               </select>
               <svg class="sort-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="6 9 12 15 18 9"/>
@@ -2783,17 +2785,17 @@
           </div>
         </div>
 
-        <div class="filter-strip" role="tablist" aria-label="按状态筛选会话">
+        <div id="filterStrip" class="filter-strip" role="tablist" aria-label="按状态筛选会话">
           <button class="kpi all selected" data-filter="all" title="查看当前范围全部会话">
-            <span class="kpi-label">全部</span>
+            <span id="kpiAllLabel" class="kpi-label">全部</span>
             <span id="kpiAll" class="kpi-num">0</span>
           </button>
           <button class="kpi interrupted zero-hide" data-filter="interrupted" title="异常中断的会话">
-            <span class="kpi-label">异常</span>
+            <span id="kpiInterruptedLabel" class="kpi-label">异常</span>
             <span id="kpiInterrupted" class="kpi-num">0</span>
           </button>
           <button class="kpi needs zero-hide" data-filter="needs_you" title="等待你确认的会话">
-            <span class="kpi-label">待确认</span>
+            <span id="kpiNeedsLabel" class="kpi-label">待确认</span>
             <span id="kpiNeeds" class="kpi-num">0</span>
           </button>
           <button class="kpi working" data-filter="working" title="当前正在干活或等待回流的会话">
@@ -2801,11 +2803,11 @@
             <span id="kpiWorking" class="kpi-num">0</span>
           </button>
           <button class="kpi just-done" data-filter="just_done" title="上次进行中、未标记已读的已完成会话">
-            <span class="kpi-label">新完成</span>
+            <span id="kpiJustDoneLabel" class="kpi-label">新完成</span>
             <span id="kpiJustDone" class="kpi-num">0</span>
           </button>
           <button class="kpi closable" data-filter="closable" title="可关闭或可清空上下文的闲置会话">
-            <span class="kpi-label">可关闭</span>
+            <span id="kpiClosableLabel" class="kpi-label">可关闭</span>
             <span id="kpiClosable" class="kpi-num">0</span>
           </button>
         </div>
@@ -2821,7 +2823,7 @@
         </div>
 
         <div id="treeContent" class="tree-content">
-          <div class="empty">正在扫描所有 Bot 对话状态...</div>
+          <div id="emptyLoadingText" class="empty">正在扫描所有 Bot 对话状态...</div>
         </div>
       </div>
 
@@ -2831,18 +2833,31 @@
     <!-- Settings View -->
     <div id="settingsShell" class="settings-shell">
       <div class="settings-head">
-        <span class="settings-head-title">设置与更新</span>
+        <span id="settingsHeadTitle" class="settings-head-title">设置与更新</span>
         <button id="btnSettingsBack" class="mini-btn">← 返回</button>
       </div>
 
       <div class="settings-card">
+        <div class="settings-card-title"><span id="settingsCardLangTitle">界面语言 / Language</span></div>
+        <div class="field">
+          <label id="lblLanguage" for="setLanguage">显示语言</label>
+          <select id="setLanguage" aria-label="界面语言 / Language">
+            <option id="langOptAuto" value="auto">自动跟随 Orca (Auto)</option>
+            <option id="langOptZh" value="zh">简体中文</option>
+            <option id="langOptEn" value="en">English</option>
+          </select>
+        </div>
+        <div id="descLanguage" class="setting-desc">切换后立即生效，同步更新面板、状态栏与通知文案。</div>
+      </div>
+
+      <div class="settings-card">
         <div class="settings-card-title">
-          <span>Bot Radar · 版本与更新</span>
+          <span id="settingsVerCardTitle">Bot 任务台 · 版本与更新</span>
           <span id="updateBadge" class="update-badge latest">未检查</span>
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.14</span>
+            <span id="setCurrentVer">v2.18.0</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -2860,49 +2875,49 @@
       </div>
 
       <div class="settings-card">
-        <div class="settings-card-title"><span>通知与显示</span></div>
+        <div class="settings-card-title"><span id="settingsCardNotifyTitle">通知与显示</span></div>
         <div class="setting-row">
           <div class="setting-label-wrap">
-            <span class="setting-label">待确认 / 异常中断推送</span>
-            <span class="setting-desc">Bot 暂停等待确认或异常中断时弹出系统通知</span>
+            <span id="lblNotifyNeeds" class="setting-label">待确认 / 异常中断推送</span>
+            <span id="descNotifyNeeds" class="setting-desc">Bot 暂停等待确认或异常中断时弹出系统通知</span>
           </div>
           <label class="toggle"><input id="setNotifyNeeds" type="checkbox" /><span class="toggle-track"></span></label>
         </div>
         <div class="setting-row">
           <div class="setting-label-wrap">
-            <span class="setting-label">任务完成推送</span>
-            <span class="setting-desc">主对话从进行中转为完成时弹出系统通知</span>
+            <span id="lblNotifyDone" class="setting-label">任务完成推送</span>
+            <span id="descNotifyDone" class="setting-desc">主对话从进行中转为完成时弹出系统通知</span>
           </div>
           <label class="toggle"><input id="setNotifyDone" type="checkbox" /><span class="toggle-track"></span></label>
         </div>
-        <div class="setting-desc">提示：Orca 插件通知不支持手机点击直达聊天，建议默认保持关闭。</div>
+        <div id="descNotifyTip" class="setting-desc">提示：Orca 插件通知不支持手机点击直达聊天，建议默认保持关闭。</div>
         <div class="setting-row" style="margin-top:2px">
           <div class="setting-label-wrap">
-            <span class="setting-label">默认仅显示 Bot</span>
-            <span class="setting-desc">隐藏普通非 Bot 工作区</span>
+            <span id="lblOnlyBots" class="setting-label">默认仅显示 Bot</span>
+            <span id="descOnlyBots" class="setting-desc">隐藏普通非 Bot 工作区</span>
           </div>
           <label class="toggle"><input id="setOnlyBots" type="checkbox" /><span class="toggle-track"></span></label>
         </div>
       </div>
 
       <div class="settings-card">
-        <div class="settings-card-title"><span>同步与上下文阈值</span></div>
+        <div class="settings-card-title"><span id="settingsCardSyncTitle">同步与上下文阈值</span></div>
         <div class="field">
-          <label for="setPollInterval">后台同步间隔（秒，2–60）</label>
+          <label id="lblPollInterval" for="setPollInterval">后台同步间隔（秒，2–60）</label>
           <input id="setPollInterval" type="number" min="2" max="60" step="1" />
         </div>
         <div class="field-grid">
           <div class="field">
-            <label for="setWarnK">关注阈值（K tokens）</label>
+            <label id="lblWarnK" for="setWarnK">关注阈值（K tokens）</label>
             <input id="setWarnK" type="number" min="20" max="500" step="10" />
           </div>
           <div class="field">
-            <label for="setHighK">偏高阈值（K tokens）</label>
+            <label id="lblHighK" for="setHighK">偏高阈值（K tokens）</label>
             <input id="setHighK" type="number" min="40" max="800" step="10" />
           </div>
         </div>
         <div class="field">
-          <label for="setCliPath">Orca CLI 路径（可选，留空自动探测）</label>
+          <label id="lblCliPath" for="setCliPath">Orca CLI 路径（可选，留空自动探测）</label>
           <input id="setCliPath" type="text" placeholder="自动探测 /Applications/Orca.app/..." />
         </div>
         <div class="update-actions" style="justify-content:flex-end;margin-top:2px">
@@ -2912,8 +2927,8 @@
       </div>
 
       <div class="settings-card">
-        <div class="settings-card-title"><span>记录维护</span></div>
-        <div class="setting-desc">如果误关了对话条目或误忽略了异常提醒，可在此一键清空本地记录并重新扫描。</div>
+        <div class="settings-card-title"><span id="settingsCardMaintTitle">记录维护</span></div>
+        <div id="descMaint" class="setting-desc">如果误关了对话条目或误忽略了异常提醒，可在此一键清空本地记录并重新扫描。</div>
         <div class="update-actions">
           <button id="btnClearDismissed" class="set-btn" type="button">恢复已关闭记录</button>
           <button id="btnClearIgnored" class="set-btn" type="button">恢复已忽略异常</button>
@@ -2939,7 +2954,7 @@
           <input id="chkCleanHomes" type="checkbox" />
           <span id="modalHomeTitle">全选有上下文的闲置主会话（0 个）</span>
         </label>
-        <div class="modal-sub">默认不勾选任何主会话，请主动勾选需要清空的 Bot（保留 SOUL 与 MEMORY，旧主会话归档到历史）</div>
+        <div id="modalHomeDesc" class="modal-sub">默认不勾选任何主会话，请主动勾选需要清空的 Bot（保留 SOUL 与 MEMORY，旧主会话归档到历史）</div>
         <div id="modalHomeBotChips" class="modal-bot-chips"></div>
       </div>
       <div class="modal-actions">
@@ -2950,6 +2965,165 @@
   </div>
   <script>
     const SCOPE_PREF_KEY = 'botRadar.activeScope.v1';
+    const LANG_PREF_KEY = 'botRadar.langPref.v1';
+
+    function normalizeLangPref(raw) {
+      const v = String(raw || '').trim().toLowerCase();
+      if (v === 'zh' || v === 'en' || v === 'auto') return v;
+      return 'auto';
+    }
+
+    function loadLangPreference() {
+      try {
+        return normalizeLangPref(localStorage.getItem(LANG_PREF_KEY));
+      } catch {
+        return 'auto';
+      }
+    }
+
+    function saveLangPreference(pref) {
+      const norm = normalizeLangPref(pref);
+      try {
+        localStorage.setItem(LANG_PREF_KEY, norm);
+      } catch {
+        // Ignore storage restrictions
+      }
+    }
+
+    function detectHostLocale() {
+      try {
+        const orcaLoc = window.orca?.locale;
+        if (typeof orcaLoc === 'string' && orcaLoc.trim()) return orcaLoc.trim();
+      } catch {}
+      try {
+        const navLoc = navigator?.language || (Array.isArray(navigator?.languages) ? navigator.languages[0] : '');
+        if (typeof navLoc === 'string' && navLoc.trim()) return navLoc.trim();
+      } catch {}
+      return '';
+    }
+
+    function resolveUiLang(prefOverride, localeOverride) {
+      const pref = normalizeLangPref(
+        prefOverride !== undefined
+          ? prefOverride
+          : (state?.snapshot?.settings?.language ?? loadLangPreference())
+      );
+      if (pref === 'zh') return 'zh';
+      if (pref === 'en') return 'en';
+      const loc = String(localeOverride !== undefined ? localeOverride : detectHostLocale()).trim().toLowerCase();
+      return loc.startsWith('zh') ? 'zh' : 'en';
+    }
+
+    function getUiLang() {
+      return resolveUiLang();
+    }
+
+    function isEnUi() {
+      return getUiLang() === 'en';
+    }
+
+    function setElText(id, text) {
+      const el = document.getElementById(id);
+      if (el && el.textContent !== text) el.textContent = text;
+    }
+
+    function setElAttr(id, attr, val) {
+      const el = document.getElementById(id);
+      if (el && el.getAttribute(attr) !== val) el.setAttribute(attr, val);
+    }
+
+    function applyStaticI18n(force = false) {
+      const lang = getUiLang();
+      const isEn = lang === 'en';
+      if (!force && state.lastAppliedLang === lang) return;
+      if (state.lastAppliedLang && state.lastAppliedLang !== lang) {
+        state.lastTreeHtml = '';
+        state.lastWideHtml = '';
+        state.lastSubToolbarHtml = '';
+      }
+      state.lastAppliedLang = lang;
+      if (document.documentElement) {
+        document.documentElement.lang = isEn ? 'en' : 'zh-CN';
+      }
+      try {
+        document.title = isEn ? 'Bot Deck' : 'Bot 任务台';
+      } catch {}
+
+      setElAttr('searchInput', 'placeholder', isEn ? 'Search tasks, Bots, Workers' : '搜索任务、Bot、Worker');
+      setElAttr('btnNotify', 'aria-label', isEn ? 'Toggle desktop notifications' : '开关桌面通知');
+      setElAttr('btnRefresh', 'title', isEn ? 'Refresh now' : '立即刷新');
+      setElAttr('btnRefresh', 'aria-label', isEn ? 'Refresh now' : '立即刷新');
+      setElAttr('btnSettings', 'title', isEn ? 'Settings & Updates' : '设置与更新');
+      setElAttr('btnSettings', 'aria-label', isEn ? 'Settings & Updates' : '设置与更新');
+
+      setElAttr('scopeTabsGroup', 'aria-label', isEn ? 'Switch session scope' : '切换会话范围');
+      setElText('tabScopeHomeLabel', isEn ? 'Home' : '主会话');
+      setElText('tabScopeSubLabel', isEn ? 'Sub-chats' : '子会话');
+      setElAttr('sortSelect', 'aria-label', isEn ? 'Sort sessions' : '任务排序方式');
+      setElText('sortOptDefault', isEn ? 'Default' : '默认序');
+      setElText('sortOptContext', isEn ? 'Context ↓' : '上下文↓');
+      setElText('sortOptDuration', isEn ? 'Duration ↓' : '耗时↓');
+
+      setElAttr('filterStrip', 'aria-label', isEn ? 'Filter sessions by status' : '按状态筛选会话');
+      setElText('kpiAllLabel', isEn ? 'All' : '全部');
+      setElText('kpiInterruptedLabel', isEn ? 'Alerts' : '异常');
+      setElText('kpiNeedsLabel', isEn ? 'Needs You' : '待确认');
+      setElText('kpiJustDoneLabel', isEn ? 'Done' : '新完成');
+      setElAttr('subToolbar', 'aria-label', isEn ? 'Quick filters & batch actions' : '快捷筛选与批量操作');
+      setElText('btnNextNeeds', isEn ? 'Next Review' : '去处理下一条');
+      setElText('btnAckAllDone', isEn ? 'Mark All Read' : '全部已读');
+      setElText('emptyLoadingText', isEn ? 'Scanning all Bot sessions...' : '正在扫描所有 Bot 对话状态...');
+      setElAttr('sideInspector', 'aria-label', isEn ? 'Task Details' : '任务详情');
+
+      // Settings view
+      setElText('settingsHeadTitle', isEn ? 'Settings & Updates' : '设置与更新');
+      setElText('btnSettingsBack', isEn ? '← Back' : '← 返回');
+      setElText('settingsCardLangTitle', isEn ? 'Language / 界面语言' : '界面语言 / Language');
+      setElText('lblLanguage', isEn ? 'Display Language' : '显示语言');
+      setElText('langOptAuto', isEn ? 'Auto (Follow Orca)' : '自动跟随 Orca (Auto)');
+      setElText('descLanguage', isEn
+        ? 'Applies immediately to panel UI, status bar, and notifications without restarting.'
+        : '切换后立即生效，同步更新面板、状态栏与通知文案。');
+      setElText('settingsVerCardTitle', isEn ? 'Bot Deck · Version & Updates' : 'Bot 任务台 · 版本与更新');
+      setElText('approveReason', isEn
+        ? 'This version changes permissions; run the command below in a terminal to approve:'
+        : '新版本包含权限变更，请在终端执行以下命令授权：');
+      setElText('btnCopyApprove', isEn ? 'Copy Command' : '复制命令');
+      setElText('settingsCardNotifyTitle', isEn ? 'Notifications & Display' : '通知与显示');
+      setElText('lblNotifyNeeds', isEn ? 'Needs You / Interrupted Alerts' : '待确认 / 异常中断推送');
+      setElText('descNotifyNeeds', isEn
+        ? 'Show a desktop notification when a Bot pauses for review or is interrupted'
+        : 'Bot 暂停等待确认或异常中断时弹出系统通知');
+      setElText('lblNotifyDone', isEn ? 'Task Completed Alerts' : '任务完成推送');
+      setElText('descNotifyDone', isEn
+        ? 'Show a desktop notification when an active chat finishes'
+        : '主对话从进行中转为完成时弹出系统通知');
+      setElText('descNotifyTip', isEn
+        ? 'Tip: Plugin notifications cannot deep-link into mobile chats; keeping them off by default is recommended.'
+        : '提示：Orca 插件通知不支持手机点击直达聊天，建议默认保持关闭。');
+      setElText('lblOnlyBots', isEn ? 'Show Bots Only' : '默认仅显示 Bot');
+      setElText('descOnlyBots', isEn ? 'Hide regular non-Bot workspaces' : '隐藏普通非 Bot 工作区');
+      setElText('settingsCardSyncTitle', isEn ? 'Sync & Context Thresholds' : '同步与上下文阈值');
+      setElText('lblPollInterval', isEn ? 'Background Sync Interval (sec, 2–60)' : '后台同步间隔（秒，2–60）');
+      setElText('lblWarnK', isEn ? 'Warn Threshold (K tokens)' : '关注阈值（K tokens）');
+      setElText('lblHighK', isEn ? 'High Threshold (K tokens)' : '偏高阈值（K tokens）');
+      setElText('lblCliPath', isEn ? 'Orca CLI Path (optional, auto-detected if empty)' : 'Orca CLI 路径（可选，留空自动探测）');
+      setElAttr('setCliPath', 'placeholder', isEn ? 'Auto-detect /Applications/Orca.app/...' : '自动探测 /Applications/Orca.app/...');
+      setElText('btnResetSettings', isEn ? 'Reset Defaults' : '恢复默认');
+      setElText('settingsCardMaintTitle', isEn ? 'Maintenance' : '记录维护');
+      setElText('descMaint', isEn
+        ? 'Reset local hidden/ignored records and rescan if an item was closed or ignored by mistake.'
+        : '如果误关了对话条目或误忽略了异常提醒，可在此一键清空本地记录并重新扫描。');
+      setElText('btnClearDismissed', isEn ? 'Restore Hidden Chats' : '恢复已关闭记录');
+      setElText('btnClearIgnored', isEn ? 'Restore Ignored Alerts' : '恢复已忽略异常');
+
+      // Batch confirm modal static labels
+      setElAttr('btnCloseBatchModal', 'title', isEn ? 'Cancel' : '取消');
+      setElText('modalHomeDesc', isEn
+        ? 'No Home Chats are pre-checked; manually select Bots to reset (SOUL & MEMORY preserved, old Home archived to history).'
+        : '默认不勾选任何主会话，请主动勾选需要清空的 Bot（保留 SOUL 与 MEMORY，旧主会话归档到历史）');
+      setElText('btnCancelBatchModal', isEn ? 'Cancel' : '取消');
+    }
 
     function loadScopePreference() {
       try {
@@ -3011,6 +3185,7 @@
       lastRefreshHtml: '',
       lastNotifyHtml: '',
       lastSettingsHtml: '',
+      lastAppliedLang: '',
       lastVisSyncAt: 0,
       expandedCardKeys: new Set(),
       wideActiveKey: null,
@@ -3057,7 +3232,7 @@
       if (!res) return;
       if (res.ok === false) {
         disarmFocusReopenGuard();
-        showToast(res.error || '无法跳转到该会话');
+        showToast(res.error || (isEnUi() ? 'Unable to jump to this chat' : '无法跳转到该会话'));
       }
     }
 
@@ -3078,21 +3253,22 @@
       const base = shortNameOf(e.name);
       if (e.isBot && !e.isDispatchedWorker) return base;
       const proj = String(e.project || '').trim();
-      if (!proj || proj === '工作区' || proj === 'Bots') return base;
+      if (!proj || proj === '工作区' || proj === 'Workspace' || proj === 'Bots') return base;
       if (!base || base === proj) return proj;
       return `${proj} · ${base}`;
     }
 
     function fmtRelative(ts) {
-      if (!ts) return '空闲';
+      const isEn = isEnUi();
+      if (!ts) return isEn ? 'Idle' : '空闲';
       const diff = Math.max(0, Math.floor((Date.now() - ts) / 1000));
-      if (diff < 10) return '刚刚';
-      if (diff < 60) return `${diff}秒前`;
+      if (diff < 10) return isEn ? 'just now' : '刚刚';
+      if (diff < 60) return isEn ? `${diff}s ago` : `${diff}秒前`;
       const min = Math.floor(diff / 60);
-      if (min < 60) return `${min}分钟前`;
+      if (min < 60) return isEn ? `${min}m ago` : `${min}分钟前`;
       const hr = Math.floor(min / 60);
-      if (hr < 24) return `${hr}小时前`;
-      return `${Math.floor(hr / 24)}天前`;
+      if (hr < 24) return isEn ? `${hr}h ago` : `${hr}小时前`;
+      return isEn ? `${Math.floor(hr / 24)}d ago` : `${Math.floor(hr / 24)}天前`;
     }
 
     const JUST_DONE_FRESH_MS = 15 * 60 * 1000;
@@ -3119,7 +3295,7 @@
       const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
       const diffDays = dayDiffFromToday(ts);
       if (diffDays === 0) return hm;
-      if (diffDays === 1) return `昨日 ${hm}`;
+      if (diffDays === 1) return isEnUi() ? `Yest ${hm}` : `昨日 ${hm}`;
       const nowYear = new Date().getFullYear();
       const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
       return d.getFullYear() === nowYear ? `${md} ${hm}` : `${d.getFullYear()}-${md} ${hm}`;
@@ -3132,7 +3308,7 @@
       const hms = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
       const diffDays = dayDiffFromToday(ts);
       if (diffDays === 0) return hms;
-      if (diffDays === 1) return `昨日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      if (diffDays === 1) return isEnUi() ? `Yest ${pad(d.getHours())}:${pad(d.getMinutes())}` : `昨日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
       const nowYear = new Date().getFullYear();
       const md = `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
       return d.getFullYear() === nowYear ? `${md} ${pad(d.getHours())}:${pad(d.getMinutes())}` : `${d.getFullYear()}-${md}`;
@@ -3142,30 +3318,34 @@
       if (!triggerAt || !isFinite(triggerAt)) return '';
       const diffMs = triggerAt - nowMs;
       if (diffMs <= 0) return '';
-      if (diffMs < 60_000) return '（不足 1 分钟后）';
+      const isEn = isEnUi();
+      if (diffMs < 60_000) return isEn ? ' (in <1m)' : '（不足 1 分钟后）';
       const totalMin = Math.round(diffMs / 60_000);
-      if (totalMin < 60) return `（约 ${totalMin} 分钟后）`;
+      if (totalMin < 60) return isEn ? ` (in ~${totalMin}m)` : `（约 ${totalMin} 分钟后）`;
       const hr = Math.floor(totalMin / 60);
       const remMin = totalMin % 60;
       if (hr < 24) {
+        if (isEn) return remMin > 0 ? ` (in ~${hr}h ${remMin}m)` : ` (in ~${hr}h)`;
         return remMin > 0 ? `（约 ${hr} 小时 ${remMin} 分钟后）` : `（约 ${hr} 小时后）`;
       }
       const days = Math.floor(hr / 24);
       const remHr = hr % 24;
+      if (isEn) return remHr > 0 ? ` (in ~${days}d ${remHr}h)` : ` (in ~${days}d)`;
       return remHr > 0 ? `（约 ${days} 天 ${remHr} 小时后）` : `（约 ${days} 天后）`;
     }
 
     function fmtScheduledTriggerMeta(triggerAt, nowMs = Date.now()) {
-      if (!triggerAt || !isFinite(triggerAt)) return '一次性定时等待';
+      const isEn = isEnUi();
+      if (!triggerAt || !isFinite(triggerAt)) return isEn ? 'One-shot scheduled wait' : '一次性定时等待';
       const clockText = fmtClockShort(triggerAt);
       const countdown = fmtTriggerCountdown(triggerAt, nowMs);
-      return `预计 ${clockText} 触发${countdown}`;
+      return isEn ? `Triggers at ${clockText}${countdown}` : `预计 ${clockText} 触发${countdown}`;
     }
 
     function cleanPreviewText(str) {
       if (!str) return '';
       return String(str)
-        .replace(/```[\s\S]*?```/g, ' [代码] ')
+        .replace(/```[\s\S]*?```/g, isEnUi() ? ' [code] ' : ' [代码] ')
         .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
         .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
         .replace(/^\s*[-*_]{3,}\s*$/gm, ' ')
@@ -3179,17 +3359,25 @@
 
     function fmtDuration(ms) {
       if (typeof ms !== 'number' || !isFinite(ms) || ms < 0) return '';
-      if (ms < 1000) return '<1秒';
+      const isEn = isEnUi();
+      if (ms < 1000) return isEn ? '<1s' : '<1秒';
       const totalSec = Math.round(ms / 1000);
-      if (totalSec < 60) return `${totalSec}秒`;
+      if (totalSec < 60) return isEn ? `${totalSec}s` : `${totalSec}秒`;
       const min = Math.floor(totalSec / 60);
       const sec = totalSec % 60;
-      if (min < 60) return sec > 0 ? `${min}分${sec}秒` : `${min}分`;
+      if (min < 60) {
+        if (isEn) return sec > 0 ? `${min}m${sec}s` : `${min}m`;
+        return sec > 0 ? `${min}分${sec}秒` : `${min}分`;
+      }
       const hr = Math.floor(min / 60);
       const remMin = min % 60;
-      if (hr < 24) return remMin > 0 ? `${hr}小时${remMin}分` : `${hr}小时`;
+      if (hr < 24) {
+        if (isEn) return remMin > 0 ? `${hr}h${remMin}m` : `${hr}h`;
+        return remMin > 0 ? `${hr}小时${remMin}分` : `${hr}小时`;
+      }
       const day = Math.floor(hr / 24);
       const remHr = hr % 24;
+      if (isEn) return remHr > 0 ? `${day}d${remHr}h` : `${day}d`;
       return remHr > 0 ? `${day}天${remHr}小时` : `${day}天`;
     }
 
@@ -3342,6 +3530,7 @@
 
     function buildDurationTooltip(e) {
       if (!e) return '';
+      const isEn = isEnUi();
       const lines = [];
       const dur = resolveDurationMs(e);
       const isLive = isLiveDurationEntry(e);
@@ -3349,28 +3538,46 @@
       const turnN = typeof e.turnCount === 'number' && e.turnCount > 1 ? e.turnCount : 0;
 
       if (isHumanE2E) {
-        lines.push(`本次指令发起：${fmtDateTimeFull(e.lastHumanPromptAt)}`);
-        lines.push(`${isLive ? '本次端到端已跑' : '本次端到端耗时'}：${dur !== null ? fmtDuration(dur) : '—'}`);
+        lines.push(isEn ? `Prompt sent: ${fmtDateTimeFull(e.lastHumanPromptAt)}` : `本次指令发起：${fmtDateTimeFull(e.lastHumanPromptAt)}`);
+        lines.push(
+          isEn
+            ? `${isLive ? 'End-to-end running' : 'End-to-end duration'}: ${dur !== null ? fmtDuration(dur) : '—'}`
+            : `${isLive ? '本次端到端已跑' : '本次端到端耗时'}：${dur !== null ? fmtDuration(dur) : '—'}`
+        );
       } else {
         const st = resolveSingleTurnStartAt(e);
-        if (st) lines.push(`开始时间：${fmtDateTimeFull(st)}`);
-        if (dur !== null) lines.push(`${isActivelyWorking(e) ? '已跑' : '耗时'}：${fmtDuration(dur)}`);
+        if (st) lines.push(isEn ? `Started: ${fmtDateTimeFull(st)}` : `开始时间：${fmtDateTimeFull(st)}`);
+        if (dur !== null) {
+          lines.push(
+            isEn
+              ? `${isActivelyWorking(e) ? 'Running' : 'Duration'}: ${fmtDuration(dur)}`
+              : `${isActivelyWorking(e) ? '已跑' : '耗时'}：${fmtDuration(dur)}`
+          );
+        }
       }
 
       const firstStart = e.sessionCreatedAt || e.firstTurnStartedAt;
       if (typeof firstStart === 'number' && isFinite(firstStart) && firstStart > 0) {
         const spanEnd = isLive ? Date.now() : (resolveCompletedAt(e) || e.updatedAt || Date.now());
         if (spanEnd >= firstStart) {
-          lines.push(`会话全程跨度：${fmtDuration(spanEnd - firstStart)}${turnN > 1 ? `（共 ${turnN} 轮）` : ''}`);
+          lines.push(
+            isEn
+              ? `Session span: ${fmtDuration(spanEnd - firstStart)}${turnN > 1 ? ` (${turnN} turns)` : ''}`
+              : `会话全程跨度：${fmtDuration(spanEnd - firstStart)}${turnN > 1 ? `（共 ${turnN} 轮）` : ''}`
+          );
         }
       }
 
       if (typeof e.lastTurnDurationMs === 'number' && isFinite(e.lastTurnDurationMs) && e.lastTurnDurationMs >= 0) {
-        lines.push(`最近单轮耗时：${fmtDuration(e.lastTurnDurationMs)}`);
+        lines.push(isEn ? `Last turn: ${fmtDuration(e.lastTurnDurationMs)}` : `最近单轮耗时：${fmtDuration(e.lastTurnDurationMs)}`);
       } else if (isActivelyWorking(e)) {
         const singleSt = resolveSingleTurnStartAt(e);
         if (singleSt && Date.now() >= singleSt) {
-          lines.push(`最近单轮耗时：进行中（已跑 ${fmtDuration(Date.now() - singleSt)}）`);
+          lines.push(
+            isEn
+              ? `Last turn: active (${fmtDuration(Date.now() - singleSt)})`
+              : `最近单轮耗时：进行中（已跑 ${fmtDuration(Date.now() - singleSt)}）`
+          );
         }
       }
 
@@ -3392,23 +3599,43 @@
 
     function buildTokenUsageTooltip(e) {
       if (!e || (!hasRealTurnTokens(e) && !hasRealSessionTokens(e))) return '';
+      const isEn = isEnUi();
       const lines = [];
       const isSessionScope = e.turnTokenScope === 'session';
       if (hasRealTurnTokens(e)) {
-        const scopeLabel = isSessionScope ? '本子任务消耗' : '本轮消耗';
-        lines.push(
-          `${scopeLabel}：${fmtTokens(e.turnTotalTokens)}（新输入 ${fmtTokOrZero(e.turnInputTokens)} + 缓存命中 ${fmtTokOrZero(e.turnCacheReadTokens)} + 输出 ${fmtTokOrZero(e.turnOutputTokens)}）`
-        );
-        if (typeof e.turnCacheHitRate === 'number' && isFinite(e.turnCacheHitRate)) {
-          lines.push(`${isSessionScope ? '本子任务' : '本轮'}缓存命中率：${e.turnCacheHitRate}%`);
+        if (isEn) {
+          const scopeLabel = isSessionScope ? 'Task tokens' : 'Turn tokens';
+          lines.push(
+            `${scopeLabel}: ${fmtTokens(e.turnTotalTokens)} (In ${fmtTokOrZero(e.turnInputTokens)} + Cache ${fmtTokOrZero(e.turnCacheReadTokens)} + Out ${fmtTokOrZero(e.turnOutputTokens)})`
+          );
+          if (typeof e.turnCacheHitRate === 'number' && isFinite(e.turnCacheHitRate)) {
+            lines.push(`${isSessionScope ? 'Task' : 'Turn'} cache hit rate: ${e.turnCacheHitRate}%`);
+          }
+        } else {
+          const scopeLabel = isSessionScope ? '本子任务消耗' : '本轮消耗';
+          lines.push(
+            `${scopeLabel}：${fmtTokens(e.turnTotalTokens)}（新输入 ${fmtTokOrZero(e.turnInputTokens)} + 缓存命中 ${fmtTokOrZero(e.turnCacheReadTokens)} + 输出 ${fmtTokOrZero(e.turnOutputTokens)}）`
+          );
+          if (typeof e.turnCacheHitRate === 'number' && isFinite(e.turnCacheHitRate)) {
+            lines.push(`${isSessionScope ? '本子任务' : '本轮'}缓存命中率：${e.turnCacheHitRate}%`);
+          }
         }
       }
       if (hasRealSessionTokens(e) && (!isSessionScope || !hasRealTurnTokens(e))) {
-        lines.push(
-          `会话累计消耗：${fmtTokens(e.sessionTotalTokens)}（新输入 ${fmtTokOrZero(e.sessionInputTokens)} + 缓存命中 ${fmtTokOrZero(e.sessionCacheReadTokens)} + 输出 ${fmtTokOrZero(e.sessionOutputTokens)}）`
-        );
-        if (typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate)) {
-          lines.push(`会话累计缓存命中率：${e.sessionCacheHitRate}%`);
+        if (isEn) {
+          lines.push(
+            `Session total: ${fmtTokens(e.sessionTotalTokens)} (In ${fmtTokOrZero(e.sessionInputTokens)} + Cache ${fmtTokOrZero(e.sessionCacheReadTokens)} + Out ${fmtTokOrZero(e.sessionOutputTokens)})`
+          );
+          if (typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate)) {
+            lines.push(`Session cache hit rate: ${e.sessionCacheHitRate}%`);
+          }
+        } else {
+          lines.push(
+            `会话累计消耗：${fmtTokens(e.sessionTotalTokens)}（新输入 ${fmtTokOrZero(e.sessionInputTokens)} + 缓存命中 ${fmtTokOrZero(e.sessionCacheReadTokens)} + 输出 ${fmtTokOrZero(e.sessionOutputTokens)}）`
+          );
+          if (typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate)) {
+            lines.push(`会话累计缓存命中率：${e.sessionCacheHitRate}%`);
+          }
         }
       }
       return lines.join('\n');
@@ -3422,6 +3649,7 @@
 
     function renderCardTimeMetaHtml(e) {
       if (!e) return '';
+      const isEn = isEnUi();
       const dur = resolveDurationMs(e);
       const durStr = dur !== null ? fmtDuration(dur) : '';
       const pill = (text, cls = '') => `<span class="time-pill${cls ? ` ${cls}` : ''}">${esc(text)}</span>`;
@@ -3429,58 +3657,59 @@
 
       if (isActivelyWorking(e)) {
         const st = resolveStartAt(e);
-        const left = st ? txt(`${fmtClockShort(st)} 开始`) : '';
-        const right = durStr ? pill(`已跑 ${durStr}`, 'live') : pill('工作中', 'live');
+        const left = st ? txt(isEn ? `${fmtClockShort(st)} start` : `${fmtClockShort(st)} 开始`) : '';
+        const right = durStr ? pill(isEn ? `Run ${durStr}` : `已跑 ${durStr}`, 'live') : pill(isEn ? 'Working' : '工作中', 'live');
         return `${left}${right}`;
       }
       if (isWaitingParent(e)) {
         if (hasHumanEndToEndAnchor(e)) {
-          const left = txt(`${fmtClockShort(e.lastHumanPromptAt)} 发起`);
-          const right = durStr ? pill(`已跑 ${durStr}`, 'waiting') : pill('等待回流', 'waiting');
+          const left = txt(isEn ? `${fmtClockShort(e.lastHumanPromptAt)} sent` : `${fmtClockShort(e.lastHumanPromptAt)} 发起`);
+          const right = durStr ? pill(isEn ? `Run ${durStr}` : `已跑 ${durStr}`, 'waiting') : pill(isEn ? 'Waiting' : '等待回流', 'waiting');
           return `${left}${right}`;
         }
         const ts = e.lastTurnCompletedAt || e.updatedAt;
-        const left = ts ? txt(`${fmtClockShort(ts)} 派发`) : '';
-        const right = durStr ? pill(`耗时 ${durStr}`, 'waiting') : pill('等待回流', 'waiting');
+        const left = ts ? txt(isEn ? `${fmtClockShort(ts)} sent` : `${fmtClockShort(ts)} 派发`) : '';
+        const right = durStr ? pill(isEn ? `Took ${durStr}` : `耗时 ${durStr}`, 'waiting') : pill(isEn ? 'Waiting' : '等待回流', 'waiting');
         return `${left}${right}`;
       }
       const doneAt = resolveCompletedAt(e);
       if (e.bucket === 'just_done') {
         const aged = isJustDoneAged(e);
-        const leftStr = aged ? fmtRelative(doneAt || e.updatedAt) : (doneAt ? `${fmtClockShort(doneAt)} 完成` : fmtRelative(e.updatedAt));
+        const leftStr = aged ? fmtRelative(doneAt || e.updatedAt) : (doneAt ? (isEn ? `${fmtClockShort(doneAt)} done` : `${fmtClockShort(doneAt)} 完成`) : fmtRelative(e.updatedAt));
         const left = leftStr ? txt(leftStr) : '';
-        const right = durStr ? pill(`耗时 ${durStr}`, aged ? '' : 'done') : '';
+        const right = durStr ? pill(isEn ? `Took ${durStr}` : `耗时 ${durStr}`, aged ? '' : 'done') : '';
         return `${left}${right}`;
       }
       if (e.bucket === 'interrupted') {
         const ts = doneAt || e.updatedAt;
-        const left = ts ? txt(`${fmtClockShort(ts)} 中断`) : '';
-        const right = durStr ? pill(`耗时 ${durStr}`, 'danger') : '';
+        const left = ts ? txt(isEn ? `${fmtClockShort(ts)} err` : `${fmtClockShort(ts)} 中断`) : '';
+        const right = durStr ? pill(isEn ? `Took ${durStr}` : `耗时 ${durStr}`, 'danger') : '';
         return `${left}${right}`;
       }
       if (e.bucket === 'needs_you') {
         const ts = doneAt || e.updatedAt;
-        const left = ts ? txt(`${fmtClockShort(ts)} 等待`) : '';
-        const right = durStr ? pill(`耗时 ${durStr}`, 'warn') : '';
+        const left = ts ? txt(isEn ? `${fmtClockShort(ts)} wait` : `${fmtClockShort(ts)} 等待`) : '';
+        const right = durStr ? pill(isEn ? `Took ${durStr}` : `耗时 ${durStr}`, 'warn') : '';
         return `${left}${right}`;
       }
       if (e.bucket === 'closable') {
-        const leftStr = doneAt ? `${fmtClockShort(doneAt)} 完成` : fmtRelative(e.updatedAt);
+        const leftStr = doneAt ? (isEn ? `${fmtClockShort(doneAt)} done` : `${fmtClockShort(doneAt)} 完成`) : fmtRelative(e.updatedAt);
         const left = leftStr ? txt(leftStr) : '';
-        const right = durStr ? pill(`耗时 ${durStr}`) : '';
+        const right = durStr ? pill(isEn ? `Took ${durStr}` : `耗时 ${durStr}`) : '';
         return `${left}${right}`;
       }
       if (e.bucket === 'home_idle') {
-        if (!doneAt) return txt('空闲');
-        return `${txt(`${fmtClockShort(doneAt)} 完成`)}${durStr ? pill(`耗时 ${durStr}`) : ''}`;
+        if (!doneAt) return txt(isEn ? 'Idle' : '空闲');
+        return `${txt(isEn ? `${fmtClockShort(doneAt)} done` : `${fmtClockShort(doneAt)} 完成`)}${durStr ? pill(isEn ? `Took ${durStr}` : `耗时 ${durStr}`) : ''}`;
       }
       const ts = doneAt || e.updatedAt;
-      const leftStr = ts ? `${fmtClockShort(ts)} 更新` : fmtRelative(e.updatedAt);
-      return `${leftStr ? txt(leftStr) : ''}${durStr ? pill(`耗时 ${durStr}`) : ''}`;
+      const leftStr = ts ? (isEn ? `${fmtClockShort(ts)} upd` : `${fmtClockShort(ts)} 更新`) : fmtRelative(e.updatedAt);
+      return `${leftStr ? txt(leftStr) : ''}${durStr ? pill(isEn ? `Took ${durStr}` : `耗时 ${durStr}`) : ''}`;
     }
 
     function buildTimingBlockHtml(e) {
       if (!e) return '';
+      const isEn = isEnUi();
       const startAt = resolveStartAt(e);
       const doneAt = resolveCompletedAt(e);
       const durMs = resolveDurationMs(e);
@@ -3489,13 +3718,13 @@
 
       const isMulti = (e.turnCount || 0) > 1 || e.isHome;
       const isWorking = isActivelyWorking(e);
-      const startLabel = isMulti ? '本轮开始' : '开始时间';
-      const endLabel = isMulti ? '本轮结束' : '结束时间';
-      const durLabel = isWorking ? '已耗时' : (isMulti ? '本轮耗时' : '执行耗时');
+      const startLabel = isEn ? (isMulti ? 'Turn Start' : 'Started') : (isMulti ? '本轮开始' : '开始时间');
+      const endLabel = isEn ? (isMulti ? 'Turn End' : 'Ended') : (isMulti ? '本轮结束' : '结束时间');
+      const durLabel = isEn ? (isWorking ? 'Elapsed' : (isMulti ? 'Turn Time' : 'Duration')) : (isWorking ? '已耗时' : (isMulti ? '本轮耗时' : '执行耗时'));
 
       const startVal = startAt ? fmtDateTimeFull(startAt) : '—';
       const endVal = isWorking
-        ? '<span class="detail-timing-val live">进行中</span>'
+        ? `<span class="detail-timing-val live">${isEn ? 'Active' : '进行中'}</span>`
         : `<span class="detail-timing-val">${esc(doneAt ? fmtDateTimeFull(doneAt) : '—')}</span>`;
       const durText = durMs !== null ? fmtDuration(durMs) : '—';
       const durVal = isWorking
@@ -3506,14 +3735,14 @@
       if ((e.turnCount || 0) > 1) {
         const subParts = [];
         const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
-        if (firstStart) subParts.push(`始于 ${fmtClockShort(firstStart)}`);
-        subParts.push(`共 ${e.turnCount} 轮`);
+        if (firstStart) subParts.push(isEn ? `Since ${fmtClockShort(firstStart)}` : `始于 ${fmtClockShort(firstStart)}`);
+        subParts.push(isEn ? `${e.turnCount} turns` : `共 ${e.turnCount} 轮`);
         const totalMs = (e.totalActiveDurationMs || 0) + (isWorking && durMs ? durMs : 0);
-        if (totalMs > 0) subParts.push(`累计 ${fmtDuration(totalMs)}`);
+        if (totalMs > 0) subParts.push(isEn ? `Total ${fmtDuration(totalMs)}` : `累计 ${fmtDuration(totalMs)}`);
         subLine = `<div class="detail-timing-sub">${esc(subParts.join(' · '))}</div>`;
       }
       const waitLine = waiting
-        ? '<div class="detail-timing-wait">等待子任务回流后自动继续</div>'
+        ? `<div class="detail-timing-wait">${isEn ? 'Waiting for child tasks to return' : '等待子任务回流后自动继续'}</div>`
         : '';
 
       return `
@@ -3547,9 +3776,12 @@
     }
 
     function renderContextTag(e, onlyElevated = false) {
+      const isEn = isEnUi();
       if (e.justCompacted) {
-        const tip = e.lastCompactedAt ? `上次压缩：${fmtRelative(e.lastCompactedAt)}` : '刚刚完成上下文压缩';
-        return `<span class="tag ctx-compacted" title="${esc(tip)}">已压缩</span>`;
+        const tip = isEn
+          ? (e.lastCompactedAt ? `Last compacted: ${fmtRelative(e.lastCompactedAt)}` : 'Context just compacted')
+          : (e.lastCompactedAt ? `上次压缩：${fmtRelative(e.lastCompactedAt)}` : '刚刚完成上下文压缩');
+        return `<span class="tag ctx-compacted" title="${esc(tip)}">${isEn ? 'Compacted' : '已压缩'}</span>`;
       }
       if (typeof e.contextTokens !== 'number' || e.contextTokens <= 0) return '';
       const lvl = e.contextLevel || 'ok';
@@ -3557,17 +3789,22 @@
       const short = fmtTokens(e.contextTokens);
       const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
       const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
-      const cmpStr = e.lastCompactedAt ? ` · 上次压缩 ${fmtRelative(e.lastCompactedAt)}` : '';
-      const tip = `当前上下文约 ${short}${winStr}${pctStr}${cmpStr}`;
+      const cmpStr = e.lastCompactedAt
+        ? (isEn ? ` · Compacted ${fmtRelative(e.lastCompactedAt)}` : ` · 上次压缩 ${fmtRelative(e.lastCompactedAt)}`)
+        : '';
+      const tip = isEn
+        ? `Context ~${short}${winStr}${pctStr}${cmpStr}`
+        : `当前上下文约 ${short}${winStr}${pctStr}${cmpStr}`;
       return `<span class="tag ctx-${esc(lvl)}" title="${esc(tip)}">${esc(short)}</span>`;
     }
 
     function bucketLabel(bucket, rawState, waitingOnChildren, itemStatus, entry = null) {
-      if (bucket === 'interrupted') return '异常中断';
+      const isEn = isEnUi();
+      if (bucket === 'interrupted') return isEn ? 'Interrupted' : '异常中断';
       if (bucket === 'needs_you') {
-        if (rawState === 'permission') return '待授权';
-        if (rawState === 'item_needs_you' || itemStatus === 'needs_you') return '需拍板';
-        return '待确认';
+        if (rawState === 'permission') return isEn ? 'Approve' : '待授权';
+        if (rawState === 'item_needs_you' || itemStatus === 'needs_you') return isEn ? 'Decision' : '需拍板';
+        return isEn ? 'Needs You' : '待确认';
       }
       if (bucket === 'working') {
         if (
@@ -3575,25 +3812,29 @@
           isWaitingParent(entry) ||
           (itemStatus === 'waiting' && !isLiveTurnRawState(rawState))
         ) {
-          return '等待回流';
+          return isEn ? 'Waiting' : '等待回流';
         }
-        return '工作中';
+        return isEn ? 'Working' : '工作中';
       }
       if (bucket === 'scheduled_wait') {
         const triggerStr = entry?.waitUntilAt ? fmtClockShort(entry.waitUntilAt) : '';
-        return triggerStr ? `定时等待 ${triggerStr}` : '定时等待';
+        return isEn
+          ? (triggerStr ? `Scheduled ${triggerStr}` : 'Scheduled')
+          : (triggerStr ? `定时等待 ${triggerStr}` : '定时等待');
       }
-      if (bucket === 'stale_task_blocked') return '残留任务阻断';
-      if (bucket === 'automation_bound') return '定时任务';
+      if (bucket === 'stale_task_blocked') return isEn ? 'Stale Blocked' : '残留任务阻断';
+      if (bucket === 'automation_bound') return isEn ? 'Automation' : '定时任务';
       if (bucket === 'just_done') {
         const doneAt = entry ? resolveCompletedAt(entry) : null;
         if (doneAt && Date.now() - doneAt >= JUST_DONE_FRESH_MS) {
-          return '已完成';
+          return isEn ? 'Done' : '已完成';
         }
-        return '刚完成';
+        return isEn ? 'Just Done' : '刚完成';
       }
-      if (bucket === 'closable') return entry?.isHome ? '可清空' : '可关闭';
-      return '空闲';
+      if (bucket === 'closable') {
+        return entry?.isHome ? (isEn ? 'Resettable' : '可清空') : (isEn ? 'Closable' : '可关闭');
+      }
+      return isEn ? 'Idle' : '空闲';
     }
 
     function svgStatusIcon(bucket, waiting = false) {
@@ -3620,16 +3861,17 @@
     }
 
     function svgKindBadge(kind) {
+      const isEn = isEnUi();
       if (kind === 'home') {
-        return `<span class="kind-badge home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>主</span>`;
+        return `<span class="kind-badge home"><svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>${isEn ? 'Home' : '主'}</span>`;
       }
       if (kind === 'call-bot') {
-        return `<span class="kind-badge call-bot"><svg viewBox="0 0 24 24"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>调Bot</span>`;
+        return `<span class="kind-badge call-bot"><svg viewBox="0 0 24 24"><polyline points="15 14 20 9 15 4"/><path d="M4 20v-7a4 4 0 0 1 4-4h12"/></svg>${isEn ? 'Bot' : '调Bot'}</span>`;
       }
       if (kind === 'worker') {
         return `<span class="kind-badge worker"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>Worker</span>`;
       }
-      return `<span class="kind-badge temp"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>临时</span>`;
+      return `<span class="kind-badge temp"><svg viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>${isEn ? 'Sub' : '临时'}</span>`;
     }
 
     let hoverEntryMap = new Map();
@@ -3673,19 +3915,23 @@
     }
 
     function resolveHumanTitle(e) {
-      if (!e) return '未命名会话';
+      const isEn = isEnUi();
+      if (!e) return isEn ? 'Untitled Chat' : '未命名会话';
       const botShort = shortNameOf(e.name);
       const rawTitle = (e.title || '').trim();
       const genericTitle =
         !rawTitle ||
         rawTitle === 'Home' ||
+        rawTitle === 'Home Chat' ||
         rawTitle === 'Home 主入口' ||
         rawTitle === '主对话' ||
         rawTitle === e.name ||
         rawTitle === botShort;
       if (!genericTitle) return rawTitle;
       if (e.lastHumanPrompt) return e.lastHumanPrompt;
-      return e.isHome ? (botShort ? `${botShort} · 主会话` : '主会话') : (rawTitle || '未命名会话');
+      return e.isHome
+        ? (botShort ? (isEn ? `${botShort} · Home` : `${botShort} · 主会话`) : (isEn ? 'Home' : '主会话'))
+        : (rawTitle || (isEn ? 'Untitled Chat' : '未命名会话'));
     }
 
     const EXPAND_CHEVRON_SVG = '<svg class="expand-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>';
@@ -3762,20 +4008,21 @@
           ? `<span class="card-subbar-ctx ctx-num${targetCtxV.cls ? ` ${targetCtxV.cls}` : ''}">${esc(targetCtxV.label)}</span>`
           : '';
 
+        const isEn = isEnUi();
         let barStateCls = '';
         let barLabel = '';
         if (activeKids.length > 0) {
           barStateCls = ' live';
-          barLabel = `${targetName} · 工作中`;
+          barLabel = `${targetName} · ${isEn ? 'Working' : '工作中'}`;
         } else if (interruptedKids.length > 0) {
           barStateCls = ' interrupted';
-          barLabel = `${targetName} · 异常中断`;
+          barLabel = `${targetName} · ${isEn ? 'Interrupted' : '异常中断'}`;
         } else if (needsKids.length > 0) {
           barStateCls = ' needs_you urgent';
           barLabel = `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
         } else if (waitingKids.length > 0) {
           barStateCls = ' waiting-parent';
-          barLabel = `${targetName} · 等待回流`;
+          barLabel = `${targetName} · ${isEn ? 'Waiting' : '等待回流'}`;
         } else if (schedKids.length > 0) {
           barStateCls = ' scheduled_wait';
           barLabel = `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
@@ -3784,7 +4031,7 @@
           barLabel = `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
         } else if (blockedKids.length > 0) {
           barStateCls = ' stale_task_blocked';
-          barLabel = `${targetName} · 残留阻断`;
+          barLabel = `${targetName} · ${isEn ? 'Stale Blocked' : '残留阻断'}`;
         } else {
           if (targetChild.bucket === 'closable' || targetChild.bucket === 'just_done') {
             barStateCls = ' closable';
@@ -3792,7 +4039,7 @@
             barStateCls = ' automation_bound';
           }
           const fallbackStateLabel = targetChild.bucket === 'closable'
-            ? '已完成'
+            ? (isEn ? 'Done' : '已完成')
             : bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild);
           barLabel = `${targetName} · ${fallbackStateLabel}`;
         }
@@ -3801,41 +4048,44 @@
         const errCount = interruptedKids.length + blockedKids.length;
         const leftContentHtml = `<span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span>`;
         const subbarMode = totalCount > 1 ? 'multi' : 'single';
-        let rightActionText = '直达 →';
+        let rightActionText = isEn ? 'Open →' : '直达 →';
         let countToneCls = '';
         if (totalCount > 1) {
           if (inProgressCount > 0) {
-            rightActionText = `${inProgressCount}/${totalCount} 进行中 →`;
+            rightActionText = isEn ? `${inProgressCount}/${totalCount} active →` : `${inProgressCount}/${totalCount} 进行中 →`;
             if (activeKids.length > 0) countToneCls = ' is-live';
             else if (waitingKids.length > 0) countToneCls = ' is-waiting';
             else countToneCls = ' is-sched';
           } else if (errCount > 0) {
-            rightActionText = `${errCount}/${totalCount} 异常 →`;
+            rightActionText = isEn ? `${errCount}/${totalCount} alerts →` : `${errCount}/${totalCount} 异常 →`;
             countToneCls = interruptedKids.length > 0 ? ' is-danger' : ' is-blocked';
           } else if (needsKids.length > 0) {
-            rightActionText = `${needsKids.length}/${totalCount} 待确认 →`;
+            rightActionText = isEn ? `${needsKids.length}/${totalCount} review →` : `${needsKids.length}/${totalCount} 待确认 →`;
             countToneCls = ' is-warn';
           } else {
-            rightActionText = `0/${totalCount} 进行中 →`;
+            rightActionText = isEn ? `0/${totalCount} active →` : `0/${totalCount} 进行中 →`;
             countToneCls = ' is-idle';
           }
         }
-        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="${subbarMode}" ${targetAttrs} aria-label="直达 ${esc(targetName)}">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span class="card-subbar-count${countToneCls}">${rightActionText}</span></span></button>`;
+        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="${subbarMode}" ${targetAttrs} aria-label="${isEn ? `Open ${esc(targetName)}` : `直达 ${esc(targetName)}`}">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span class="card-subbar-count${countToneCls}">${rightActionText}</span></span></button>`;
       }
 
+      const isEn = isEnUi();
       const actorLabel = workerDisplayName(e);
       const displayTitle = resolveHumanTitle(e);
       const rawBody =
         cleanPreviewText(e.lastMessage) ||
-        (e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle ? `你：${cleanPreviewText(e.lastHumanPrompt)}` : '');
+        (e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle ? `${isEn ? 'You: ' : '你：'}${cleanPreviewText(e.lastHumanPrompt)}` : '');
       const staleCount = Array.isArray(e.staleBlockedTasks) ? e.staleBlockedTasks.length : 0;
       const staleSummary =
         e.bucket === 'stale_task_blocked'
-          ? (staleCount > 0 ? `存在 ${staleCount} 条已停 Worker 残留任务` : '存在已停 Worker 残留任务')
+          ? (isEn
+            ? (staleCount > 0 ? `${staleCount} stale stopped-worker task${staleCount === 1 ? '' : 's'}` : 'Stale stopped-worker tasks')
+            : (staleCount > 0 ? `存在 ${staleCount} 条已停 Worker 残留任务` : '存在已停 Worker 残留任务'))
           : '';
       const schedWaitSummary =
         e.bucket === 'scheduled_wait' && e.waitName
-          ? `⏱ ${e.waitName}${e.waitUntilAt ? ` · ${fmtClockShort(e.waitUntilAt)} 触发` : ''}`
+          ? `⏱ ${e.waitName}${e.waitUntilAt ? (isEn ? ` · triggers ${fmtClockShort(e.waitUntilAt)}` : ` · ${fmtClockShort(e.waitUntilAt)} 触发`) : ''}`
           : '';
       const displayBody = (e.bucket === 'interrupted' && e.interruptReason)
         ? `${e.interruptReason}${rawBody ? ` · ${rawBody}` : ''}`
@@ -3845,40 +4095,42 @@
       if (e.bucket === 'interrupted') {
         const isClosing = state.closingKeys.has(e.key);
         const isRetrying = state.retryingKeys.has(e.key);
-        ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} aria-label="重试异常中断会话" data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? '重试中...' : '重试'}</button>`);
-        ops.push(`<button class="mini-btn" aria-label="忽略异常提示" data-action="ignoreAlert" data-key="${esc(e.key)}">忽略</button>`);
+        ops.push(`<button class="mini-btn primary"${isRetrying ? ' disabled' : ''} aria-label="${isEn ? 'Retry interrupted chat' : '重试异常中断会话'}" data-action="retryOne" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}">${isRetrying ? (isEn ? 'Retrying...' : '重试中...') : (isEn ? 'Retry' : '重试')}</button>`);
+        ops.push(`<button class="mini-btn" aria-label="${isEn ? 'Ignore alert' : '忽略异常提示'}" data-action="ignoreAlert" data-key="${esc(e.key)}">${isEn ? 'Ignore' : '忽略'}</button>`);
         if (!e.isHome) {
           if (e.closeStrategy === 'manual_only') {
-            ops.push(`<button class="mini-btn" aria-label="跳转并手动关闭" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">去关闭</button>`);
+            ops.push(`<button class="mini-btn" aria-label="${isEn ? 'Open and close manually' : '跳转并手动关闭'}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">${isEn ? 'Close' : '去关闭'}</button>`);
           } else {
-            ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} aria-label="关闭该会话" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中' : '关闭'}</button>`);
+            ops.push(`<button class="mini-btn danger"${isClosing ? ' disabled' : ''} aria-label="${isEn ? 'Close chat' : '关闭该会话'}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? (isEn ? 'Closing' : '关闭中') : (isEn ? 'Close' : '关闭')}</button>`);
           }
         }
       } else if (e.bucket === 'needs_you') {
-        ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">去处理 →</button>`);
+        ops.push(`<button class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">${isEn ? 'Review →' : '去处理 →'}</button>`);
       } else if (e.bucket === 'just_done') {
-        ops.push(`<button class="mini-btn" aria-label="标为已读" data-action="ackOne" data-key="${esc(e.key)}">已读</button>`);
+        ops.push(`<button class="mini-btn" aria-label="${isEn ? 'Mark as read' : '标为已读'}" data-action="ackOne" data-key="${esc(e.key)}">${isEn ? 'Mark Read' : '已读'}</button>`);
       } else if (e.isHome && isHomeResettable(e)) {
         const homeKey = e.key;
         const isResetting = state.resettingHomeKeys.has(homeKey);
         const isConfirming = state.confirmResetHomeKey === homeKey;
         const btnCls = isConfirming ? 'mini-btn danger' : 'mini-btn';
-        const btnLabel = isResetting ? '清空中...' : (isConfirming ? '确认清空?' : '清空');
-        ops.push(`<button class="${btnCls}"${isResetting ? ' disabled' : ''} aria-label="清空主会话上下文" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(e.botName || e.name || '')}">${btnLabel}</button>`);
+        const btnLabel = isResetting
+          ? (isEn ? 'Resetting...' : '清空中...')
+          : (isConfirming ? (isEn ? 'Confirm?' : '确认清空?') : (isEn ? 'Reset' : '清空'));
+        ops.push(`<button class="${btnCls}"${isResetting ? ' disabled' : ''} aria-label="${isEn ? 'Reset Home Chat context' : '清空主会话上下文'}" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(e.botName || e.name || '')}">${btnLabel}</button>`);
       } else if (e.bucket === 'stale_task_blocked') {
         const isRemoving = state.removingStaleKeys.has(e.key);
-        ops.push(`<button type="button" class="mini-btn danger"${isRemoving ? ' disabled' : ''} aria-label="删除残留任务阻断条目" data-action="removeStale" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-ws="${esc(e.workspaceId || '')}">${isRemoving ? '删除中...' : '删除'}</button>`);
+        ops.push(`<button type="button" class="mini-btn danger"${isRemoving ? ' disabled' : ''} aria-label="${isEn ? 'Remove stale blocked item' : '删除残留任务阻断条目'}" data-action="removeStale" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-ws="${esc(e.workspaceId || '')}">${isRemoving ? (isEn ? 'Removing...' : '删除中...') : (isEn ? 'Remove' : '删除')}</button>`);
       } else if (e.bucket === 'closable' && !e.isHome) {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
-          ops.push(`<button class="mini-btn danger"${disabledAttr} aria-label="关闭整组已完成对话" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">关整组 (${groupCloseKeys.length})</button>`);
+          ops.push(`<button class="mini-btn danger"${disabledAttr} aria-label="${isEn ? 'Close completed group' : '关闭整组已完成对话'}" data-action="closeGroup" data-keys="${esc(JSON.stringify(groupCloseKeys))}">${isEn ? `Close Group (${groupCloseKeys.length})` : `关整组 (${groupCloseKeys.length})`}</button>`);
         } else {
           const isClosing = state.closingKeys.has(e.key);
           const disabledAttr = isClosing ? ' disabled' : '';
           if (e.closeStrategy === 'manual_only') {
-            ops.push(`<button class="mini-btn" aria-label="跳转并手动关闭" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">去关闭</button>`);
+            ops.push(`<button class="mini-btn" aria-label="${isEn ? 'Open and close manually' : '跳转并手动关闭'}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}">${isEn ? 'Close' : '去关闭'}</button>`);
           } else {
-            ops.push(`<button class="mini-btn danger"${disabledAttr} aria-label="关闭该会话" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? '关闭中' : '关闭'}</button>`);
+            ops.push(`<button class="mini-btn danger"${disabledAttr} aria-label="${isEn ? 'Close chat' : '关闭该会话'}" data-action="closeOne" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-direct="${e.canDirectClose ? '1' : '0'}">${isClosing ? (isEn ? 'Closing' : '关闭中') : (isEn ? 'Close' : '关闭')}</button>`);
           }
         }
       }
@@ -3897,14 +4149,16 @@
       const agedDone = isJustDoneAged(e);
       const stateCls = activeWork ? ' active-working' : (waitingParent ? ' waiting-parent' : '');
       const msgFallback = activeWork
-        ? '正在执行中…'
+        ? (isEn ? 'Running…' : '正在执行中…')
         : (waitingParent
-          ? '等待子任务回流…'
+          ? (isEn ? 'Waiting on child tasks…' : '等待子任务回流…')
           : (e.bucket === 'scheduled_wait'
-            ? '等待定时触发…'
+            ? (isEn ? 'Waiting for scheduled trigger…' : '等待定时触发…')
             : (e.bucket === 'stale_task_blocked'
-              ? '存在已停 Worker 残留任务'
-              : (e.isHome && e.bucket === 'home_idle' ? '0 上下文，随时可开始新对话' : '暂无回复摘要'))));
+              ? (isEn ? 'Stale stopped-worker tasks' : '存在已停 Worker 残留任务')
+              : (e.isHome && e.bucket === 'home_idle'
+                ? (isEn ? '0 context, ready for a new chat' : '0 上下文，随时可开始新对话')
+                : (isEn ? 'No reply summary yet' : '暂无回复摘要')))));
       // Suppress duplicate summary line in expanded state when the structured status diagnostic box already displays it
       const diagnosticOwnsSummary = Boolean(
         isExpanded &&
@@ -3930,11 +4184,11 @@
       const statusChipHtml = `<span class="status-chip ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>`;
 
       // Rule 2: Zero-Shift fixed top-right expand/collapse toggle button (⌄ / ⌃)
-      const expandBtnHtml = `<button type="button" class="card-expand-btn${isExpanded ? ' is-open' : ''}" data-action="toggleCard" data-key="${esc(e.key)}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-label="${isExpanded ? '收起卡片详情' : '展开卡片详情'}">${EXPAND_CHEVRON_SVG}</button>`;
+      const expandBtnHtml = `<button type="button" class="card-expand-btn${isExpanded ? ' is-open' : ''}" data-action="toggleCard" data-key="${esc(e.key)}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-label="${isExpanded ? (isEn ? 'Collapse card details' : '收起卡片详情') : (isEn ? 'Expand card details' : '展开卡片详情')}">${EXPAND_CHEVRON_SVG}</button>`;
 
       const hasSubbar = Boolean(subbarHtml);
       const hasOps = ops.length > 0;
-      // Avoid duplicating jump button on needs_you expanded bar (left button upgrades to 去处理 ↗)
+      // Avoid duplicating jump button on needs_you expanded bar (left button upgrades to 去处理 ↗ / Review ↗)
       const expandedOps = e.bucket === 'needs_you' ? [] : ops;
       const focusDataAttrs = `data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-dispatched="${e.isDispatchedWorker ? '1' : '0'}"`;
 
@@ -3960,9 +4214,11 @@
             </div>`
         : '';
 
+      const useCompactEnBar = isEn && expandedOps.length >= 2;
       const expandedOpenBtnHtml = e.bucket === 'needs_you'
-        ? `<button type="button" class="expanded-open-btn warn" data-action="focus" ${focusDataAttrs}>去处理 ↗</button>`
-        : `<button type="button" class="expanded-open-btn" data-action="focus" ${focusDataAttrs}>打开对话 ↗</button>`;
+        ? `<button type="button" class="expanded-open-btn warn" data-action="focus" ${focusDataAttrs}>${isEn ? 'Review ↗' : '去处理 ↗'}</button>`
+        : `<button type="button" class="expanded-open-btn" data-action="focus" ${focusDataAttrs}>${isEn ? (useCompactEnBar ? 'Open ↗' : 'Open Chat ↗') : '打开对话 ↗'}</button>`;
+      const collapseLabel = isEn ? (useCompactEnBar ? 'Hide' : 'Collapse') : '收起';
 
       const expandedBarHtml = isExpanded
         ? `
@@ -3970,7 +4226,7 @@
               ${expandedOpenBtnHtml}
               <div class="card-expanded-right">
                 ${expandedOps.length > 0 ? `<div class="card-expanded-ops">${expandedOps.join('')}</div><span class="expanded-bar-sep" aria-hidden="true"></span>` : ''}
-                <button type="button" class="expanded-collapse-btn" data-action="collapseCard" data-key="${esc(e.key)}" aria-label="收起卡片详情"><span>收起</span>${COLLAPSE_CARET_SVG}</button>
+                <button type="button" class="expanded-collapse-btn" data-action="collapseCard" data-key="${esc(e.key)}" aria-label="${isEn ? 'Collapse card details' : '收起卡片详情'}"><span>${collapseLabel}</span>${COLLAPSE_CARET_SVG}</button>
               </div>
             </div>`
         : '';
@@ -4002,23 +4258,29 @@
     const CTX_REDLINE_TOKENS = 250000;
 
     function getContextThresholdTicksHtml() {
+      const isEn = isEnUi();
       const warnT = state.snapshot?.settings?.contextWarnTokens || 90000;
       const highT = state.snapshot?.settings?.contextHighTokens || 160000;
       const p1 = Math.min(92, Math.max(12, Math.round((warnT / CTX_SCALE_MAX) * 1000) / 10));
       const p2 = Math.min(95, Math.max(p1 + 8, Math.round((highT / CTX_SCALE_MAX) * 1000) / 10));
       const p3 = Math.round((CTX_REDLINE_TOKENS / CTX_SCALE_MAX) * 1000) / 10;
-      return `<span class="bar-tick" style="left:${p1}%" title="关注线 ${fmtTokens(warnT)}"></span><span class="bar-tick" style="left:${p2}%" title="偏高线 ${fmtTokens(highT)}"></span><span class="bar-tick redline" style="left:${p3}%" title="红线 250k"></span>`;
+      return isEn
+        ? `<span class="bar-tick" style="left:${p1}%" title="Warn ${fmtTokens(warnT)}"></span><span class="bar-tick" style="left:${p2}%" title="High ${fmtTokens(highT)}"></span><span class="bar-tick redline" style="left:${p3}%" title="Redline 250k"></span>`
+        : `<span class="bar-tick" style="left:${p1}%" title="关注线 ${fmtTokens(warnT)}"></span><span class="bar-tick" style="left:${p2}%" title="偏高线 ${fmtTokens(highT)}"></span><span class="bar-tick redline" style="left:${p3}%" title="红线 250k"></span>`;
     }
 
     function resolveContextBarVisual(e) {
-      if (!e) return { pct: 0, cls: 'empty', label: '0k', tip: '上下文 0k' };
+      const isEn = isEnUi();
+      if (!e) return { pct: 0, cls: 'empty', label: '0k', tip: isEn ? 'Context 0k' : '上下文 0k' };
       if (e.justCompacted) {
-        const tip = e.lastCompactedAt ? `刚刚完成上下文压缩（${fmtRelative(e.lastCompactedAt)}）` : '刚刚完成上下文压缩';
-        return { pct: 12, cls: 'compact', label: '已压缩', tip };
+        const tip = isEn
+          ? (e.lastCompactedAt ? `Context just compacted (${fmtRelative(e.lastCompactedAt)})` : 'Context just compacted')
+          : (e.lastCompactedAt ? `刚刚完成上下文压缩（${fmtRelative(e.lastCompactedAt)}）` : '刚刚完成上下文压缩');
+        return { pct: 12, cls: 'compact', label: isEn ? 'Compacted' : '已压缩', tip };
       }
       const tokens = typeof e.contextTokens === 'number' && isFinite(e.contextTokens) ? e.contextTokens : 0;
       if (tokens <= 0) {
-        return { pct: 0, cls: 'empty', label: '0k', tip: '当前上下文占用极低或尚未统计' };
+        return { pct: 0, cls: 'empty', label: '0k', tip: isEn ? 'Minimal or unmeasured context usage' : '当前上下文占用极低或尚未统计' };
       }
       const highT = state.snapshot?.settings?.contextHighTokens || 160000;
       const warnT = state.snapshot?.settings?.contextWarnTokens || 90000;
@@ -4029,7 +4291,9 @@
       const pct = Math.min(100, Math.max(5, Math.round((tokens / CTX_SCALE_MAX) * 100)));
       const winStr = e.contextWindow ? ` / ${fmtTokens(e.contextWindow)}` : '';
       const pctStr = typeof e.contextPercent === 'number' ? ` (${e.contextPercent}%)` : '';
-      const tip = `上下文水位约 ${fmtTokens(tokens)}${winStr}${pctStr} · 刻度：${fmtTokens(warnT)} / ${fmtTokens(highT)} / 250k 红线`;
+      const tip = isEn
+        ? `Context ~${fmtTokens(tokens)}${winStr}${pctStr} · Scale: ${fmtTokens(warnT)} / ${fmtTokens(highT)} / 250k redline`
+        : `上下文水位约 ${fmtTokens(tokens)}${winStr}${pctStr} · 刻度：${fmtTokens(warnT)} / ${fmtTokens(highT)} / 250k 红线`;
       return { pct, cls, label: fmtTokens(tokens), tip };
     }
 
@@ -4082,9 +4346,12 @@
         sortWrapEl.classList.remove('hidden');
         sortWrapEl.classList.toggle('is-custom', state.sortMode !== 'default');
       }
+      const isEn = isEnUi();
       if (sortSelEl) {
         if (sortSelEl.value !== state.sortMode) sortSelEl.value = state.sortMode;
-        sortSelEl.title = isHomeScope ? '切换主会话排序方式' : '切换子会话排序方式';
+        sortSelEl.title = isEn
+          ? (isHomeScope ? 'Sort Home chats' : 'Sort sub-chats')
+          : (isHomeScope ? '切换主会话排序方式' : '切换子会话排序方式');
       }
 
       if (!barEl || !scrollEl) return;
@@ -4097,15 +4364,15 @@
         if (distinctGroups >= 2 || state.parentBotFilter) {
           showBotPills = true;
           const pills = [];
-          pills.push(`<button type="button" class="bot-pill${!state.parentBotFilter ? ' active' : ''}" data-action="filterBotChip" data-bot="" title="显示全部 Bot 的子会话"><span>全部 Bot</span><span class="bot-pill-cnt">${totalSubCount}</span></button>`);
+          pills.push(`<button type="button" class="bot-pill${!state.parentBotFilter ? ' active' : ''}" data-action="filterBotChip" data-bot="" title="${isEn ? 'Show sub-chats from all Bots' : '显示全部 Bot 的子会话'}"><span>${isEn ? 'All Bots' : '全部 Bot'}</span><span class="bot-pill-cnt">${totalSubCount}</span></button>`);
           for (const bNode of activeBots) {
             const cnt = subCountByOriginBot.get(bNode.name) || 0;
             const active = state.parentBotFilter === bNode.name;
-            pills.push(`<button type="button" class="bot-pill${active ? ' active' : ''}" data-action="filterBotChip" data-bot="${esc(bNode.name)}" title="仅查看 ${esc(bNode.shortName)} 相关子会话（${cnt} 条）"><span>${esc(bNode.shortName)}</span><span class="bot-pill-cnt">${cnt}</span></button>`);
+            pills.push(`<button type="button" class="bot-pill${active ? ' active' : ''}" data-action="filterBotChip" data-bot="${esc(bNode.name)}" title="${isEn ? `Filter sub-chats for ${esc(bNode.shortName)} (${cnt})` : `仅查看 ${esc(bNode.shortName)} 相关子会话（${cnt} 条）`}"><span>${esc(bNode.shortName)}</span><span class="bot-pill-cnt">${cnt}</span></button>`);
           }
           if (orphanSubCount > 0 || state.parentBotFilter === '__other__') {
             const active = state.parentBotFilter === '__other__';
-            pills.push(`<button type="button" class="bot-pill${active ? ' active' : ''}" data-action="filterBotChip" data-bot="__other__" title="仅查看独立工作区 / 其他 Worker"><span>其他</span><span class="bot-pill-cnt">${orphanSubCount}</span></button>`);
+            pills.push(`<button type="button" class="bot-pill${active ? ' active' : ''}" data-action="filterBotChip" data-bot="__other__" title="${isEn ? 'Show standalone workspaces / other Workers only' : '仅查看独立工作区 / 其他 Worker'}"><span>${isEn ? 'Other' : '其他'}</span><span class="bot-pill-cnt">${orphanSubCount}</span></button>`);
           }
           nextLeftHtml = pills.join('');
         }
@@ -4142,25 +4409,42 @@
       if (homeCntEl) homeCntEl.textContent = String(homeCount);
       if (subCntEl) subCntEl.textContent = String(subCount);
 
+      const isEn = isEnUi();
       if (homeTab) {
         homeTab.classList.toggle('active', isHomeScope);
         homeTab.setAttribute('aria-selected', isHomeScope ? 'true' : 'false');
-        const homeRunningText = homeActiveWorking > 0
-          ? `（${homeActiveWorking} 个进行中）`
-          : (homeWaitingOnly > 0
-            ? `（${homeWaitingOnly} 个等待回流）`
-            : (homeSchedOnly > 0 ? `（${homeSchedOnly} 个定时等待）` : ''));
-        homeTab.title = `查看所有 Bot 的常驻主会话${homeRunningText}`;
+        const homeRunningText = isEn
+          ? (homeActiveWorking > 0
+            ? ` (${homeActiveWorking} active)`
+            : (homeWaitingOnly > 0
+              ? ` (${homeWaitingOnly} waiting)`
+              : (homeSchedOnly > 0 ? ` (${homeSchedOnly} scheduled)` : '')))
+          : (homeActiveWorking > 0
+            ? `（${homeActiveWorking} 个进行中）`
+            : (homeWaitingOnly > 0
+              ? `（${homeWaitingOnly} 个等待回流）`
+              : (homeSchedOnly > 0 ? `（${homeSchedOnly} 个定时等待）` : '')));
+        homeTab.title = isEn
+          ? `View permanent Bot Home chats${homeRunningText}`
+          : `查看所有 Bot 的常驻主会话${homeRunningText}`;
       }
       if (subTab) {
         subTab.classList.toggle('active', !isHomeScope);
         subTab.setAttribute('aria-selected', !isHomeScope ? 'true' : 'false');
-        const subRunningText = subActiveWorking > 0
-          ? `（${subActiveWorking} 个进行中）`
-          : (subWaitingOnly > 0
-            ? `（${subWaitingOnly} 个等待回流）`
-            : (subSchedOnly > 0 ? `（${subSchedOnly} 个定时等待）` : ''));
-        subTab.title = `查看所有子会话与 Worker${subRunningText}`;
+        const subRunningText = isEn
+          ? (subActiveWorking > 0
+            ? ` (${subActiveWorking} active)`
+            : (subWaitingOnly > 0
+              ? ` (${subWaitingOnly} waiting)`
+              : (subSchedOnly > 0 ? ` (${subSchedOnly} scheduled)` : '')))
+          : (subActiveWorking > 0
+            ? `（${subActiveWorking} 个进行中）`
+            : (subWaitingOnly > 0
+              ? `（${subWaitingOnly} 个等待回流）`
+              : (subSchedOnly > 0 ? `（${subSchedOnly} 个定时等待）` : '')));
+        subTab.title = isEn
+          ? `View all sub-chats & Workers${subRunningText}`
+          : `查看所有子会话与 Worker${subRunningText}`;
       }
 
       // Unselected scope active indicator: restrained semantic dot (green = working, purple = waiting-only, teal = scheduled-wait)
@@ -4569,25 +4853,34 @@
       state.matchedScopeInterruptedKeys = matchedScopeInterruptedKeys;
       state.matchedScopeJustDoneKeys = matchedScopeJustDoneKeys;
 
-      const scopeNoun = isHomeScope ? '主会话' : '子会话';
+      const isEn = isEnUi();
+      const scopeNoun = isEn ? (isHomeScope ? 'Home chats' : 'sub-chats') : (isHomeScope ? '主会话' : '子会话');
       const fTab = state.filterBucket;
       const retryBtn = $('btnBatchRetry');
       const intCount = matchedScopeInterruptedKeys.length;
       const showRetry = fTab === 'interrupted' && (intCount > 0 || state.batchRetrying);
       retryBtn.classList.toggle('show', showRetry);
       retryBtn.disabled = state.batchRetrying || !(intCount > 0);
-      retryBtn.textContent = state.batchRetrying ? '重试中...' : `批量重试 (${intCount})`;
-      retryBtn.title = `一键批量重试当前列表中所有异常中断的${scopeNoun}`;
+      retryBtn.textContent = state.batchRetrying
+        ? (isEn ? 'Retrying...' : '重试中...')
+        : (isEn ? `Retry All (${intCount})` : `批量重试 (${intCount})`);
+      retryBtn.title = isEn
+        ? `Retry all interrupted ${scopeNoun} in current list`
+        : `一键批量重试当前列表中所有异常中断的${scopeNoun}`;
 
       const nextNeedsBtn = $('btnNextNeeds');
       const showNextNeeds = fTab === 'needs_you' && matchedScopeNeedsEntries.length > 0;
       nextNeedsBtn.classList.toggle('show', showNextNeeds);
-      nextNeedsBtn.title = `一键跳转到下一条待确认${scopeNoun}`;
+      nextNeedsBtn.title = isEn
+        ? `Jump to the next ${isHomeScope ? 'Home chat' : 'sub-chat'} needing review`
+        : `一键跳转到下一条待确认${scopeNoun}`;
 
       const ackBtn = $('btnAckAllDone');
       const showAck = fTab === 'just_done' && matchedScopeJustDoneKeys.length > 0;
       ackBtn.classList.toggle('show', showAck);
-      ackBtn.title = `将当前列表中所有未读完成${scopeNoun}标记为已读`;
+      ackBtn.title = isEn
+        ? `Mark all unread completed ${scopeNoun} as read`
+        : `将当前列表中所有未读完成${scopeNoun}标记为已读`;
 
       const batchBtn = $('btnBatchClose');
       const closableTargetCount = isHomeScope ? matchedClosableHomeEntries.length : matchedClosableSideKeys.length;
@@ -4595,32 +4888,54 @@
       const showBatchClose = batchRunningForScope || (fTab === 'closable' && closableTargetCount > 0);
       batchBtn.classList.toggle('show', showBatchClose);
       if (batchRunningForScope) {
-        batchBtn.textContent = `停止 (${state.batchProgress.current}/${state.batchProgress.total})`;
+        batchBtn.textContent = isEn
+          ? `Stop (${state.batchProgress.current}/${state.batchProgress.total})`
+          : `停止 (${state.batchProgress.current}/${state.batchProgress.total})`;
         batchBtn.disabled = false;
-        batchBtn.title = isHomeScope ? '点击立即中止批量清空' : '点击立即中止批量关闭';
+        batchBtn.title = isEn
+          ? (isHomeScope ? 'Stop batch reset now' : 'Stop batch close now')
+          : (isHomeScope ? '点击立即中止批量清空' : '点击立即中止批量关闭');
       } else if (isHomeScope) {
-        batchBtn.textContent = q ? `清理筛选 (${closableTargetCount})` : `批量清理 (${closableTargetCount})`;
+        batchBtn.textContent = isEn
+          ? (q ? `Reset Filtered (${closableTargetCount})` : `Batch Reset (${closableTargetCount})`)
+          : (q ? `清理筛选 (${closableTargetCount})` : `批量清理 (${closableTargetCount})`);
         batchBtn.disabled = !(closableTargetCount > 0);
-        batchBtn.title = `打开二次确认框：按需选择清空 ${closableTargetCount} 个有上下文的闲置主会话（默认不勾选任何主会话）`;
+        batchBtn.title = isEn
+          ? `Open confirmation dialog to reset up to ${closableTargetCount} idle Home chats with context (none pre-checked)`
+          : `打开二次确认框：按需选择清空 ${closableTargetCount} 个有上下文的闲置主会话（默认不勾选任何主会话）`;
       } else {
-        batchBtn.textContent = (q || state.parentBotFilter) ? `关闭筛选 (${closableTargetCount})` : `批量关闭 (${closableTargetCount})`;
+        batchBtn.textContent = isEn
+          ? ((q || state.parentBotFilter) ? `Close Filtered (${closableTargetCount})` : `Batch Close (${closableTargetCount})`)
+          : ((q || state.parentBotFilter) ? `关闭筛选 (${closableTargetCount})` : `批量关闭 (${closableTargetCount})`);
         batchBtn.disabled = !(closableTargetCount > 0);
-        batchBtn.title = `打开二次确认框：批量关闭 ${closableTargetCount} 条已完成子会话与 Worker（不影响主会话）`;
+        batchBtn.title = isEn
+          ? `Open confirmation dialog to close ${closableTargetCount} completed sub-chats & Workers (Home chats unaffected)`
+          : `打开二次确认框：批量关闭 ${closableTargetCount} 条已完成子会话与 Worker（不影响主会话）`;
       }
 
       const hasBatchAction = showRetry || showNextNeeds || showAck || showBatchClose;
       let batchHintText = '';
       if (hasBatchAction) {
         if (showBatchClose) {
-          batchHintText = isHomeScope
-            ? `有上下文的闲置主会话 ${closableTargetCount} 个`
-            : `可关闭子会话与 Worker ${closableTargetCount} 条`;
+          batchHintText = isEn
+            ? (isHomeScope
+              ? `${closableTargetCount} resettable Home chat${closableTargetCount === 1 ? '' : 's'}`
+              : `${closableTargetCount} closable sub-chat${closableTargetCount === 1 ? '' : 's'} & Workers`)
+            : (isHomeScope
+              ? `有上下文的闲置主会话 ${closableTargetCount} 个`
+              : `可关闭子会话与 Worker ${closableTargetCount} 条`);
         } else if (showAck) {
-          batchHintText = `未读新完成${scopeNoun} ${matchedScopeJustDoneKeys.length} 条`;
+          batchHintText = isEn
+            ? `${matchedScopeJustDoneKeys.length} unread completed ${scopeNoun}`
+            : `未读新完成${scopeNoun} ${matchedScopeJustDoneKeys.length} 条`;
         } else if (showRetry) {
-          batchHintText = `异常中断${scopeNoun} ${intCount} 条`;
+          batchHintText = isEn
+            ? `${intCount} interrupted ${scopeNoun}`
+            : `异常中断${scopeNoun} ${intCount} 条`;
         } else if (showNextNeeds) {
-          batchHintText = `待确认${scopeNoun} ${matchedScopeNeedsEntries.length} 条`;
+          batchHintText = isEn
+            ? `${matchedScopeNeedsEntries.length} ${scopeNoun} needing review`
+            : `待确认${scopeNoun} ${matchedScopeNeedsEntries.length} 条`;
         }
       }
 
@@ -4648,7 +4963,15 @@
       $('kpiClosable').textContent = String(kpiClosableRootCount);
       const kpiWorkingLabelEl = $('kpiWorkingLabel');
       if (kpiWorkingLabelEl) {
-        kpiWorkingLabelEl.textContent = isWorkingWaitingOnly ? '等回流' : (isWorkingSchedOnly ? '定时等待' : '进行中');
+        kpiWorkingLabelEl.textContent = isEn
+          ? (isWorkingWaitingOnly ? 'Waiting' : (isWorkingSchedOnly ? 'Scheduled' : 'Active'))
+          : (isWorkingWaitingOnly ? '等回流' : (isWorkingSchedOnly ? '定时等待' : '进行中'));
+      }
+      const kpiClosableLabelEl = $('kpiClosableLabel');
+      if (kpiClosableLabelEl) {
+        kpiClosableLabelEl.textContent = isEn
+          ? (isHomeScope ? 'Resettable' : 'Closable')
+          : (isHomeScope ? '可清理' : '可关闭');
       }
       document.querySelectorAll('.kpi').forEach((el) => {
         const f = el.getAttribute('data-filter');
@@ -4656,39 +4979,51 @@
         el.classList.toggle('selected', isSel);
         if (f === 'all') {
           el.classList.toggle('has-items', kpiAllRootCount > 0);
-          el.title = isHomeScope ? '查看全部 Bot 主会话' : '查看全部子会话与 Worker';
+          el.title = isEn
+            ? (isHomeScope ? 'View all Bot Home chats' : 'View all sub-chats & Workers')
+            : (isHomeScope ? '查看全部 Bot 主会话' : '查看全部子会话与 Worker');
         }
         if (f === 'interrupted') {
           el.classList.toggle('has-items', kpiInterruptedRootCount > 0);
           el.classList.toggle('zero-hide', kpiInterruptedRootCount === 0 && !isSel);
-          el.title = isHomeScope ? '异常中断或残留阻断的主会话' : '异常中断或残留阻断的子会话与 Worker';
+          el.title = isEn
+            ? (isHomeScope ? 'Interrupted or stale-blocked Home chats' : 'Interrupted or stale-blocked sub-chats & Workers')
+            : (isHomeScope ? '异常中断或残留阻断的主会话' : '异常中断或残留阻断的子会话与 Worker');
         }
         if (f === 'needs_you') {
           el.classList.toggle('has-items', kpiNeedsRootCount > 0);
           el.classList.toggle('zero-hide', kpiNeedsRootCount === 0 && !isSel);
-          el.title = isHomeScope ? '等待你确认的主会话' : '等待你确认的子会话与 Worker';
+          el.title = isEn
+            ? (isHomeScope ? 'Home chats awaiting your confirmation' : 'Sub-chats & Workers awaiting your confirmation')
+            : (isHomeScope ? '等待你确认的主会话' : '等待你确认的子会话与 Worker');
         }
         if (f === 'working') {
           el.classList.toggle('has-items', kpiWorkingDisplayCount > 0);
           el.classList.toggle('waiting-only', isWorkingWaitingOnly);
           el.classList.toggle('sched-only', isWorkingSchedOnly);
           const detailBits = [];
-          if (kpiActiveWorkingRootCount > 0) detailBits.push(`${kpiActiveWorkingRootCount} 个正在干活`);
-          if (kpiWaitingOnlyRootCount > 0) detailBits.push(`${kpiWaitingOnlyRootCount} 条等待回流`);
-          if (kpiScheduledWaitRootCount > 0) detailBits.push(`${kpiScheduledWaitRootCount} 条定时等待`);
+          if (kpiActiveWorkingRootCount > 0) detailBits.push(isEn ? `${kpiActiveWorkingRootCount} working` : `${kpiActiveWorkingRootCount} 个正在干活`);
+          if (kpiWaitingOnlyRootCount > 0) detailBits.push(isEn ? `${kpiWaitingOnlyRootCount} waiting` : `${kpiWaitingOnlyRootCount} 条等待回流`);
+          if (kpiScheduledWaitRootCount > 0) detailBits.push(isEn ? `${kpiScheduledWaitRootCount} scheduled` : `${kpiScheduledWaitRootCount} 条定时等待`);
           el.title = detailBits.length > 0
-            ? `当前有 ${detailBits.join('，')}的${scopeNoun}`
-            : `当前进行中或定时等待的${scopeNoun}`;
+            ? (isEn ? `Active ${scopeNoun}: ${detailBits.join(', ')}` : `当前有 ${detailBits.join('，')}的${scopeNoun}`)
+            : (isEn ? `Active or scheduled ${scopeNoun}` : `当前进行中或定时等待的${scopeNoun}`);
         }
         if (f === 'just_done') {
           el.classList.toggle('has-items', kpiJustDoneRootCount > 0);
-          el.title = `上次进行中、未标记已读的已完成${scopeNoun}`;
+          el.title = isEn
+            ? `Recently completed unread ${scopeNoun}`
+            : `上次进行中、未标记已读的已完成${scopeNoun}`;
         }
         if (f === 'closable') {
           el.classList.toggle('has-items', kpiClosableRootCount > 0);
-          el.title = isHomeScope
-            ? '有上下文的闲置主会话（可清空上下文换出全新空白主会话）'
-            : '已完成的可关闭子会话与 Worker（不影响主会话）';
+          el.title = isEn
+            ? (isHomeScope
+              ? 'Idle Home chats with context (can be reset to a fresh empty Home chat)'
+              : 'Completed closable sub-chats & Workers (Home chats unaffected)')
+            : (isHomeScope
+              ? '有上下文的闲置主会话（可清空上下文换出全新空白主会话）'
+              : '已完成的可关闭子会话与 Worker（不影响主会话）');
         }
       });
 
@@ -4755,9 +5090,10 @@
       for (const rec of orderedRecordsToRender) workItemHtmlParts.push(renderRootWorkItem(rec));
 
       if (!showAllClosable && closableWorkItems.length > displayedClosable.length) {
+        const rem = closableWorkItems.length - displayedClosable.length;
         workItemHtmlParts.push(`
           <button class="mini-btn" style="align-self:flex-start;margin-top:2px" data-action="toggleMoreClosable">
-            展开其余 ${closableWorkItems.length - displayedClosable.length} 条可关闭子会话 ▾
+            ${isEn ? `Show ${rem} more closable sub-chat${rem === 1 ? '' : 's'} ▾` : `展开其余 ${rem} 条可关闭子会话 ▾`}
           </button>
         `);
       }
@@ -4766,23 +5102,41 @@
       if (workItemHtmlParts.length > 0) {
         blocks.push(workItemHtmlParts.join(''));
       } else {
-        const emptyText = q
-          ? `未找到匹配「${esc(state.query.trim())}」的${scopeNoun}`
-          : state.filterBucket === 'interrupted'
-            ? `没有异常中断的${scopeNoun} 👍`
-            : state.filterBucket === 'needs_you'
-              ? `目前没有待确认的${scopeNoun} 👍`
-              : state.filterBucket === 'just_done'
-                ? `没有未查看的已完成${scopeNoun} 👍`
-                : state.filterBucket === 'working'
-                  ? (isHomeScope ? '当前没有正在运行的主会话' : '当前没有正在干活的子会话或 Worker')
-                  : state.filterBucket === 'closable'
-                    ? (isHomeScope ? '很干净！所有主会话均已清空或正在运行 ✨' : '很干净！没有可关闭的子会话 ✨')
-                    : (isHomeScope
-                      ? '暂无可展示的 Bot 主会话'
-                      : (state.parentBotFilter
-                        ? `${shortNameOf(state.parentBotFilter)} 当前没有进行中或待关闭的子会话`
-                        : '当前没有子会话或 Worker，可点击上方「主会话」查看常驻 Bot ✨'));
+        const emptyText = isEn
+          ? (q
+            ? `No ${scopeNoun} matching "${esc(state.query.trim())}"`
+            : state.filterBucket === 'interrupted'
+              ? `No interrupted ${scopeNoun} 👍`
+              : state.filterBucket === 'needs_you'
+                ? `No ${scopeNoun} needing confirmation 👍`
+                : state.filterBucket === 'just_done'
+                  ? `No unread completed ${scopeNoun} 👍`
+                  : state.filterBucket === 'working'
+                    ? (isHomeScope ? 'No active Home chats right now' : 'No active sub-chats or Workers right now')
+                    : state.filterBucket === 'closable'
+                      ? (isHomeScope ? 'All clean! Every Home chat is reset or active ✨' : 'All clean! No closable sub-chats ✨')
+                      : (isHomeScope
+                        ? 'No Bot Home chats available'
+                        : (state.parentBotFilter
+                          ? `No active or closable sub-chats for ${shortNameOf(state.parentBotFilter)}`
+                          : 'No sub-chats or Workers right now — switch to Home above ✨')))
+          : (q
+            ? `未找到匹配「${esc(state.query.trim())}」的${scopeNoun}`
+            : state.filterBucket === 'interrupted'
+              ? `没有异常中断的${scopeNoun} 👍`
+              : state.filterBucket === 'needs_you'
+                ? `目前没有待确认的${scopeNoun} 👍`
+                : state.filterBucket === 'just_done'
+                  ? `没有未查看的已完成${scopeNoun} 👍`
+                  : state.filterBucket === 'working'
+                    ? (isHomeScope ? '当前没有正在运行的主会话' : '当前没有正在干活的子会话或 Worker')
+                    : state.filterBucket === 'closable'
+                      ? (isHomeScope ? '很干净！所有主会话均已清空或正在运行 ✨' : '很干净！没有可关闭的子会话 ✨')
+                      : (isHomeScope
+                        ? '暂无可展示的 Bot 主会话'
+                        : (state.parentBotFilter
+                          ? `${shortNameOf(state.parentBotFilter)} 当前没有进行中或待关闭的子会话`
+                          : '当前没有子会话或 Worker，可点击上方「主会话」查看常驻 Bot ✨')));
         blocks.push(`<div class="empty">${emptyText}</div>`);
       }
 
@@ -4806,9 +5160,11 @@
     }
 
     function render() {
+      applyStaticI18n();
       const snap = state.snapshot;
       if (!snap) return;
 
+      const isEn = isEnUi();
       const ICON_BELL_ON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
       const ICON_BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5"/><path d="M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="m2 2 20 20"/></svg>';
       const ICON_REFRESH = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
@@ -4833,7 +5189,9 @@
       }
       $('btnNotify').classList.remove('active');
       $('btnNotify').classList.toggle('notify-on', notifyOn);
-      $('btnNotify').title = notifyOn ? '桌面通知：已开启（点击静音）' : '桌面通知：已静音（点击开启）';
+      $('btnNotify').title = isEn
+        ? (notifyOn ? 'Desktop notifications: On (click to mute)' : 'Desktop notifications: Muted (click to enable)')
+        : (notifyOn ? '桌面通知：已开启（点击静音）' : '桌面通知：已静音（点击开启）');
 
       const isSettings = state.view === 'settings';
       $('workspaceSplit').classList.toggle('open', !isSettings);
@@ -4846,6 +5204,8 @@
 
     function syncSettingsFormFromSnapshot(snap) {
       const s = snap?.settings || {};
+      const langSel = $('setLanguage');
+      if (langSel) langSel.value = normalizeLangPref(s.language);
       $('setNotifyNeeds').checked = Boolean(s.notifyOnNeedsYou);
       $('setNotifyDone').checked = Boolean(s.notifyOnDone);
       $('setOnlyBots').checked = Boolean(s.onlyBotsDefault);
@@ -4858,54 +5218,69 @@
 
     function renderSettingsPanel(snap) {
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
+      const isEn = isEnUi();
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.14';
+      const curVer = u?.currentVersion || snap?.version || '2.18.0';
       $('setCurrentVer').textContent = `v${curVer}`;
 
-      const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
-      $('setSourceTag').textContent = u ? (srcMap[u.sourceKind] || u.sourceKind) : '待检测';
+      const srcMap = isEn
+        ? { 'local-path': 'Local Repo', git: 'Git Repo', catalog: 'Catalog', dev: 'Dev Mode', unknown: 'Unknown' }
+        : { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
+      $('setSourceTag').textContent = u ? (srcMap[u.sourceKind] || u.sourceKind) : (isEn ? 'Pending' : '待检测');
 
       const badge = $('updateBadge');
       badge.className = 'update-badge';
       if (state.checkingUpdate) {
         badge.classList.add('latest');
-        badge.textContent = '检查中...';
+        badge.textContent = isEn ? 'Checking...' : '检查中...';
       } else if (state.runningUpdate) {
         badge.classList.add('available');
-        badge.textContent = '更新中...';
+        badge.textContent = isEn ? 'Updating...' : '更新中...';
       } else if (state.approveCmd) {
         badge.classList.add('warn');
-        badge.textContent = '需终端授权';
+        badge.textContent = isEn ? 'Approval Needed' : '需终端授权';
       } else if (!u) {
         badge.classList.add('latest');
-        badge.textContent = '未检查';
+        badge.textContent = isEn ? 'Unchecked' : '未检查';
       } else if (!u.ok) {
         badge.classList.add('err');
-        badge.textContent = '检查失败';
+        badge.textContent = isEn ? 'Check Failed' : '检查失败';
       } else if (u.hasUpdate) {
         badge.classList.add('available');
-        badge.textContent = u.targetVersion ? `可更新 ${String(u.targetVersion).startsWith('v') ? u.targetVersion : 'v' + u.targetVersion}` : '有可用更新';
+        badge.textContent = u.targetVersion
+          ? (isEn
+            ? `Update ${String(u.targetVersion).startsWith('v') ? u.targetVersion : 'v' + u.targetVersion}`
+            : `可更新 ${String(u.targetVersion).startsWith('v') ? u.targetVersion : 'v' + u.targetVersion}`)
+          : (isEn ? 'Update Available' : '有可用更新');
       } else {
         badge.classList.add('latest');
-        badge.textContent = '已是最新';
+        badge.textContent = isEn ? 'Up to Date' : '已是最新';
       }
 
       if (state.checkingUpdate) {
-        $('updateSummary').textContent = '正在检查本地源码与远端仓库版本...';
+        $('updateSummary').textContent = isEn
+          ? 'Checking local source and remote repository...'
+          : '正在检查本地源码与远端仓库版本...';
       } else if (state.runningUpdate) {
-        $('updateSummary').textContent = '正在执行插件更新并热重载，请稍候...';
+        $('updateSummary').textContent = isEn
+          ? 'Updating and hot-reloading plugin, please wait...'
+          : '正在执行插件更新并热重载，请稍候...';
       } else if (u) {
-        $('updateSummary').textContent = u.summary || (u.ok ? `当前版本 v${curVer}` : (u.error || '检查更新失败'));
+        $('updateSummary').textContent = u.summary || (u.ok
+          ? (isEn ? `Current version v${curVer}` : `当前版本 v${curVer}`)
+          : (u.error || (isEn ? 'Update check failed' : '检查更新失败')));
       } else {
-        $('updateSummary').textContent = '点击「检查更新」查看本地或远程仓库是否有新版本。';
+        $('updateSummary').textContent = isEn
+          ? 'Click "Check Updates" to check local or remote repositories for new versions.'
+          : '点击「检查更新」查看本地或远程仓库是否有新版本。';
       }
 
       const metaParts = [];
-      if (u?.pluginKey) metaParts.push(`标识：${u.pluginKey}`);
-      if (u?.sourceRef) metaParts.push(`来源：${u.sourceRef}`);
-      if (u?.remoteVersion) metaParts.push(`远端最新标签：v${u.remoteVersion}`);
-      if (u?.checkedAt) metaParts.push(`上次检查：${fmtRelative(u.checkedAt)}`);
+      if (u?.pluginKey) metaParts.push(isEn ? `Key: ${u.pluginKey}` : `标识：${u.pluginKey}`);
+      if (u?.sourceRef) metaParts.push(isEn ? `Source: ${u.sourceRef}` : `来源：${u.sourceRef}`);
+      if (u?.remoteVersion) metaParts.push(isEn ? `Latest tag: v${u.remoteVersion}` : `远端最新标签：v${u.remoteVersion}`);
+      if (u?.checkedAt) metaParts.push(isEn ? `Checked: ${fmtRelative(u.checkedAt)}` : `上次检查：${fmtRelative(u.checkedAt)}`);
       $('updateMeta').textContent = metaParts.join(' · ');
 
       const approveBox = $('approveBox');
@@ -4917,11 +5292,17 @@
       }
 
       $('btnCheckUpdate').disabled = state.checkingUpdate || state.runningUpdate;
-      $('btnCheckUpdate').textContent = state.checkingUpdate ? '检查中...' : '检查更新';
+      $('btnCheckUpdate').textContent = state.checkingUpdate
+        ? (isEn ? 'Checking...' : '检查中...')
+        : (isEn ? 'Check Updates' : '检查更新');
       $('btnRunUpdate').disabled = state.checkingUpdate || state.runningUpdate || (u && u.canRunUpdate === false);
-      $('btnRunUpdate').textContent = state.runningUpdate ? '更新中...' : (u?.hasUpdate ? '立即更新' : '重新同步更新');
+      $('btnRunUpdate').textContent = state.runningUpdate
+        ? (isEn ? 'Updating...' : '更新中...')
+        : (u?.hasUpdate ? (isEn ? 'Update Now' : '立即更新') : (isEn ? 'Re-sync Plugin' : '重新同步更新'));
       $('btnSaveSettings').disabled = state.savingSettings;
-      $('btnSaveSettings').textContent = state.savingSettings ? '保存中...' : '保存设置';
+      $('btnSaveSettings').textContent = state.savingSettings
+        ? (isEn ? 'Saving...' : '保存中...')
+        : (isEn ? 'Save Settings' : '保存设置');
     }
 
     async function runCheckUpdate(silent = false) {
@@ -4929,14 +5310,19 @@
       state.checkingUpdate = true;
       state.approveCmd = '';
       render();
+      const isEn = isEnUi();
       try {
         const res = await rpc('checkUpdate');
         if (res) state.updateInfo = res;
         if (!silent && res) {
-          showToast(res.summary || (res.ok ? '检查完成' : (res.error || '检查更新失败')));
+          showToast(res.summary || (res.ok ? (isEn ? 'Check complete' : '检查完成') : (res.error || (isEn ? 'Update check failed' : '检查更新失败'))));
         }
       } catch (err) {
-        state.updateInfo = { ok: false, error: err?.message || String(err), summary: `检查更新失败：${err?.message || err}` };
+        state.updateInfo = {
+          ok: false,
+          error: err?.message || String(err),
+          summary: isEn ? `Update check failed: ${err?.message || err}` : `检查更新失败：${err?.message || err}`,
+        };
         if (!silent) showToast(state.updateInfo.summary);
       } finally {
         state.checkingUpdate = false;
@@ -4949,12 +5335,13 @@
       state.runningUpdate = true;
       state.approveCmd = '';
       render();
+      const isEn = isEnUi();
       try {
         const res = await rpc('runUpdate');
         if (res?.ok) {
-          showToast(res.message || '插件已更新，正在刷新状态...');
+          showToast(res.message || (isEn ? 'Plugin updated; refreshing state...' : '插件已更新，正在刷新状态...'));
           await new Promise((r) => setTimeout(r, 1200));
-          const snap = await rpc('getState').catch(() => null);
+          const snap = await rpc('getState', { locale: detectHostLocale() }).catch(() => null);
           if (snap) state.snapshot = snap;
           state.runningUpdate = false;
           await runCheckUpdate(true);
@@ -4962,22 +5349,22 @@
         }
         if (res?.approvalRequired && res?.approveCommand) {
           state.approveCmd = res.approveCommand;
-          showToast('新版本需要权限授权，请复制下方命令在终端执行');
+          showToast(isEn ? 'Permission approval required; copy and run the command below' : '新版本需要权限授权，请复制下方命令在终端执行');
         } else {
-          showToast(res?.error || '插件更新失败');
+          showToast(res?.error || (isEn ? 'Plugin update failed' : '插件更新失败'));
         }
       } catch (err) {
         // When Orca replaces a running plugin, the old worker may exit before replying.
         await new Promise((r) => setTimeout(r, 1800));
-        const snap = await rpc('getState').catch(() => null);
+        const snap = await rpc('getState', { locale: detectHostLocale() }).catch(() => null);
         if (snap) {
           state.snapshot = snap;
-          showToast(`插件已更新并重载（当前 v${snap.version || ''}）`);
+          showToast(isEn ? `Plugin updated & reloaded (v${snap.version || ''})` : `插件已更新并重载（当前 v${snap.version || ''}）`);
           state.runningUpdate = false;
           await runCheckUpdate(true);
           return;
         }
-        showToast(`更新过程发生异常：${err?.message || err}`);
+        showToast(isEn ? `Update error: ${err?.message || err}` : `更新过程发生异常：${err?.message || err}`);
       } finally {
         state.runningUpdate = false;
         render();
@@ -5022,11 +5409,14 @@
     }
 
     async function loadInitial() {
+      applyStaticI18n(true);
       const hadCache = hydratePanelCache();
       if (hadCache) render();
-      const snap = await rpc('getState');
+      const loc = detectHostLocale();
+      const snap = await rpc('getState', loc ? { locale: loc } : undefined);
       if (snap) {
         state.snapshot = snap;
+        if (snap.settings?.language) saveLangPreference(snap.settings.language);
       }
       render();
     }
@@ -5037,6 +5427,7 @@
       modal.classList.toggle('open', Boolean(state.batchModalOpen));
       if (!state.batchModalOpen) return;
 
+      const isEn = isEnUi();
       const isHomeMode = state.batchModalMode === 'home';
       const sideSec = $('modalSideSection');
       const homeSec = $('modalHomeSection');
@@ -5046,34 +5437,42 @@
       const confirmBtn = $('btnConfirmBatchModal');
       if (!isHomeMode) {
         const sideCount = state.batchModalSideKeys.length;
-        $('batchModalTitle').textContent = '确认批量关闭子会话';
+        $('batchModalTitle').textContent = isEn ? 'Confirm Batch Close' : '确认批量关闭子会话';
         const chkSide = $('chkCleanSide');
         sideSec.classList.toggle('disabled', sideCount === 0);
         chkSide.disabled = sideCount === 0;
         chkSide.checked = sideCount > 0 && state.batchModalSideSelected;
-        $('modalSideTitle').textContent = `关闭已完成子会话与 Worker（${sideCount} 条）`;
+        $('modalSideTitle').textContent = isEn
+          ? `Close completed sub-chats & Workers (${sideCount})`
+          : `关闭已完成子会话与 Worker（${sideCount} 条）`;
         $('modalSideSub').textContent =
           sideCount > 0
-            ? '优先通过 Orca 原生接口并发静默关闭，保留对话历史，不影响常驻主会话'
-            : '当前没有待关闭的子会话或 Worker';
+            ? (isEn
+              ? 'Silently closes in parallel via native Orca APIs; preserves chat history and never touches Home chats.'
+              : '优先通过 Orca 原生接口并发静默关闭，保留对话历史，不影响常驻主会话')
+            : (isEn ? 'No completed sub-chats or Workers to close' : '当前没有待关闭的子会话或 Worker');
         const selected = chkSide.checked ? sideCount : 0;
         confirmBtn.disabled = selected === 0;
-        confirmBtn.textContent = selected > 0 ? `确认关闭（${selected} 条）` : '请先勾选关闭项';
+        confirmBtn.textContent = selected > 0
+          ? (isEn ? `Confirm Close (${selected})` : `确认关闭（${selected} 条）`)
+          : (isEn ? 'Select items first' : '请先勾选关闭项');
       } else {
         const homeList = state.batchModalHomeEntries || [];
         const homeCount = homeList.length;
         const selectedHomeCount = state.batchModalSelectedHomes.size;
-        $('batchModalTitle').textContent = '批量清空主会话上下文';
+        $('batchModalTitle').textContent = isEn ? 'Batch Reset Home Chats' : '批量清空主会话上下文';
         const chkHomes = $('chkCleanHomes');
         homeSec.classList.toggle('disabled', homeCount === 0);
         chkHomes.disabled = homeCount === 0;
         chkHomes.checked = homeCount > 0 && selectedHomeCount === homeCount;
         chkHomes.indeterminate = selectedHomeCount > 0 && selectedHomeCount < homeCount;
-        $('modalHomeTitle').textContent = `全选有上下文的闲置主会话（${homeCount} 个）`;
+        $('modalHomeTitle').textContent = isEn
+          ? `Select all idle Home chats with context (${homeCount})`
+          : `全选有上下文的闲置主会话（${homeCount} 个）`;
 
         const chipsEl = $('modalHomeBotChips');
         if (homeCount === 0) {
-          chipsEl.innerHTML = '<span style="font-size:10.5px;color:var(--muted)">所有 Bot 主会话均已干净（0 上下文）或正在运行中</span>';
+          chipsEl.innerHTML = `<span style="font-size:10.5px;color:var(--muted)">${isEn ? 'All Bot Home chats are clean (0 context) or currently active' : '所有 Bot 主会话均已干净（0 上下文）或正在运行中'}</span>`;
         } else {
           chipsEl.innerHTML = homeList.map((e) => {
             const bName = e.botName || e.name || '';
@@ -5085,7 +5484,9 @@
           }).join('');
         }
         confirmBtn.disabled = selectedHomeCount === 0;
-        confirmBtn.textContent = selectedHomeCount > 0 ? `确认清空（${selectedHomeCount} 个主会话）` : '请点选要清空的主会话';
+        confirmBtn.textContent = selectedHomeCount > 0
+          ? (isEn ? `Confirm Reset (${selectedHomeCount})` : `确认清空（${selectedHomeCount} 个主会话）`)
+          : (isEn ? 'Select Home chats to reset' : '请点选要清空的主会话');
       }
     }
 
@@ -5127,6 +5528,7 @@
         return;
       }
       if (target.id === 'btnConfirmBatchModal') {
+        const isEn = isEnUi();
         const isHomeMode = state.batchModalMode === 'home';
         const selectedKeys = !isHomeMode && state.batchModalSideSelected ? [...state.batchModalSideKeys] : [];
         const selectedHomes = isHomeMode ? Array.from(state.batchModalSelectedHomes) : [];
@@ -5134,9 +5536,9 @@
         closeBatchConfirmModal();
         armFocusReopenGuard(15000);
         if (isHomeMode) {
-          showToast(`已启动后台并发清空 ${selectedHomes.length} 个主会话...`);
+          showToast(isEn ? `Resetting ${selectedHomes.length} Home chat${selectedHomes.length === 1 ? '' : 's'} in background...` : `已启动后台并发清空 ${selectedHomes.length} 个主会话...`);
         } else {
-          showToast(`已启动后台并发关闭 ${selectedKeys.length} 条子会话/Worker...`);
+          showToast(isEn ? `Closing ${selectedKeys.length} sub-chat${selectedKeys.length === 1 ? '' : 's'}/Workers in background...` : `已启动后台并发关闭 ${selectedKeys.length} 条子会话/Worker...`);
         }
         await rpc('closeAllClosable', {
           keys: selectedKeys,
@@ -5173,7 +5575,9 @@
       if (target.id === 'btnCopyApprove') {
         if (state.approveCmd) {
           const ok = await copyTextReliably(state.approveCmd);
-          showToast(ok ? '已复制授权更新命令' : '复制失败，请手动选中命令复制');
+          showToast(isEnUi()
+            ? (ok ? 'Copied approval command' : 'Copy failed; please select and copy manually')
+            : (ok ? '已复制授权更新命令' : '复制失败，请手动选中命令复制'));
         }
         return;
       }
@@ -5184,7 +5588,10 @@
         try {
           const warnK = Math.min(500, Math.max(20, parseInt($('setWarnK').value, 10) || 90));
           const highK = Math.min(800, Math.max(warnK + 20, parseInt($('setHighK').value, 10) || 160));
+          const nextLang = normalizeLangPref($('setLanguage')?.value);
           const patch = {
+            language: nextLang,
+            hostLocale: detectHostLocale(),
             notifyOnNeedsYou: $('setNotifyNeeds').checked,
             notifyOnDone: $('setNotifyDone').checked,
             onlyBotsDefault: $('setOnlyBots').checked,
@@ -5193,12 +5600,14 @@
             contextHighTokens: highK * 1000,
             orcaCliPath: ($('setCliPath').value || '').trim(),
           };
+          saveLangPreference(nextLang);
           const snap = await rpc('updateSettings', patch);
           if (snap) state.snapshot = snap;
           state.settingsFormDirty = false;
-          showToast('设置已保存并立即生效');
+          applyStaticI18n(true);
+          showToast(isEnUi() ? 'Settings saved and applied' : '设置已保存并立即生效');
         } catch (err) {
-          showToast(`保存失败：${err?.message || err}`);
+          showToast(isEnUi() ? `Save failed: ${err?.message || err}` : `保存失败：${err?.message || err}`);
         } finally {
           state.savingSettings = false;
           render();
@@ -5206,24 +5615,26 @@
         return;
       }
       if (target.id === 'btnResetSettings') {
+        saveLangPreference('auto');
         const snap = await rpc('resetSettings');
         if (snap) state.snapshot = snap;
         state.settingsFormDirty = false;
-        showToast('已恢复默认设置（通知保持默认关闭）');
+        applyStaticI18n(true);
+        showToast(isEnUi() ? 'Defaults restored (notifications remain muted)' : '已恢复默认设置（通知保持默认关闭）');
         render();
         return;
       }
       if (target.id === 'btnClearDismissed') {
         const snap = await rpc('resetCaches', { scope: 'dismissed' });
         if (snap) state.snapshot = snap;
-        showToast('已清空隐藏/关闭记录并重新扫描');
+        showToast(isEnUi() ? 'Restored hidden/closed records and rescanned' : '已清空隐藏/关闭记录并重新扫描');
         render();
         return;
       }
       if (target.id === 'btnClearIgnored') {
         const snap = await rpc('resetCaches', { scope: 'ignored' });
         if (snap) state.snapshot = snap;
-        showToast('已恢复所有已忽略的异常提醒');
+        showToast(isEnUi() ? 'Restored all ignored alerts' : '已恢复所有已忽略的异常提醒');
         render();
         return;
       }
@@ -5253,7 +5664,9 @@
         const snap = await rpc('ackJustCompleted', keys.length > 0 ? { keys } : { all: true });
         if (snap) state.snapshot = snap;
         render();
-        showToast(state.activeScope === 'home' ? '已将全部完成主会话标记为已读' : '已将全部完成子会话标记为已读');
+        showToast(isEnUi()
+          ? (state.activeScope === 'home' ? 'Marked all completed Home chats as read' : 'Marked all completed sub-chats as read')
+          : (state.activeScope === 'home' ? '已将全部完成主会话标记为已读' : '已将全部完成子会话标记为已读'));
         return;
       }
       if (target.id === 'btnRefresh') {
@@ -5278,8 +5691,13 @@
           if (res?.snapshot) state.snapshot = res.snapshot;
           const okN = res?.retried || 0;
           const failN = res?.failed || 0;
-          const noun = state.activeScope === 'home' ? '主会话' : '子会话';
-          showToast(failN > 0 ? `已唤醒重试 ${okN} 条异常${noun}，${failN} 条失败` : `已一键唤醒重试 ${okN} 条异常${noun}`);
+          if (isEnUi()) {
+            const noun = state.activeScope === 'home' ? 'Home chat(s)' : 'sub-chat(s)';
+            showToast(failN > 0 ? `Retried ${okN} interrupted ${noun}, ${failN} failed` : `Retried ${okN} interrupted ${noun}`);
+          } else {
+            const noun = state.activeScope === 'home' ? '主会话' : '子会话';
+            showToast(failN > 0 ? `已唤醒重试 ${okN} 条异常${noun}，${failN} 条失败` : `已一键唤醒重试 ${okN} 条异常${noun}`);
+          }
         } finally {
           state.batchRetrying = false;
           render();
@@ -5289,7 +5707,9 @@
       if (target.id === 'btnBatchClose') {
         if (state.batchProgress.running) {
           await rpc('stopBatchClose');
-          showToast(state.batchModalMode === 'home' ? '已请求停止批量清空...' : '已请求停止批量关闭...');
+          showToast(isEnUi()
+            ? (state.batchModalMode === 'home' ? 'Stopping batch reset...' : 'Stopping batch close...')
+            : (state.batchModalMode === 'home' ? '已请求停止批量清空...' : '已请求停止批量关闭...'));
           return;
         }
         openBatchConfirmModal(state.activeScope === 'home' ? 'home' : 'side');
@@ -5300,7 +5720,9 @@
         const snap = await rpc('toggleSetting', { key: 'notifyAll', value: !cur });
         if (snap) state.snapshot = snap;
         render();
-        showToast(!cur ? '已开启桌面通知' : '已静音桌面通知');
+        showToast(isEnUi()
+          ? (!cur ? 'Desktop notifications enabled' : 'Desktop notifications muted')
+          : (!cur ? '已开启桌面通知' : '已静音桌面通知'));
         return;
       }
 
@@ -5369,7 +5791,7 @@
         const key = target.getAttribute('data-key') || '';
         const snap = await rpc('ignoreInterrupt', { key });
         if (snap) state.snapshot = snap;
-        showToast('已忽略本次异常提示');
+        showToast(isEnUi() ? 'Ignored this alert' : '已忽略本次异常提示');
         render();
         return;
       }
@@ -5385,8 +5807,8 @@
             sessionId: target.getAttribute('data-sid') || null,
           });
           if (res?.snapshot) state.snapshot = res.snapshot;
-          if (res?.ok) showToast('已发送续跑指令，对话已重新开始执行');
-          else showToast(res?.error || '重试发送失败');
+          if (res?.ok) showToast(isEnUi() ? 'Resume prompt sent; chat restarted' : '已发送续跑指令，对话已重新开始执行');
+          else showToast(res?.error || (isEnUi() ? 'Retry failed' : '重试发送失败'));
         } finally {
           state.retryingKeys.delete(key);
           render();
@@ -5423,9 +5845,11 @@
           const res = await rpc('resetHomeChat', { key, botName });
           if (res?.snapshot) state.snapshot = res.snapshot;
           if (res?.ok) {
-            showToast(`已清空 ${shortNameOf(botName)} 主会话并换出全新空白对话（旧记录保留在历史中）`);
+            showToast(isEnUi()
+              ? `Reset ${shortNameOf(botName)} Home chat to a fresh session (history preserved)`
+              : `已清空 ${shortNameOf(botName)} 主会话并换出全新空白对话（旧记录保留在历史中）`);
           } else {
-            showToast(res?.error || '重置主会话失败');
+            showToast(res?.error || (isEnUi() ? 'Failed to reset Home chat' : '重置主会话失败'));
           }
         } finally {
           state.resettingHomeKeys.delete(key);
@@ -5443,10 +5867,10 @@
         const res = await rpc('closeAllClosable', { keys });
         if (res?.started) {
           state.batchProgress = { running: true, current: 0, total: keys.length, title: '' };
-          showToast(`开始关闭整组 ${keys.length} 条已完成对话...`);
+          showToast(isEnUi() ? `Closing group of ${keys.length} completed chats...` : `开始关闭整组 ${keys.length} 条已完成对话...`);
           render();
         } else if (res?.alreadyRunning) {
-          showToast('已有关闭任务正在进行中');
+          showToast(isEnUi() ? 'A close task is already running' : '已有关闭任务正在进行中');
         }
         return;
       }
@@ -5471,12 +5895,14 @@
           if (res?.ok) {
             state.expandedCardKeys.delete(key);
             if (state.wideActiveKey === key) state.wideActiveKey = null;
-            showToast(res.mode === 'closed' ? '已关闭' : '已从工作台移除');
+            showToast(isEnUi()
+              ? (res.mode === 'closed' ? 'Closed' : 'Removed from Bot Deck')
+              : (res.mode === 'closed' ? '已关闭' : '已从任务台移除'));
           } else {
-            showToast(res?.error || '删除失败');
+            showToast(res?.error || (isEnUi() ? 'Remove failed' : '删除失败'));
           }
         } catch (err) {
-          showToast(`删除失败：${err?.message || err}`);
+          showToast(isEnUi() ? `Remove failed: ${err?.message || err}` : `删除失败：${err?.message || err}`);
         } finally {
           state.removingStaleKeys.delete(key);
           state.lastTreeHtml = '';
@@ -5504,11 +5930,13 @@
           if (res?.snapshot) {
             state.snapshot = res.snapshot;
             if (res.permissionError) {
-              showToast('需要 macOS 辅助功能权限才能关闭左侧标签：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
+              showToast(isEnUi()
+                ? 'macOS Accessibility permission required: enable Orca in System Settings → Privacy & Security → Accessibility and retry'
+                : '需要 macOS 辅助功能权限才能关闭左侧标签：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
             } else if (res.error) {
               showToast(res.error);
             } else if (res.closed) {
-              showToast('已关闭该对话与左侧标签');
+              showToast(isEnUi() ? 'Closed chat and tab' : '已关闭该对话与左侧标签');
             }
           }
         } finally {
@@ -5620,7 +6048,33 @@
       if (ev.key === 'Escape' && state.batchModalOpen) closeBatchConfirmModal();
     });
     $('settingsShell').addEventListener('input', () => { state.settingsFormDirty = true; });
-    $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
+    $('settingsShell').addEventListener('change', (ev) => {
+      if (ev?.target?.id === 'setLanguage') return;
+      state.settingsFormDirty = true;
+    });
+    if ($('setLanguage')) {
+      $('setLanguage').addEventListener('change', async (ev) => {
+        const nextLang = normalizeLangPref(ev?.target?.value);
+        saveLangPreference(nextLang);
+        if (state.snapshot && state.snapshot.settings) {
+          state.snapshot.settings.language = nextLang;
+        }
+        applyStaticI18n(true);
+        render();
+        try {
+          const snap = await rpc('updateSettings', {
+            language: nextLang,
+            hostLocale: detectHostLocale(),
+          });
+          if (snap) state.snapshot = snap;
+          applyStaticI18n(true);
+          render();
+          showToast(isEnUi() ? 'Language updated' : '界面语言已切换并生效');
+        } catch (err) {
+          showToast(isEnUi() ? `Failed to switch language: ${err?.message || err}` : `切换语言失败：${err?.message || err}`);
+        }
+      });
+    }
 
     /* Wide Master-Detail Hover Delay (Narrow sidebar has ZERO hover popovers; wide >=560px updates #sideInspector only) */
     const WIDE_HOVER_DELAY_MS = 300;
@@ -5645,14 +6099,19 @@
     function buildStaleTaskDetailBoxHtml(e) {
       const tasks = Array.isArray(e?.staleBlockedTasks) ? e.staleBlockedTasks : [];
       if (e?.bucket !== 'stale_task_blocked' && tasks.length === 0) return '';
+      const isEn = isEnUi();
       const count = tasks.length;
-      const noteText = count > 0
-        ? `存在 ${count} 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台。`
-        : '存在已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台。';
+      const noteText = isEn
+        ? (count > 0
+          ? `${count} stale stopped-worker task${count === 1 ? '' : 's'} blocking close; cancel inside the chat or click Remove to hide from Bot Deck.`
+          : 'Stale stopped-worker tasks blocking close; cancel inside the chat or click Remove to hide from Bot Deck.')
+        : (count > 0
+          ? `存在 ${count} 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出任务台。`
+          : '存在已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出任务台。');
       return `
         <div class="detail-stale-box">
           <div class="detail-stale-head">
-            <span class="detail-stale-title">残留任务阻断</span>
+            <span class="detail-stale-title">${isEn ? 'Stale Blocked' : '残留任务阻断'}</span>
           </div>
           <div class="detail-stale-note">${esc(noteText)}</div>
         </div>
@@ -5664,21 +6123,26 @@
       const autos = Array.isArray(e?.enabledAutomations) && e.enabledAutomations.length > 0 ? e.enabledAutomations : [];
       const items = waits.length > 0 ? waits : autos;
       if (items.length === 0) return '';
+      const isEn = isEnUi();
       const titleText = waits.length > 0
-        ? `定时等待 · 等待触发（${waits.length} 项）`
-        : `绑定启用中的自动化任务（${autos.length} 项）`;
+        ? (isEn ? `Scheduled Wait (${waits.length})` : `定时等待 · 等待触发（${waits.length} 项）`)
+        : (isEn ? `Bound Automations (${autos.length})` : `绑定启用中的自动化任务（${autos.length} 项）`);
       const rowsHtml = items.map((item) => {
         const metaParts = [];
         if (item.kind === 'once_wait') {
           metaParts.push(fmtScheduledTriggerMeta(item.triggerAt));
         } else {
-          if (item.triggerAt) metaParts.push(`下次触发 ${fmtClockShort(item.triggerAt)}${fmtTriggerCountdown(item.triggerAt)}`);
-          if (item.rrule) metaParts.push(`规则 ${item.rrule}`);
-          if (metaParts.length === 0) metaParts.push('周期自动化（阻止关闭）');
+          if (item.triggerAt) {
+            metaParts.push(isEn
+              ? `Next ${fmtClockShort(item.triggerAt)}${fmtTriggerCountdown(item.triggerAt)}`
+              : `下次触发 ${fmtClockShort(item.triggerAt)}${fmtTriggerCountdown(item.triggerAt)}`);
+          }
+          if (item.rrule) metaParts.push(isEn ? `Rule ${item.rrule}` : `规则 ${item.rrule}`);
+          if (metaParts.length === 0) metaParts.push(isEn ? 'Recurring automation (close protected)' : '周期自动化（阻止关闭）');
         }
         return `
           <div class="detail-wait-item">
-            <span class="detail-wait-name">${esc(item.name || '未命名任务')}</span>
+            <span class="detail-wait-name">${esc(item.name || (isEn ? 'Untitled task' : '未命名任务'))}</span>
             <span class="detail-wait-meta">${esc(metaParts.join(' · '))}</span>
           </div>
         `;
@@ -5700,18 +6164,19 @@
         rows = fallbackDescendants.map((node) => ({ node, depth: 1, parentShort: rootShort }));
       }
       if (rows.length === 0) return '';
+      const isEn = isEnUi();
       const inProgressCount = rows.filter((r) => isInProgressSubtask(r.node)).length;
       const errN = rows.filter((r) => r.node && (r.node.bucket === 'interrupted' || r.node.bucket === 'stale_task_blocked')).length;
       const needsN = rows.filter((r) => r.node && r.node.bucket === 'needs_you').length;
       const statExtraParts = [];
-      if (errN > 0) statExtraParts.push(`${errN} 异常`);
-      if (needsN > 0) statExtraParts.push(`${needsN} 待确认`);
+      if (errN > 0) statExtraParts.push(isEn ? `${errN} alert${errN === 1 ? '' : 's'}` : `${errN} 异常`);
+      if (needsN > 0) statExtraParts.push(isEn ? `${needsN} review` : `${needsN} 待确认`);
       const statExtraHtml = statExtraParts.length > 0
         ? `<span class="hover-tree-head-stats">${statExtraParts.map((s) => ` <span class="hover-tree-stat-seg">· ${esc(s)}</span>`).join('')}</span>`
         : '';
       const headTitleText = rows.length > 1
-        ? `子任务链路 (${inProgressCount}/${rows.length} 进行中)`
-        : `子任务链路 (${rows.length})`;
+        ? (isEn ? `Subtasks (${inProgressCount}/${rows.length} active)` : `子任务链路 (${inProgressCount}/${rows.length} 进行中)`)
+        : (isEn ? `Subtasks (${rows.length})` : `子任务链路 (${rows.length})`);
 
       const nodesHtml = rows.map(({ node, depth, parentShort }) => {
         const isWork = isActivelyWorking(node);
@@ -5724,22 +6189,24 @@
         const doneAt = resolveCompletedAt(node);
         const subParts = [];
         if (depth > 1 && parentShort) {
-          subParts.push(parentShort === shortNameOf(node.name) ? '同 Bot 分配' : `来自 ${parentShort}`);
+          subParts.push(parentShort === shortNameOf(node.name)
+            ? (isEn ? 'Same Bot' : '同 Bot 分配')
+            : (isEn ? `From ${parentShort}` : `来自 ${parentShort}`));
         }
         if (isInt && node.interruptReason) {
           subParts.push(node.interruptReason);
         } else if (isWork) {
-          subParts.push(dur !== null ? `已跑 ${fmtDuration(dur)}` : '正在干活');
+          subParts.push(dur !== null ? (isEn ? `Run ${fmtDuration(dur)}` : `已跑 ${fmtDuration(dur)}`) : (isEn ? 'Working' : '正在干活'));
           if (node.toolName) subParts.push(node.toolName);
         } else if (isWait) {
-          if (isLiveDurationEntry(node) && dur !== null) subParts.push(`已跑 ${fmtDuration(dur)}`);
-          else subParts.push('等待子任务回流');
+          if (isLiveDurationEntry(node) && dur !== null) subParts.push(isEn ? `Run ${fmtDuration(dur)}` : `已跑 ${fmtDuration(dur)}`);
+          else subParts.push(isEn ? 'Waiting on children' : '等待子任务回流');
         } else if (isNeeds) {
-          if (doneAt) subParts.push(`${fmtClockShort(doneAt)} 等待`);
+          if (doneAt) subParts.push(isEn ? `${fmtClockShort(doneAt)} wait` : `${fmtClockShort(doneAt)} 等待`);
           if (dur !== null) subParts.push(fmtDuration(dur));
-          if (!doneAt && dur === null) subParts.push('等待确认');
+          if (!doneAt && dur === null) subParts.push(isEn ? 'Needs review' : '等待确认');
         } else {
-          if (doneAt) subParts.push(`${fmtClockShort(doneAt)} 完成`);
+          if (doneAt) subParts.push(isEn ? `${fmtClockShort(doneAt)} done` : `${fmtClockShort(doneAt)} 完成`);
           if (dur !== null) subParts.push(fmtDuration(dur));
         }
         const hasCtx = Boolean(
@@ -5785,7 +6252,7 @@
         <div class="hover-tree">
           <div class="hover-tree-head">
             <span class="hover-tree-head-main">${esc(headTitleText)}${statExtraHtml}</span>
-            <span class="hover-tree-hint">点击直达 →</span>
+            <span class="hover-tree-hint">${isEn ? 'Open →' : '点击直达 →'}</span>
           </div>
           <div class="hover-tree-list">${nodesHtml}</div>
         </div>
@@ -5809,6 +6276,7 @@
 
     function buildStatusInlineDetailHtml(e) {
       if (!e) return '';
+      const isEn = isEnUi();
       const blocks = [];
       const staleBoxHtml = buildStaleTaskDetailBoxHtml(e);
       if (staleBoxHtml) blocks.push(staleBoxHtml);
@@ -5823,7 +6291,7 @@
           blocks.push(`
             <div class="detail-status-box interrupted">
               <div class="detail-status-head">
-                <span class="detail-status-title">异常中断原因</span>
+                <span class="detail-status-title">${isEn ? 'Interruption Reason' : '异常中断原因'}</span>
               </div>
               <div class="detail-status-body">${esc(primaryText)}</div>
               ${extraText ? `<div class="detail-status-sub">${esc(extraText)}</div>` : ''}
@@ -5835,11 +6303,11 @@
         const prompt = cleanPreviewText(e.lastHumanPrompt);
         const primaryText = msg || prompt;
         if (primaryText) {
-          const extraText = msg && prompt && prompt !== msg ? `你：${prompt}` : '';
+          const extraText = msg && prompt && prompt !== msg ? `${isEn ? 'You: ' : '你：'}${prompt}` : '';
           blocks.push(`
             <div class="detail-status-box needs_you">
               <div class="detail-status-head">
-                <span class="detail-status-title">待确认明细</span>
+                <span class="detail-status-title">${isEn ? 'Needs Attention' : '待确认明细'}</span>
               </div>
               <div class="detail-status-body">${esc(primaryText)}</div>
               ${extraText ? `<div class="detail-status-sub">${esc(extraText)}</div>` : ''}
@@ -5852,6 +6320,7 @@
 
     function buildInlineCompactMetaHtml(e) {
       if (!e) return '';
+      const isEn = isEnUi();
       const parts = [];
       const working = isActivelyWorking(e);
       const waiting = isWaitingParent(e);
@@ -5863,26 +6332,26 @@
       const stClock = st ? fmtClockShort(st) : '';
       const doneClock = dAt ? fmtClockShort(dAt) : '';
       const firstClock = firstStart ? fmtClockShort(firstStart) : '';
-      // Timestamp already rendered inside the 6-grid 轮次 tile (avoid duplicating identical HH:mm)
+      // Timestamp already rendered inside the 6-grid Turns tile (avoid duplicating identical HH:mm)
       const statsClock = (liveDur || working || waiting) ? stClock : doneClock;
 
       if (firstClock && (e.turnCount || 0) > 1 && firstClock !== statsClock && firstClock !== stClock) {
-        parts.push(`<span>始于 ${esc(firstClock)}</span>`);
+        parts.push(`<span>${isEn ? 'Since' : '始于'} ${esc(firstClock)}</span>`);
       }
       if (!(liveDur || working || waiting) && stClock && stClock !== statsClock) {
-        parts.push(`<span>${isHumanE2E ? '指令' : '开始'} ${esc(stClock)}</span>`);
+        parts.push(`<span>${isEn ? (isHumanE2E ? 'Sent' : 'Start') : (isHumanE2E ? '指令' : '开始')} ${esc(stClock)}</span>`);
       }
       if (e.toolName && working) {
-        parts.push(`<span class="detail-foot-mono">工具 ${esc(e.toolName)}</span>`);
+        parts.push(`<span class="detail-foot-mono">${isEn ? 'Tool' : '工具'} ${esc(e.toolName)}</span>`);
       }
       if (e.itemNumber) {
         parts.push(`<span>#${esc(e.itemNumber)}${e.itemTitle ? ` ${esc(e.itemTitle)}` : ''}</span>`);
       }
       if (e.delegatedFrom) {
-        parts.push(`<span>来自 ${esc(shortNameOf(e.delegatedFrom))}</span>`);
+        parts.push(`<span>${isEn ? 'From' : '来自'} ${esc(shortNameOf(e.delegatedFrom))}</span>`);
       }
       if (typeof e.contextTokens === 'number' && e.contextTokens > 0 && e.contextWindow) {
-        parts.push(`<span>窗口 ${esc(fmtTokens(e.contextWindow))}</span>`);
+        parts.push(`<span>${isEn ? 'Window' : '窗口'} ${esc(fmtTokens(e.contextWindow))}</span>`);
       }
       if (e.agentType) {
         parts.push(`<span>${esc(e.agentType)}</span>`);
@@ -5904,44 +6373,46 @@
     }
 
     function buildDetailTimingLineHtml(e, isHoverMode = true) {
+      const isEn = isEnUi();
       const tParts = [];
       const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
       const st = resolveStartAt(e);
       const dAt = resolveCompletedAt(e);
       const isHumanE2E = hasHumanEndToEndAnchor(e);
-      if (firstStart && (e.turnCount || 0) > 1) tParts.push(`始于 ${fmtClockShort(firstStart)}`);
+      if (firstStart && (e.turnCount || 0) > 1) tParts.push(`${isEn ? 'Since' : '始于'} ${fmtClockShort(firstStart)}`);
       if (isHumanE2E) {
-        tParts.push(`指令 ${isHoverMode ? fmtClockShort(e.lastHumanPromptAt) : fmtDateTimeFull(e.lastHumanPromptAt)}`);
-        if (!isLiveDurationEntry(e) && dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
+        tParts.push(`${isEn ? 'Sent' : '指令'} ${isHoverMode ? fmtClockShort(e.lastHumanPromptAt) : fmtDateTimeFull(e.lastHumanPromptAt)}`);
+        if (!isLiveDurationEntry(e) && dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} ${isEn ? 'done' : '完成'}`);
       } else if (isActivelyWorking(e) || isWaitingParent(e)) {
-        if (st) tParts.push(`本轮 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)} 起`);
+        if (st) tParts.push(isEn ? `Turn ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)}` : `本轮 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)} 起`);
       } else {
         if (st && (!dAt || fmtClockShort(st) !== fmtClockShort(dAt))) {
-          tParts.push(`开始 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)}`);
+          tParts.push(`${isEn ? 'Start' : '开始'} ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)}`);
         }
-        if (dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
+        if (dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} ${isEn ? 'done' : '完成'}`);
       }
       return tParts.length ? `<div class="detail-timing-line">${esc(tParts.join(' · '))}</div>` : '';
     }
 
     function buildHoverMetaHtml(e, omitInterrupt = false) {
+      const isEn = isEnUi();
       // Quiet footer: secondary facts only (key numbers already live in the stat tiles above)
       const alertHtml = (!omitInterrupt && e.bucket === 'interrupted' && e.interruptReason)
-        ? `<div class="detail-foot-alert">异常：${esc(e.interruptReason)}</div>`
+        ? `<div class="detail-foot-alert">${isEn ? 'Alert: ' : '异常：'}${esc(e.interruptReason)}</div>`
         : '';
       const meta = [];
       if (e.toolName && isActivelyWorking(e)) {
-        meta.push(`<span class="detail-foot-mono">工具 ${esc(e.toolName)}</span>`);
+        meta.push(`<span class="detail-foot-mono">${isEn ? 'Tool' : '工具'} ${esc(e.toolName)}</span>`);
       }
       if (e.itemNumber) {
         meta.push(`<span>#${esc(e.itemNumber)}${e.itemTitle ? ` ${esc(e.itemTitle)}` : ''}</span>`);
       }
       if (e.delegatedFrom) {
-        meta.push(`<span>来自 ${esc(shortNameOf(e.delegatedFrom))}</span>`);
+        meta.push(`<span>${isEn ? 'From' : '来自'} ${esc(shortNameOf(e.delegatedFrom))}</span>`);
       }
       if (typeof e.contextTokens === 'number' && e.contextTokens > 0 && e.contextWindow) {
         const pctStr = typeof e.contextPercent === 'number' ? ` · ${e.contextPercent}%` : '';
-        meta.push(`<span>窗口 ${esc(fmtTokens(e.contextWindow))}${esc(pctStr)}</span>`);
+        meta.push(`<span>${isEn ? 'Window' : '窗口'} ${esc(fmtTokens(e.contextWindow))}${esc(pctStr)}</span>`);
       }
       if (e.agentType) {
         meta.push(`<span>${esc(e.agentType)}</span>`);
@@ -5952,18 +6423,20 @@
     }
 
     function buildDetailStatsHtml(e, includeTitles = true) {
+      const isEn = isEnUi();
       const working = isActivelyWorking(e);
       const waiting = isWaitingParent(e);
       const liveDur = isLiveDurationEntry(e);
       const isHumanE2E = hasHumanEndToEndAnchor(e);
       const dur = resolveDurationMs(e);
       const durFmt = dur !== null ? fmtDuration(dur) : '';
+      const livePrefix = isEn ? 'Run ' : '已跑 ';
       const durVal = liveDur
-        ? (durFmt ? `已跑 ${durFmt}` : '—')
-        : (durFmt ? `耗时 ${durFmt}` : '—');
+        ? (durFmt ? `${livePrefix}${durFmt}` : '—')
+        : (durFmt ? `${isEn ? 'Took ' : '耗时 '}${durFmt}` : '—');
       const durCls = liveDur ? (waiting ? ' wait' : ' live') : '';
       const durTip = buildDurationTooltip(e);
-      const liveAttrs = liveDur ? ` data-live-dur-key="${esc(e.key)}" data-live-dur-prefix="已跑 "` : '';
+      const liveAttrs = liveDur ? ` data-live-dur-key="${esc(e.key)}" data-live-dur-prefix="${esc(livePrefix)}"` : '';
 
       let durSub = '';
       if (
@@ -5973,9 +6446,9 @@
         e.lastTurnDurationMs >= 0 &&
         (dur === null || Math.abs(dur - e.lastTurnDurationMs) >= 1000)
       ) {
-        durSub = `单轮 ${fmtDuration(e.lastTurnDurationMs)}`;
+        durSub = isEn ? `Turn ${fmtDuration(e.lastTurnDurationMs)}` : `单轮 ${fmtDuration(e.lastTurnDurationMs)}`;
       } else if (!isHumanE2E && e.isDispatchedWorker) {
-        durSub = '独立计时';
+        durSub = isEn ? 'Independent' : '独立计时';
       }
 
       const ctxV = resolveContextBarVisual(e);
@@ -5983,34 +6456,34 @@
       const overRed = typeof e.contextTokens === 'number' && e.contextTokens >= CTX_REDLINE_TOKENS;
       const ctxSub =
         typeof e.contextPercent === 'number' && isFinite(e.contextPercent) && !e.justCompacted && ctxV.cls !== 'empty'
-          ? `占窗口 ${e.contextPercent}%`
+          ? (isEn ? `${e.contextPercent}% window` : `占窗口 ${e.contextPercent}%`)
           : '';
 
       const turnN = typeof e.turnCount === 'number' && e.turnCount > 0 ? e.turnCount : 0;
-      const turnVal = turnN > 0 ? `${turnN} 轮` : '—';
+      const turnVal = turnN > 0 ? (isEn ? `${turnN} ${turnN === 1 ? 'turn' : 'turns'}` : `${turnN} 轮`) : '—';
       const st = resolveStartAt(e);
       const doneAt = resolveCompletedAt(e);
       let turnSub = '';
       if (liveDur || working || waiting) {
-        if (st) turnSub = `${fmtClockShort(st)} ${isHumanE2E ? '发起' : '开始'}`;
+        if (st) turnSub = isEn ? `${fmtClockShort(st)} ${isHumanE2E ? 'sent' : 'start'}` : `${fmtClockShort(st)} ${isHumanE2E ? '发起' : '开始'}`;
       } else if (doneAt) {
-        turnSub = `${fmtClockShort(doneAt)} 完成`;
+        turnSub = isEn ? `${fmtClockShort(doneAt)} done` : `${fmtClockShort(doneAt)} 完成`;
       }
 
       const row1Html = `
         <div class="detail-stats detail-stats-primary">
           <div class="detail-stat"${includeTitles ? ` title="${esc(durTip)}"` : ''}>
-            <span class="detail-stat-label">本次耗时</span>
+            <span class="detail-stat-label">${isEn ? 'Duration' : '本次耗时'}</span>
             <span class="detail-stat-val${durCls}"${liveAttrs}>${esc(durVal)}</span>
             ${durSub ? `<span class="detail-stat-sub">${esc(durSub)}</span>` : ''}
           </div>
           <div class="detail-stat"${includeTitles ? ` title="${esc(ctxV.tip)}"` : ''}>
-            <span class="detail-stat-label">上下文${overRed ? '<em class="detail-stat-flag">超红线</em>' : ''}</span>
+            <span class="detail-stat-label">${isEn ? 'Context' : '上下文'}${overRed ? `<em class="detail-stat-flag">${isEn ? 'Over' : '超红线'}</em>` : ''}</span>
             <span class="detail-stat-val${ctxV.cls && ctxV.cls !== 'empty' ? ` ${ctxV.cls}` : ''}">${esc(ctxVal)}</span>
             ${ctxSub ? `<span class="detail-stat-sub">${esc(ctxSub)}</span>` : ''}
           </div>
           <div class="detail-stat">
-            <span class="detail-stat-label">轮次</span>
+            <span class="detail-stat-label">${isEn ? 'Turns' : '轮次'}</span>
             <span class="detail-stat-val">${esc(turnVal)}</span>
             ${turnSub ? `<span class="detail-stat-sub">${esc(turnSub)}</span>` : ''}
           </div>
@@ -6025,21 +6498,25 @@
         const isSessionScope = e.turnTokenScope === 'session';
         const tokTip = buildTokenUsageTooltip(e);
 
-        const turnTokLabel = isSessionScope ? '本任务消耗' : '本轮消耗';
+        const turnTokLabel = isEn
+          ? (isSessionScope ? 'Task tokens' : 'Turn tokens')
+          : (isSessionScope ? '本任务消耗' : '本轮消耗');
         const turnTokVal = hasTurnTok ? fmtTokens(e.turnTotalTokens) : '—';
         const turnTokSub = hasTurnTok
-          ? `入${fmtTokOrZero(e.turnInputTokens)}·出${fmtTokOrZero(e.turnOutputTokens)}`
-          : '待首轮响应';
+          ? (isEn
+            ? `In ${fmtTokOrZero(e.turnInputTokens)}·Out ${fmtTokOrZero(e.turnOutputTokens)}`
+            : `入${fmtTokOrZero(e.turnInputTokens)}·出${fmtTokOrZero(e.turnOutputTokens)}`)
+          : (isEn ? 'Pending' : '待首轮响应');
 
         const hasTurnHit = hasTurnTok && typeof e.turnCacheHitRate === 'number' && isFinite(e.turnCacheHitRate);
         const hitVal = hasTurnHit ? `${e.turnCacheHitRate}%` : '—';
         const hitCls =
           hasTurnHit && e.turnCacheHitRate < 40 && e.turnTotalTokens >= 10000 ? ' hit-low' : '';
-        const hitSub = hasTurnTok ? `命中读 ${fmtTokOrZero(e.turnCacheReadTokens)}` : '';
+        const hitSub = hasTurnTok ? (isEn ? `Hit ${fmtTokOrZero(e.turnCacheReadTokens)}` : `命中读 ${fmtTokOrZero(e.turnCacheReadTokens)}`) : '';
 
         const sessTokVal = hasSessTok ? fmtTokens(e.sessionTotalTokens) : '—';
         const hasSessHit = hasSessTok && typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate);
-        const sessTokSub = hasSessHit ? `总命中 ${e.sessionCacheHitRate}%` : '';
+        const sessTokSub = hasSessHit ? (isEn ? `Hit ${e.sessionCacheHitRate}%` : `总命中 ${e.sessionCacheHitRate}%`) : '';
 
         row2Html = `
           <div class="detail-stats detail-stats-tokens"${includeTitles ? ` title="${esc(tokTip)}"` : ''}>
@@ -6049,12 +6526,12 @@
               ${turnTokSub ? `<span class="detail-stat-sub">${esc(turnTokSub)}</span>` : ''}
             </div>
             <div class="detail-stat">
-              <span class="detail-stat-label">缓存命中</span>
+              <span class="detail-stat-label">${isEn ? 'Cache hit' : '缓存命中'}</span>
               <span class="detail-stat-val${hitCls}">${esc(hitVal)}</span>
               ${hitSub ? `<span class="detail-stat-sub">${esc(hitSub)}</span>` : ''}
             </div>
             <div class="detail-stat">
-              <span class="detail-stat-label">会话累计</span>
+              <span class="detail-stat-label">${isEn ? 'Session total' : '会话累计'}</span>
               <span class="detail-stat-val">${esc(sessTokVal)}</span>
               ${sessTokSub ? `<span class="detail-stat-sub">${esc(sessTokSub)}</span>` : ''}
             </div>
@@ -6066,11 +6543,14 @@
     }
 
     function buildEntryDetailHtml(e, mode = 'side') {
+      const isEn = isEnUi();
       const isHoverMode = mode === 'hover';
       const isWorker = Boolean(e.isDispatchedWorker || !e.isBot);
       const kindText = isWorker
         ? 'Worker'
-        : (e.isHome ? '主会话' : (e.delegatedFrom ? '子 Bot' : (e.delegatedFromSessionId ? '同 Bot 子会话' : '子会话')));
+        : isEn
+          ? (e.isHome ? 'Home' : (e.delegatedFrom ? 'Sub-Bot' : (e.delegatedFromSessionId ? 'Same-Bot Sub' : 'Sub-chat')))
+          : (e.isHome ? '主会话' : (e.delegatedFrom ? '子 Bot' : (e.delegatedFromSessionId ? '同 Bot 子会话' : '子会话')));
       const doneAt = resolveCompletedAt(e);
       const headTimeText = isActivelyWorking(e) || isWaitingParent(e) ? '' : fmtRelative(doneAt || e.updatedAt);
       const actorName = workerDisplayName(e);
@@ -6158,12 +6638,13 @@
       }
       syncWidePreviewHighlight();
 
+      const isEn = isEnUi();
       if (!targetKey || !hoverEntryMap.has(targetKey)) {
         const emptyHtml = `
           <div class="side-inspector-bar">
-            <span class="side-inspector-label">任务详情</span>
+            <span class="side-inspector-label">${isEn ? 'Task Details' : '任务详情'}</span>
           </div>
-          <div class="side-inspector-empty">鼠标移入左侧任意卡片，此处实时展示任务详情、耗时与子任务链路。</div>
+          <div class="side-inspector-empty">${isEn ? 'Hover any card on the left to inspect timing, telemetry, and subtasks.' : '鼠标移入左侧任意卡片，此处实时展示任务详情、耗时与子任务链路。'}</div>
         `;
         if (state.lastWideHtml !== emptyHtml) {
           state.lastWideHtml = emptyHtml;
@@ -6175,11 +6656,11 @@
       const rootEntry = hoverEntryMap.get(targetKey);
       applyDetailCardStateClass(panelEl, rootEntry);
       const pinSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
-      const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${state.widePinned ? '已固定当前详情，点击恢复跟随悬停' : '固定当前详情，避免移动鼠标时切换'}">${pinSvg}${state.widePinned ? '已固定' : '固定'}</button>`;
-      const openBtn = `<button type="button" class="mini-btn cta" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" data-dispatched="${rootEntry.isDispatchedWorker ? '1' : '0'}" title="直接跳转到该会话">打开会话 →</button>`;
+      const pinBtn = `<button type="button" class="mini-btn${state.widePinned ? ' primary' : ''}" data-action="toggleWidePin" title="${isEn ? (state.widePinned ? 'Pinned — click to resume hover follow' : 'Pin current details while moving mouse') : (state.widePinned ? '已固定当前详情，点击恢复跟随悬停' : '固定当前详情，避免移动鼠标时切换')}">${pinSvg}${isEn ? (state.widePinned ? 'Pinned' : 'Pin') : (state.widePinned ? '已固定' : '固定')}</button>`;
+      const openBtn = `<button type="button" class="mini-btn cta" data-action="focus" data-key="${esc(rootEntry.key)}" data-ws="${esc(rootEntry.workspaceId || '')}" data-term="${esc(rootEntry.terminalId || '')}" data-sid="${esc(rootEntry.sessionId || '')}" data-bot="${esc(rootEntry.botName || '')}" data-dispatched="${rootEntry.isDispatchedWorker ? '1' : '0'}" title="${isEn ? 'Jump directly to this chat' : '直接跳转到该会话'}">${isEn ? 'Open Chat →' : '打开会话 →'}</button>`;
       const nextHtml = `
         <div class="side-inspector-bar">
-          <span class="side-inspector-label">任务详情</span>
+          <span class="side-inspector-label">${isEn ? 'Task Details' : '任务详情'}</span>
           <div class="side-inspector-ops">
             ${pinBtn}
             ${openBtn}
@@ -6237,7 +6718,7 @@
     });
 
     // Conditional post-focus panel visibility guard:
-    // Reopens Bot Radar ONLY when Orca hides/closes the right sidebar during a panel-initiated jump,
+    // Reopens Bot Deck ONLY when Orca hides/closes the right sidebar during a panel-initiated jump,
     // avoiding redundant `orca plugin open` calls (zero flicker) when the panel stays visible.
     let pendingFocusReopenUntil = 0;
     let focusReopenSent = false;
@@ -6344,22 +6825,38 @@
         if (res?.snapshot) state.snapshot = res.snapshot;
         state.batchProgress = { running: false, current: 0, total: 0, title: '' };
         render();
+        const isEn = isEnUi();
         if (res?.permissionError) {
-          showToast('需要 macOS 辅助功能权限才能关闭独立工作区标签：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
+          showToast(isEn
+            ? 'macOS Accessibility permission required to close standalone workspace tabs: enable Orca in System Settings → Privacy & Security → Accessibility and retry'
+            : '需要 macOS 辅助功能权限才能关闭独立工作区标签：请在「系统设置 → 隐私与安全性 → 辅助功能」勾选 Orca 后重试');
         } else {
           const closedN = (res?.closedTabs || 0) + (res?.closedChats || 0);
           const resetN = res?.resetHomesCount || 0;
           const summaryParts = [];
-          if (closedN > 0) summaryParts.push(`关闭 ${closedN} 条支线/Worker`);
-          if (resetN > 0) summaryParts.push(`清空 ${resetN} 个主会话`);
-          const mainMsg = summaryParts.length > 0 ? summaryParts.join('，') : '共处理 0 条';
-          const extras = [];
-          if ((res?.manualSkippedCount || 0) > 0) extras.push(`${res.manualSkippedCount} 条多标签工作区需手动关`);
-          if ((res?.failedCount || 0) > 0) {
-            extras.push(res?.lastErrorSummary ? `${res.failedCount} 条未处理（${res.lastErrorSummary}）` : `${res.failedCount} 条未处理`);
+          if (isEn) {
+            if (closedN > 0) summaryParts.push(`closed ${closedN} sub-chat${closedN === 1 ? '' : 's'}/Workers`);
+            if (resetN > 0) summaryParts.push(`reset ${resetN} Home chat${resetN === 1 ? '' : 's'}`);
+            const mainMsg = summaryParts.length > 0 ? summaryParts.join(', ') : '0 items processed';
+            const extras = [];
+            if ((res?.manualSkippedCount || 0) > 0) extras.push(`${res.manualSkippedCount} multi-tab workspace(s) need manual close`);
+            if ((res?.failedCount || 0) > 0) {
+              extras.push(res?.lastErrorSummary ? `${res.failedCount} skipped (${res.lastErrorSummary})` : `${res.failedCount} skipped`);
+            }
+            const extraStr = extras.length > 0 ? `; ${extras.join('; ')}` : '';
+            showToast(res?.cancelled ? `Stopped: ${mainMsg}${extraStr}` : `Batch cleanup done: ${mainMsg}${extraStr}`);
+          } else {
+            if (closedN > 0) summaryParts.push(`关闭 ${closedN} 条支线/Worker`);
+            if (resetN > 0) summaryParts.push(`清空 ${resetN} 个主会话`);
+            const mainMsg = summaryParts.length > 0 ? summaryParts.join('，') : '共处理 0 条';
+            const extras = [];
+            if ((res?.manualSkippedCount || 0) > 0) extras.push(`${res.manualSkippedCount} 条多标签工作区需手动关`);
+            if ((res?.failedCount || 0) > 0) {
+              extras.push(res?.lastErrorSummary ? `${res.failedCount} 条未处理（${res.lastErrorSummary}）` : `${res.failedCount} 条未处理`);
+            }
+            const extraStr = extras.length > 0 ? `；${extras.join('；')}` : '';
+            showToast(res?.cancelled ? `已中止：本次${mainMsg}${extraStr}` : `批量清理完成：${mainMsg}${extraStr}`);
           }
-          const extraStr = extras.length > 0 ? `；${extras.join('；')}` : '';
-          showToast(res?.cancelled ? `已中止：本次${mainMsg}${extraStr}` : `批量清理完成：${mainMsg}${extraStr}`);
         }
       });
     }

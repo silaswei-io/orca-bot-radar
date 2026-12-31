@@ -1,7 +1,7 @@
 {
   "name": "orca-bot-radar",
-  "version": "2.17.14",
-  "description": "Bot Radar — Cross-platform Orca multi-Bot task radar: Home/Sub scopes, parent-child M/N progress aggregation, 250k context & 6-tile Token cache monitoring, scheduled wait countdowns, and safe batch cleanup.",
+  "version": "2.18.0",
+  "description": "Bot 任务台 · Bot Deck — Multi-Bot task deck for Orca with Home/Sub scopes, M/N subtask progress, 250k context & 6-tile Token cache telemetry, scheduled wait countdowns, safe batch cleanup, and full zh/en i18n.",
   "private": true,
   "type": "module",
   "license": "MIT",

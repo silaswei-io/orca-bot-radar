@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
   "id": "bot-radar",
-  "name": "Bot Radar",
-  "version": "2.17.14",
-  "description": "Bot Radar：跨平台 Orca 多 Bot 实时任务雷达——主/子会话分离与互斥状态分段、父子层级 M/N 进度聚合、250k 上下文红线与 6 格 Token 缓存命中监测、定时等待倒计时、异常一键重试与安全批量清理。",
+  "name": "Bot 任务台 · Bot Deck",
+  "version": "2.18.0",
+  "description": "Orca 多 Bot 任务调度台：主/子会话分离、M/N 子任务进度、250k 上下文与 Token 缓存监测、定时等待倒计时与安全批量清理。| Multi-Bot task deck for Orca with Home/Sub scopes, M/N subtask progress, 250k context & Token cache telemetry, scheduled wait countdowns, and safe batch cleanup.",
   "author": {
     "name": "silaswei"
   },
@@ -11,23 +11,23 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Bot Radar 16:10 商店封面：原生实机极简质感，展示多 Bot 主/子会话分离、M/N 进行中进度条、青绿定时等待与展开态 6 格 Token 缓存命中图卡"
+    "alt": "Bot 任务台 · Bot Deck cover: Home/Sub scopes, M/N subtask progress, scheduled waits, and 6-tile Token cache telemetry"
   },
   "screenshots": [
     {
       "path": "assets/screenshot-light.png",
-      "alt": "Bot Radar 浅色实机界面全景：主/子会话分离、互斥状态分段、等待回流与 M/N 进行中子任务条、青绿定时等待倒计时与 250k 上下文红线",
-      "caption": "原生浅色实机主览 · 主/子会话分离 · 等待回流 M/N 进度与青绿定时等待"
+      "alt": "Bot 任务台 · Bot Deck light overview: Home/Sub scopes, status filters, M/N subtask progress, scheduled waits, and 250k redline",
+      "caption": "浅色实机主览 · Light Overview"
     },
     {
       "path": "assets/screenshot-detail.png",
-      "alt": "Bot Radar 实机展开态与状态治理视图：6 格耗时与 Token 缓存命中图卡、平铺子任务链路、吸底操作栏与定时等待预计触发倒计时",
-      "caption": "实机原地展开详情 · 6 格 Token 与缓存命中 · 平铺链路与定时触发倒计时"
+      "alt": "Bot 任务台 · Bot Deck inline expanded detail: 6-tile Token cache telemetry, flat subtask hierarchy, and trigger countdown",
+      "caption": "原地展开详情与 6 格指标 · Inline Detail & Telemetry"
     },
     {
       "path": "assets/screenshot-dark-wide.png",
-      "alt": "Bot Radar 暗黑模式宽屏 Master-Detail 双栏实机界面：左侧多状态会话列表与右侧实时同步详情面板",
-      "caption": "暗黑模式宽屏双栏 · Master-Detail 实时联动与右侧详情固定"
+      "alt": "Bot 任务台 · Bot Deck dark wide Master-Detail dual-pane view with live synchronized inspector",
+      "caption": "暗黑模式宽屏双栏 · Dark Wide Master-Detail"
     }
   ],
   "execution": "trusted-worker",
@@ -48,7 +48,7 @@
     "panels": [
       {
         "id": "radar",
-        "title": "Bot Radar",
+        "title": "Bot 任务台",
         "icon": {
           "path": "M20.86 13.56A9 9 0 1 1 14.48 3.35M16.72 12.84A4.8 4.8 0 1 1 13.34 7.39M12 12L18.36 5.64M12.9 12A0.9 0.9 0 1 0 11.1 12A0.9 0.9 0 1 0 12.9 12M19.9 9.4A0.8 0.8 0 1 0 18.3 9.4A0.8 0.8 0 1 0 19.9 9.4"
         },
@@ -63,7 +63,7 @@
         "text": "扫描中...",
         "icon": "activity",
         "tone": "neutral",
-        "tooltip": "Bot Radar：点击立即刷新状态",
+        "tooltip": "Bot 任务台：点击立即刷新状态",
         "command": "botRadar.refresh"
       }
     ],
@@ -76,50 +76,58 @@
     "commands": [
       {
         "id": "botRadar.refresh",
-        "title": "Bot Radar: 立即刷新全部 Bot 与任务",
+        "title": "Bot 任务台: 立即刷新全部 Bot 与任务",
         "when": "global"
       },
       {
         "id": "botRadar.focusNextNeedsYou",
-        "title": "Bot Radar: 跳转到下一个待确认对话",
+        "title": "Bot 任务台: 跳转到下一个待确认对话",
         "when": "global"
       },
       {
         "id": "botRadar.toggleNotify",
-        "title": "Bot Radar: 开关桌面通知",
+        "title": "Bot 任务台: 开关桌面通知",
         "when": "global"
       },
       {
         "id": "botRadar.clearRead",
-        "title": "Bot Radar: 归档全部已完成对话",
+        "title": "Bot 任务台: 关闭全部已完成对话",
         "when": "global"
       }
     ],
     "settings": [
       {
+        "key": "language",
+        "title": "界面语言 / Language",
+        "description": "自动跟随 Orca 界面语言，或手动固定为简体中文 / English。",
+        "type": "string",
+        "enum": ["auto", "zh", "en"],
+        "default": "auto"
+      },
+      {
         "key": "notifyOnNeedsYou",
-        "title": "待确认时推送桌面通知",
+        "title": "待确认时推送桌面通知 / Notify on Needs You",
         "description": "当有 Bot 或 Agent 停下来等待你确认/审批时，立即推送桌面通知。",
         "type": "boolean",
         "default": false
       },
       {
         "key": "notifyOnDone",
-        "title": "任务完成时推送桌面通知",
+        "title": "任务完成时推送桌面通知 / Notify on Done",
         "description": "当正在干活的 Bot 或 Agent 完成任务时，推送带回复摘要的桌面通知。",
         "type": "boolean",
         "default": false
       },
       {
         "key": "onlyBotsDefault",
-        "title": "默认仅显示 Bot（隐藏普通工作区）",
+        "title": "默认仅显示 Bot / Only Show Bots",
         "description": "开启后面板默认只展示 Orca Bot，隐藏普通非 Bot 工作区。",
         "type": "boolean",
         "default": false
       },
       {
         "key": "pollIntervalSeconds",
-        "title": "后台同步间隔（秒）",
+        "title": "后台同步间隔（秒）/ Poll Interval (sec)",
         "description": "除了实时事件推送外，定时补充同步已打开对话与最新摘要的间隔。",
         "type": "number",
         "default": 3,
@@ -128,14 +136,14 @@
       },
       {
         "key": "orcaCliPath",
-        "title": "Orca CLI 路径（可选）",
+        "title": "Orca CLI 路径（可选）/ Orca CLI Path",
         "description": "留空自动探测 /Applications/Orca.app/Contents/Resources/bin/orca 或 PATH 中的 orca。",
         "type": "string",
         "default": ""
       },
       {
         "key": "contextWarnTokens",
-        "title": "上下文关注阈值（tokens）",
+        "title": "上下文关注阈值（tokens）/ Context Warn Threshold",
         "description": "达到该值（或小窗口模型占比 ≥45%）时，上下文大小标签高亮为蓝色提醒。",
         "type": "number",
         "default": 90000,
@@ -144,7 +152,7 @@
       },
       {
         "key": "contextHighTokens",
-        "title": "上下文偏高阈值（tokens）",
+        "title": "上下文偏高阈值（tokens）/ Context High Threshold",
         "description": "达到该值（或小窗口模型占比 ≥65%）时，上下文大小标签高亮为橙色预警并在折叠的 Bot 组头显示。",
         "type": "number",
         "default": 160000,
