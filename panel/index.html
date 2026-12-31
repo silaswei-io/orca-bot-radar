@@ -2637,7 +2637,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.9</span>
+            <span id="setCurrentVer">v2.16.10</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3709,7 +3709,7 @@
             <div class="item-top">
               <div class="item-title-wrap">
                 ${workerIconHtml}
-                <span class="item-title" data-hover-part="text">${esc(displayTitle)}</span>
+                <span class="item-title">${esc(displayTitle)}</span>
               </div>
               <span class="status-chip ${esc(badgeClassFor(e))}"${statusHoverAttr}><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
             </div>
@@ -4545,7 +4545,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.9';
+      const curVer = u?.currentVersion || snap?.version || '2.16.10';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5523,7 +5523,7 @@
       `;
     }
 
-    function buildHoverHierarchyHtml(rootEntry) {
+    function buildHoverHierarchyHtml(rootEntry, includeTitles = true) {
       const allRows = collectHoverTreeRows(rootEntry);
       // Exclude depth===0 (rootEntry itself is already displayed as the detail header — don't repeat it!)
       const rows = allRows.filter((r) => r.depth > 0);
@@ -5573,7 +5573,7 @@
         );
         const ctxV = hasCtx ? resolveContextBarVisual(node) : null;
         const ctxHtml = ctxV
-          ? `<span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}" title="${esc(ctxV.tip)}">${esc(ctxV.label)}</span>`
+          ? `<span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}"${includeTitles ? ` title="${esc(ctxV.tip)}"` : ''}>${esc(ctxV.label)}</span>`
           : '';
         const metaStateCls = isInt
           ? ' interrupted'
@@ -5593,7 +5593,7 @@
             <div class="hover-tree-row1">
               <div class="hover-tree-left">
                 ${depth > 1 ? '<span class="hover-tree-branch">└</span>' : ''}
-                <span class="hover-tree-name" title="${esc(workerDisplayName(node))}">${esc(workerDisplayName(node))}</span>
+                <span class="hover-tree-name"${includeTitles ? ` title="${esc(workerDisplayName(node))}"` : ''}>${esc(workerDisplayName(node))}</span>
               </div>
               <div class="hover-tree-right">
                 <span class="status-chip ${esc(badgeClassFor(node))}"><span class="${dotClassFor(node)}"></span>${esc(bucketLabel(node.bucket, node.rawState, node.waitingOnChildren, node.itemStatus, node))}</span>
@@ -5749,7 +5749,7 @@
       return meta.length ? `<div class="detail-foot">${meta.join('<span class="detail-foot-sep">·</span>')}</div>` : '';
     }
 
-    function buildDetailStatsHtml(e) {
+    function buildDetailStatsHtml(e, includeTitles = true) {
       const working = isActivelyWorking(e);
       const waiting = isWaitingParent(e);
       const liveDur = isLiveDurationEntry(e);
@@ -5797,12 +5797,12 @@
 
       const row1Html = `
         <div class="detail-stats detail-stats-primary">
-          <div class="detail-stat" title="${esc(durTip)}">
+          <div class="detail-stat"${includeTitles ? ` title="${esc(durTip)}"` : ''}>
             <span class="detail-stat-label">本次耗时</span>
             <span class="detail-stat-val${durCls}"${liveAttrs}>${esc(durVal)}</span>
             ${durSub ? `<span class="detail-stat-sub">${esc(durSub)}</span>` : ''}
           </div>
-          <div class="detail-stat" title="${esc(ctxV.tip)}">
+          <div class="detail-stat"${includeTitles ? ` title="${esc(ctxV.tip)}"` : ''}>
             <span class="detail-stat-label">上下文${overRed ? '<em class="detail-stat-flag">超红线</em>' : ''}</span>
             <span class="detail-stat-val${ctxV.cls && ctxV.cls !== 'empty' ? ` ${ctxV.cls}` : ''}">${esc(ctxVal)}</span>
             ${ctxSub ? `<span class="detail-stat-sub">${esc(ctxSub)}</span>` : ''}
@@ -5840,7 +5840,7 @@
         const sessTokSub = hasSessHit ? `总命中 ${e.sessionCacheHitRate}%` : '';
 
         row2Html = `
-          <div class="detail-stats detail-stats-tokens" title="${esc(tokTip)}">
+          <div class="detail-stats detail-stats-tokens"${includeTitles ? ` title="${esc(tokTip)}"` : ''}>
             <div class="detail-stat">
               <span class="detail-stat-label">${turnTokLabel}</span>
               <span class="detail-stat-val">${esc(turnTokVal)}</span>
@@ -5914,7 +5914,7 @@
 
     function buildMetricsHoverHtml(e) {
       if (!e) return '';
-      const statsHtml = buildDetailStatsHtml(e);
+      const statsHtml = buildDetailStatsHtml(e, false);
       const timingHtml = buildDetailTimingLineHtml(e, true);
       const footHtml = buildHoverMetaHtml(e, true);
       return `${statsHtml}${timingHtml}${footHtml}`;
@@ -5923,10 +5923,17 @@
     function buildHoverPopoverPartHtml(e, part) {
       if (!e || !part) return '';
       if (part === 'metrics') return buildMetricsHoverHtml(e);
-      if (part === 'subtasks') return buildHoverHierarchyHtml(e);
+      if (part === 'subtasks') return buildHoverHierarchyHtml(e, false);
       if (part === 'status') return buildStatusHoverDetailHtml(e);
       if (part === 'text') return buildFulltextHoverHtml(e);
       return '';
+    }
+
+    function stripHoverCardNativeTitles() {
+      if (!hoverCardEl || typeof hoverCardEl.querySelectorAll !== 'function') return;
+      hoverCardEl.querySelectorAll('[title]').forEach((el) => {
+        if (typeof el.removeAttribute === 'function') el.removeAttribute('title');
+      });
     }
 
     function buildHoverPopoverHtml(e, part = 'metrics') {
@@ -5956,12 +5963,14 @@
       return false;
     }
 
-    function isCardTextTruncated(cardEl, triggerEl) {
+    function isCardMsgTruncated(cardEl, triggerEl) {
+      if (triggerEl && triggerEl.classList && (!triggerEl.classList.contains('item-msg') || triggerEl.classList.contains('placeholder'))) {
+        return false;
+      }
       if (isElementTextOverflowing(triggerEl)) return true;
       if (cardEl && typeof cardEl.querySelector === 'function') {
-        const titleEl = cardEl.querySelector('.item-title');
         const msgEl = cardEl.querySelector('.item-msg:not(.placeholder)');
-        if (isElementTextOverflowing(titleEl) || isElementTextOverflowing(msgEl)) return true;
+        if (isElementTextOverflowing(msgEl)) return true;
       }
       return false;
     }
@@ -5971,7 +5980,7 @@
       if (part === 'metrics') return true;
       if (part === 'subtasks') return (hoverTreeChildrenMap.get(e.key) || []).length > 0;
       if (part === 'status') return hasStatusHoverDetail(e);
-      if (part === 'text') return isCardTextTruncated(cardEl, triggerEl) && Boolean(buildFulltextHoverHtml(e));
+      if (part === 'text') return isCardMsgTruncated(cardEl, triggerEl) && Boolean(buildFulltextHoverHtml(e));
       return false;
     }
 
@@ -6013,6 +6022,7 @@
       }
       if (hoverCardEl.innerHTML !== nextHtml) {
         hoverCardEl.innerHTML = nextHtml;
+        stripHoverCardNativeTitles();
         if (hoverAnchorEl && hoverAnchorEl.isConnected) {
           const ok = positionHoverCard(hoverAnchorEl);
           if (!ok) {
@@ -6043,6 +6053,7 @@
       applyDetailCardStateClass(hoverCardEl, entry);
       hoverCardEl.setAttribute('data-hover-part', part);
       hoverCardEl.innerHTML = nextHtml;
+      stripHoverCardNativeTitles();
       const fits = positionHoverCard(anchor);
       if (!fits) {
         hideHoverCard();

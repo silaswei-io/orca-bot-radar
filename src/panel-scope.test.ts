@@ -399,7 +399,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.9',
+    version: '2.16.10',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,10 +657,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.9', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.9');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.9';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.9</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.10', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.10');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.10';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.10</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -1768,7 +1768,7 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
   assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
 });
 
-test('Hover Popover v2.16.9 component-scoped split contract & 500ms anti-regression guard: all 4 popovers stay open on hover (pointer-events: auto), browse vs action feedback, 500ms open & 220/180ms hide debounce, trigger-aligned SVG beak, zero native title collisions', () => {
+test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regression guard: all 4 popovers stay open on hover (pointer-events: auto), title does NOT trigger hover (content .item-msg only), browse vs action feedback, 500ms open & 220/180ms hide debounce, trigger-aligned SVG beak, zero native title collisions', () => {
   // 0. Hover delay anti-regression constants (500ms open, 220ms list leave, 180ms card leave — NEVER shorten or 0ms-switch!)
   assert.match(PANEL_HTML, /const HOVER_OPEN_DELAY_MS = 500;/);
   assert.match(PANEL_HTML, /const HOVER_HIDE_LIST_LEAVE_MS = 220;/);
@@ -1931,11 +1931,12 @@ test('Hover Popover v2.16.9 component-scoped split contract & 500ms anti-regress
     entries: [parentEntry, childEntry, waitEntry, staleEntry, interruptedEntry, needsEntry],
   });
 
-  // 4. Outer card markup has component triggers AND zero native title="..." collisions on trigger components
+  // 4. Outer card markup has component triggers (ONLY .metric-ctx, .card-subbar, specialized .status-chip, .item-msg; NEVER .item-title) AND zero native title="..." collisions
   const parentHtml: string = h.api.renderChatItem(parentEntry, false, null, [childEntry]);
   assert.match(parentHtml, /class="metric-ctx" data-hover-part="metrics">/);
   assert.match(parentHtml, /class="card-subbar live" data-hover-part="subtasks"/);
-  assert.match(parentHtml, /class="item-title" data-hover-part="text">/);
+  assert.match(parentHtml, /class="item-title">/);
+  assert.doesNotMatch(parentHtml, /class="item-title"[^>]*data-hover-part/);
   assert.match(parentHtml, /class="item-msg" data-hover-part="text">/);
   // Regular working status has NO data-hover-part="status"
   assert.doesNotMatch(parentHtml, /status-chip[^>]*data-hover-part="status"/);
@@ -1996,7 +1997,7 @@ test('Hover Popover v2.16.9 component-scoped split contract & 500ms anti-regress
   assert.match(hoverEl.innerHTML, />1\.8M<\/span>/);
   assert.match(hoverEl.innerHTML, />缓存命中<\/span>/);
   assert.match(hoverEl.innerHTML, />90%<\/span>/);
-  assert.doesNotMatch(hoverEl.innerHTML, /hover-tree|detail-head|<filter|<mask/);
+  assert.doesNotMatch(hoverEl.innerHTML, /hover-tree|detail-head|<filter|<mask|\btitle=/);
 
   // (b2) Moving pointer into metrics popover MUST keep it open (never vanish on hover!), and leaving hides after 180ms
   h.api.handleOuterCardHover({ target: cardEl, clientX: 250, clientY: 145 }); // stepped across card padding -> scheduled hide
@@ -2031,7 +2032,7 @@ test('Hover Popover v2.16.9 component-scoped split contract & 500ms anti-regress
   assert.match(hoverEl.innerHTML, /class="hover-tree"/);
   assert.match(hoverEl.innerHTML, /分体悬浮窗样式精修/);
   assert.match(hoverEl.innerHTML, /data-action="focus"/);
-  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|会话累计|缓存命中/);
+  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|会话累计|缓存命中|\btitle=/);
 
   // (c2) Cross-card hover switch & leave debounce delays (500ms open, 220ms list leave, 180ms hoverCard leave)
   const crossWaitChip = new MockElement('', 'SPAN', 'status-chip', { 'data-hover-part': 'status' });
@@ -2073,36 +2074,70 @@ test('Hover Popover v2.16.9 component-scoped split contract & 500ms anti-regress
   assert.equal(hoverEl.getAttribute('data-placement'), 'above');
   assert.match(hoverEl.innerHTML, /class="detail-wait-box"/);
   assert.match(hoverEl.innerHTML, /等待发版完成后回归/);
-  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|hover-tree/);
+  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|hover-tree|\btitle=/);
 
-  assert.match(h.api.buildHoverPopoverHtml(staleEntry, 'status'), /class="detail-stale-box"[\s\S]*复制恢复命令[\s\S]*run_abc[\s\S]*task_xyz/);
-  assert.match(h.api.buildHoverPopoverHtml(interruptedEntry, 'status'), /class="detail-status-box interrupted"[\s\S]*上游模型连接超时/);
-  assert.match(h.api.buildHoverPopoverHtml(needsEntry, 'status'), /class="detail-status-box needs_you"[\s\S]*请确认是否推送生产标签 v2\.16\.7/);
+  const staleHoverHtml: string = h.api.buildHoverPopoverHtml(staleEntry, 'status');
+  const intHoverHtml: string = h.api.buildHoverPopoverHtml(interruptedEntry, 'status');
+  const needsHoverHtml: string = h.api.buildHoverPopoverHtml(needsEntry, 'status');
+  assert.match(staleHoverHtml, /class="detail-stale-box"[\s\S]*复制恢复命令[\s\S]*run_abc[\s\S]*task_xyz/);
+  assert.match(intHoverHtml, /class="detail-status-box interrupted"[\s\S]*上游模型连接超时/);
+  assert.match(needsHoverHtml, /class="detail-status-box needs_you"[\s\S]*请确认是否推送生产标签 v2\.16\.7/);
+  // Strict zero-stacked-tooltip guard: NO native title="..." anywhere inside ANY of the 4 hover popover parts!
+  for (const hHtml of [
+    h.api.buildHoverPopoverHtml(parentEntry, 'metrics'),
+    h.api.buildHoverPopoverHtml(parentEntry, 'subtasks'),
+    h.api.buildHoverPopoverHtml(parentEntry, 'text'),
+    h.api.buildHoverPopoverHtml(waitEntry, 'status'),
+    staleHoverHtml,
+    intHoverHtml,
+    needsHoverHtml,
+  ]) {
+    assert.ok(hHtml.length > 0);
+    assert.doesNotMatch(hHtml, /\btitle=/, 'Hover popover MUST contain ZERO native title attributes to prevent stacked browser tooltips');
+  }
 
-  // (e) Title / summary fulltext popover: NEVER opens when NOT truncated; opens ONLY when truncated!
+  // (e) Content-only fulltext popover: hovering .item-title NEVER opens popover; hovering .item-msg opens ONLY when truncated after 500ms!
   h.api.hideHoverCard();
-  const shortTitleEl = new MockElement('', 'SPAN', 'item-title', { 'data-hover-part': 'text' });
-  shortTitleEl.parent = cardEl;
-  shortTitleEl.textContent = '短标题';
-  shortTitleEl.clientWidth = 180;
-  shortTitleEl.scrollWidth = 90;
-  h.api.handleOuterCardHover({ target: shortTitleEl, clientX: 60, clientY: 94 });
+  const titleElNoHover = new MockElement('', 'SPAN', 'item-title');
+  titleElNoHover.parent = cardEl;
+  titleElNoHover.textContent = parentEntry.title;
+  titleElNoHover.clientWidth = 140;
+  titleElNoHover.scrollWidth = 310;
+  h.pendingTimers.clear();
+  h.api.handleOuterCardHover({ target: titleElNoHover, clientX: 80, clientY: 96 });
   h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), false, 'non-truncated title MUST NOT open fulltext popover');
+  assert.equal(hoverEl.classList.contains('show'), false, 'hovering .item-title MUST NEVER open fulltext popover');
+  assert.equal(h.api.canTriggerHoverPart(parentEntry, 'text', cardEl, titleElNoHover), false, 'canTriggerHoverPart(text) MUST reject .item-title');
 
-  const truncatedTitleEl = new MockElement('', 'SPAN', 'item-title', { 'data-hover-part': 'text' });
-  truncatedTitleEl.parent = cardEl;
-  truncatedTitleEl.textContent = parentEntry.title;
-  truncatedTitleEl.clientWidth = 140;
-  truncatedTitleEl.scrollWidth = 310;
-  truncatedTitleEl.getBoundingClientRect = () => ({ top: 88, bottom: 106, left: 26, right: 166, width: 140, height: 18 });
-  h.api.handleOuterCardHover({ target: truncatedTitleEl, clientX: 80, clientY: 96 });
+  const shortMsgEl = new MockElement('', 'DIV', 'item-msg', { 'data-hover-part': 'text' });
+  shortMsgEl.parent = cardEl;
+  shortMsgEl.textContent = '已完成';
+  shortMsgEl.clientWidth = 240;
+  shortMsgEl.scrollWidth = 60;
+  h.pendingTimers.clear();
+  h.api.handleOuterCardHover({ target: shortMsgEl, clientX: 80, clientY: 112 });
   h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), true, 'truncated title MUST open fulltext popover');
+  assert.equal(hoverEl.classList.contains('show'), false, 'non-truncated .item-msg MUST NOT open fulltext popover');
+
+  const truncatedMsgEl = new MockElement('', 'DIV', 'item-msg', { 'data-hover-part': 'text' });
+  truncatedMsgEl.parent = cardEl;
+  truncatedMsgEl.textContent = parentEntry.lastMessage;
+  truncatedMsgEl.clientWidth = 220;
+  truncatedMsgEl.scrollWidth = 380;
+  truncatedMsgEl.getBoundingClientRect = () => ({ top: 106, bottom: 124, left: 26, right: 246, width: 220, height: 18 });
+  h.pendingTimers.clear();
+  h.api.handleOuterCardHover({ target: truncatedMsgEl, clientX: 120, clientY: 114 });
+  assert.equal(hoverEl.classList.contains('show'), false, 'content hover MUST wait 500ms before opening');
+  assert.ok(
+    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
+    'content hover MUST schedule 500ms timer'
+  );
+  h.flushTimers();
+  assert.equal(hoverEl.classList.contains('show'), true, 'truncated .item-msg MUST open fulltext popover after 500ms');
   assert.equal(hoverEl.getAttribute('data-hover-part'), 'text');
   assert.match(hoverEl.innerHTML, /class="detail-fulltext-title"[^>]*>超长任务标题用于验证截断后才弹出完整全文轻量悬浮窗<\/div>/);
   assert.match(hoverEl.innerHTML, /class="detail-fulltext-body"[^>]*>正在执行多组件分体悬浮窗改造并同步回归测试<\/div>/);
-  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|hover-tree/);
+  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|hover-tree|\btitle=/);
 
   // Moving pointer into fulltext popover MUST keep it open for reading/copying
   h.api.handleOuterCardHover({ target: cardEl, clientX: 80, clientY: 112 });
