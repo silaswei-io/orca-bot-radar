@@ -722,7 +722,7 @@ test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer s
   assert.equal(MANIFEST_JSON.contributes.panels[0].title, 'Bot 任务台');
   assert.equal(typeof MANIFEST_JSON.contributes.panels[0].icon?.path, 'string');
   assert.match(MANIFEST_JSON.contributes.panels[0].icon.path, /^M/);
-  assert.equal(MANIFEST_JSON.contributes.statusBarItems[0].icon, 'activity');
+  assert.equal(MANIFEST_JSON.contributes.statusBarItems[0].icon, 'layers');
   assert.equal(MANIFEST_JSON.version, '2.18.0');
   assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.18\.0';/);
   assert.match(PANEL_HTML, /<title>Bot 任务台 · Bot Deck<\/title>/);

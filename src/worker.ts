@@ -4423,7 +4423,7 @@ export default function activate(orca: OrcaWorkerApi) {
     lastStatusBarKey = sbKey;
     await orca.host.call('statusBar.update', {
       id: 'bot-radar-status',
-      icon: 'activity',
+      icon: 'layers',
       text,
       tone: 'neutral',
       tooltip,

@@ -278,7 +278,7 @@ test('v2.18.0 Brand & Manifest contract: Bot 任务台 · Bot Deck, preserved id
   assert.equal(MANIFEST.contributes.statusBarItems[0].tooltip, 'Bot 任务台：点击立即刷新状态');
   assert.equal(
     MANIFEST.contributes.panels[0].icon.path,
-    'M20.86 13.56A9 9 0 1 1 14.48 3.35M16.72 12.84A4.8 4.8 0 1 1 13.34 7.39M12 12L18.36 5.64M12.9 12A0.9 0.9 0 1 0 11.1 12A0.9 0.9 0 1 0 12.9 12M19.9 9.4A0.8 0.8 0 1 0 18.3 9.4A0.8 0.8 0 1 0 19.9 9.4'
+    'M7.5 3H16.5M5.2 6.8H18.8M5.2 10.6H18.8A2.2 2.2 0 0 1 21 12.8V18.8A2.2 2.2 0 0 1 18.8 21H5.2A2.2 2.2 0 0 1 3 18.8V12.8A2.2 2.2 0 0 1 5.2 10.6ZM7.2 15.8H12M17.05 15.8A0.45 0.45 0 1 0 16.15 15.8A0.45 0.45 0 1 0 17.05 15.8'
   );
   for (const cmd of MANIFEST.contributes.commands) {
     assert.ok(cmd.id.startsWith('botRadar.'), `Technical command ID preserved: ${cmd.id}`);
