@@ -258,9 +258,11 @@ function createPanelHarness(opts: HarnessOptions = {}) {
 
   const rpcCalls: Array<{ method: string; data: unknown }> = [];
   const winListeners = new Map<string, Array<(ev: unknown) => void>>();
+  let currentSelectionText = '';
   const windowMock: Record<string, unknown> = {
     innerWidth: 320,
     innerHeight: 720,
+    getSelection: () => ({ toString: () => currentSelectionText }),
     addEventListener: (type: string, fn: (ev: unknown) => void) => {
       const arr = winListeners.get(type) || [];
       arr.push(fn);
@@ -369,6 +371,9 @@ function createPanelHarness(opts: HarnessOptions = {}) {
     clickEl,
     flushTimers,
     pendingTimers,
+    setSelection(text: string) {
+      currentSelectionText = text;
+    },
     setSnapshot(snap: Record<string, unknown>) {
       api.getState().snapshot = snap;
       api.render();
@@ -394,7 +399,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.0',
+    version: '2.17.1',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -652,10 +657,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.0', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.0');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.0';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.0</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.1', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.1');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.1';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.1</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
   // Narrow sidebar hoverCard popup & dead hover-popover code must be 100% removed
   assert.doesNotMatch(
@@ -2061,13 +2066,15 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   assert.equal(h.rpcCalls.filter((c) => c.method === 'focus').length, 0, 'toggling detail drawer MUST NOT trigger focus');
   assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
   treeHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(treeHtml, /class="item-msg is-expanded">这是一段很长的完整回复摘要内容，外层单行被截断后，点开卡片内详情抽屉可以一次完整看完并拖选复制。<\/div>/);
   assert.match(treeHtml, /class="card-inline-drawer card-inline-detail" data-inline-drawer="detail" data-drawer-root="home:parent-multi" data-action="inlineDrawerNoop"/);
-  assert.match(treeHtml, /class="inline-detail-summary">这是一段很长的完整回复摘要内容，外层单行被截断后，点开卡片内详情抽屉可以一次完整看完并拖选复制。<\/div>/);
+  assert.doesNotMatch(treeHtml, /inline-detail-summary/);
   assert.match(treeHtml, />本次耗时<\/span>[\s\S]*data-live-dur-key="home:parent-multi"/);
   assert.match(treeHtml, />本轮消耗<\/span>[\s\S]*>48k<\/span>[\s\S]*入4\.8k·出1\.4k/);
   assert.match(treeHtml, />缓存命中<\/span>[\s\S]*>90%<\/span>[\s\S]*命中读 42k/);
   assert.match(treeHtml, />会话累计<\/span>[\s\S]*>1\.8M<\/span>[\s\S]*总命中 89%/);
-  assert.match(treeHtml, /class="detail-foot inline-detail-foot"[\s\S]*始于 [\s\S]*指令 [\s\S]*窗口 1\.0M · 17%[\s\S]*antigravity/);
+  assert.match(treeHtml, /class="detail-foot inline-detail-foot"[\s\S]*始于 [\s\S]*窗口 1\.0M[\s\S]*antigravity/);
+  assert.doesNotMatch(treeHtml, /class="detail-foot inline-detail-foot"[^>]*>[^<]*(?:指令 |· 17%)/);
   assert.doesNotMatch(treeHtml, /\btitle=/, 'expanded detail drawer MUST contain zero native title attributes');
 
   // Clicking inside the expanded drawer (e.g. selecting/copying text) hits inlineDrawerNoop and NEVER triggers focus
@@ -2076,10 +2083,10 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
     'data-action': 'inlineDrawerNoop',
   });
   drawerEl.parent = cardBody;
-  const summaryNode = new MockElement('', 'DIV', 'inline-detail-summary');
-  summaryNode.parent = drawerEl;
+  const statNode = new MockElement('', 'DIV', 'detail-stat-val');
+  statNode.parent = drawerEl;
   h.rpcCalls.length = 0;
-  await h.clickEl(summaryNode);
+  await h.clickEl(statNode);
   assert.equal(h.rpcCalls.length, 0, 'clicking inside inline detail drawer MUST NOT trigger focus');
 
   // 5. Click multi-subtask bar -> expands inline subtask tree simultaneously (dual-expanded state!) without triggering parent focus
@@ -2302,4 +2309,201 @@ test('Outer card single-context meta row with fallback 详情 ▾: Bot name + Co
     assert.match(metaMatch[1], /class="metric-ctx metric-ctx-btn is-fallback"[^>]*><span class="metric-k">详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
     assert.doesNotMatch(metaMatch[1], /ctx-num|上下文|0k|NaN|undefined|\btitle=/);
   }
+});
+
+test('v2.17.1 Inline detail deduplication: single in-place expanded .item-msg, selection-safe focus guard, and zero duplicate % or clock in footer', async () => {
+  // 1. CSS contract: .item-msg.is-expanded cancels truncation with user-select: text; .inline-detail-summary is fully gone
+  assert.match(
+    PANEL_HTML,
+    /\.item-msg\.is-expanded\s*\{[^}]*height:\s*auto;[^}]*white-space:\s*pre-wrap;[^}]*overflow:\s*visible;[^}]*user-select:\s*text;/s
+  );
+  assert.doesNotMatch(PANEL_HTML, /\.inline-detail-summary\b/);
+
+  // Use deterministic same-day timestamps (e.g. 11:20:00 and 11:05:00 local time)
+  const baseDate = new Date();
+  baseDate.setHours(11, 20, 0, 0);
+  const t1120 = baseDate.getTime();
+  const t1105 = t1120 - 15 * 60_000;
+  const t1125 = t1120 + 5 * 60_000;
+  const longSummary = '这是唯一一份需要展示的完整长摘要文本，展开详情时只应由卡片原有 .item-msg 原地取消截断，绝不在抽屉内重复渲染第二遍。';
+
+  const singleTurnWorking = {
+    key: 'sub:dedup-single-turn',
+    workspaceId: 'ws-bot-01',
+    sessionId: '44444444-4444-4444-8444-444444444401',
+    name: 'MacMini-01-招财💰',
+    botName: 'MacMini-01-招财💰',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    title: '单轮工作中去重验证',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    lastMessage: longSummary,
+    lastHumanPrompt: '验证去重',
+    lastHumanPromptAt: t1120,
+    firstTurnStartedAt: t1120,
+    sessionCreatedAt: t1120,
+    stateStartedAt: t1120,
+    updatedAt: t1120 + 10_000,
+    turnCount: 1,
+    contextTokens: 28_000,
+    contextWindow: 512_000,
+    contextPercent: 5,
+    contextLevel: 'ok',
+    agentType: 'antigravity',
+  };
+
+  const multiTurnWithTool = {
+    ...singleTurnWorking,
+    key: 'sub:dedup-multi-tool',
+    sessionId: '44444444-4444-4444-8444-444444444402',
+    title: '多轮带工具增量信息验证',
+    firstTurnStartedAt: t1105,
+    sessionCreatedAt: t1105,
+    turnCount: 4,
+    toolName: 'run_command',
+  };
+
+  const completedSameMin = {
+    ...singleTurnWorking,
+    key: 'sub:dedup-done-same-min',
+    sessionId: '44444444-4444-4444-8444-444444444403',
+    title: '同分秒完成去重验证',
+    bucket: 'closable',
+    rawState: 'done',
+    lastTurnCompletedAt: t1120 + 25_000,
+    updatedAt: t1120 + 25_000,
+    lastTurnDurationMs: 25_000,
+  };
+
+  const completedDiffMin = {
+    ...completedSameMin,
+    key: 'sub:dedup-done-diff-min',
+    sessionId: '44444444-4444-4444-8444-444444444404',
+    title: '跨分钟完成保留发起时间验证',
+    lastTurnCompletedAt: t1125,
+    updatedAt: t1125,
+    lastTurnDurationMs: 300_000,
+  };
+
+  const emptyPlaceholder = {
+    ...singleTurnWorking,
+    key: 'sub:dedup-empty-msg',
+    sessionId: '44444444-4444-4444-8444-444444444405',
+    title: '空摘要占位验证',
+    bucket: 'closable',
+    rawState: 'done',
+    lastMessage: '',
+    lastHumanPrompt: '',
+    lastHumanPromptAt: null,
+    lastTurnCompletedAt: t1120,
+    updatedAt: t1120,
+  };
+
+  const h = createPanelHarness();
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: t1120 + 30_000,
+    entries: [singleTurnWorking, multiTurnWithTool, completedSameMin, completedDiffMin, emptyPlaceholder],
+  });
+
+  // 2. Collapsed state: .item-msg stays single-line (no is-expanded), summary appears exactly once
+  const collapsedCardHtml: string = h.api.renderChatItem(singleTurnWorking, false, null, []);
+  assert.match(collapsedCardHtml, new RegExp(`<div class="item-msg">${longSummary}</div>`));
+  assert.doesNotMatch(collapsedCardHtml, /item-msg is-expanded/);
+  assert.equal(collapsedCardHtml.split(longSummary).length - 1, 1);
+
+  // 3. Expanded state on single-turn working card:
+  //    - summary rendered EXACTLY ONCE via in-place .item-msg.is-expanded (ZERO duplicate in drawer)
+  //    - 6-grid has 占窗口 5% and 11:20 发起
+  //    - footer has ONLY incremental info (窗口 512k · antigravity), ZERO duplicate 5% or 11:20 / 指令 / 始于
+  h.api.getState().expandedDetailKeys.add(singleTurnWorking.key);
+  const expandedCardHtml: string = h.api.renderChatItem(singleTurnWorking, false, null, []);
+  assert.match(expandedCardHtml, new RegExp(`<div class="item-msg is-expanded">${longSummary}</div>`));
+  assert.equal(expandedCardHtml.split(longSummary).length - 1, 1, 'expanded card MUST render summary text exactly once');
+
+  const drawerHtmlMatch = expandedCardHtml.match(/<div class="card-inline-drawer card-inline-detail"[\s\S]*$/);
+  assert.ok(drawerHtmlMatch, 'expanded card must contain inline detail drawer');
+  assert.ok(!drawerHtmlMatch[0].includes(longSummary), 'inline detail drawer MUST NOT repeat summary text');
+  assert.match(drawerHtmlMatch[0], /占窗口 5%/);
+  assert.match(drawerHtmlMatch[0], /11:20 发起/);
+
+  const footMatch = drawerHtmlMatch[0].match(/<div class="detail-foot inline-detail-foot">([\s\S]*?)<\/div>/);
+  assert.ok(footMatch, 'inline detail drawer must render footer metadata');
+  assert.match(footMatch[1], /窗口 512k/);
+  assert.match(footMatch[1], /antigravity/);
+  assert.doesNotMatch(footMatch[1], /5%|11:20|指令|始于/, 'footer MUST NOT duplicate 6-grid percentage or identical 11:20 timestamp');
+
+  // Collapsing restores single-line .item-msg
+  h.api.getState().expandedDetailKeys.delete(singleTurnWorking.key);
+  const recollapsedHtml: string = h.api.renderChatItem(singleTurnWorking, false, null, []);
+  assert.match(recollapsedHtml, new RegExp(`<div class="item-msg">${longSummary}</div>`));
+  assert.doesNotMatch(recollapsedHtml, /item-msg is-expanded/);
+
+  // 4. Empty placeholder card stays concise .item-msg.placeholder even when detail is expanded
+  h.api.getState().expandedDetailKeys.add(emptyPlaceholder.key);
+  const emptyExpandedHtml: string = h.api.renderChatItem(emptyPlaceholder, false, null, []);
+  assert.match(emptyExpandedHtml, /<div class="item-msg placeholder">暂无回复摘要<\/div>/);
+  assert.doesNotMatch(emptyExpandedHtml, /item-msg is-expanded/);
+  assert.equal(emptyExpandedHtml.split('暂无回复摘要').length - 1, 1);
+
+  // 5. Incremental metadata preserved ONLY when distinct:
+  //    - multi-turn with earlier firstStart (11:05 != 11:20) + active toolName -> shows 始于 11:05 & 工具 run_command, never 指令 11:20 or 5%
+  const multiToolDetailHtml: string = h.api.buildInlineDetailHtml(multiTurnWithTool);
+  const multiFoot = multiToolDetailHtml.match(/<div class="detail-foot inline-detail-foot">([\s\S]*?)<\/div>/)?.[1] || '';
+  assert.match(multiFoot, /始于 11:05/);
+  assert.match(multiFoot, /工具 run_command/);
+  assert.match(multiFoot, /窗口 512k/);
+  assert.match(multiFoot, /antigravity/);
+  assert.doesNotMatch(multiFoot, /指令 11:20|5%/);
+
+  //    - completed in same minute (11:20 -> 11:20): 6-grid shows 11:20 完成, footer omits duplicate 11:20
+  const doneSameDetailHtml: string = h.api.buildInlineDetailHtml(completedSameMin);
+  assert.match(doneSameDetailHtml, /11:20 完成/);
+  const doneSameFoot = doneSameDetailHtml.match(/<div class="detail-foot inline-detail-foot">([\s\S]*?)<\/div>/)?.[1] || '';
+  assert.match(doneSameFoot, /窗口 512k/);
+  assert.doesNotMatch(doneSameFoot, /11:20|指令|完成|5%/);
+
+  //    - completed in different minute (11:20 -> 11:25): 6-grid shows 11:25 完成, footer keeps incremental 指令 11:20 without repeating 11:25 完成 or 5%
+  const doneDiffDetailHtml: string = h.api.buildInlineDetailHtml(completedDiffMin);
+  assert.match(doneDiffDetailHtml, /11:25 完成/);
+  const doneDiffFoot = doneDiffDetailHtml.match(/<div class="detail-foot inline-detail-foot">([\s\S]*?)<\/div>/)?.[1] || '';
+  assert.match(doneDiffFoot, /指令 11:20/);
+  assert.doesNotMatch(doneDiffFoot, /11:25|完成|5%/);
+
+  // 6. Drag-selecting text inside expanded .item-msg MUST NOT trigger accidental card focus jump
+  const cardEl = new MockElement('', 'DIV', 'tree-item has-inline-open', {
+    'data-action': 'focus',
+    'data-key': singleTurnWorking.key,
+    'data-ws': singleTurnWorking.workspaceId,
+    'data-sid': singleTurnWorking.sessionId,
+    'data-bot': singleTurnWorking.botName,
+  });
+  const expandedMsgEl = new MockElement('', 'DIV', 'item-msg is-expanded');
+  expandedMsgEl.parent = cardEl;
+
+  h.rpcCalls.length = 0;
+  h.setSelection('需要复制的摘要片段');
+  await h.clickEl(expandedMsgEl);
+  assert.equal(h.rpcCalls.length, 0, 'non-empty window.getSelection() MUST suppress card focus jump');
+
+  // Explicit navigation button still jumps even if stale selection exists
+  const explicitJumpBtn = new MockElement('', 'BUTTON', 'mini-btn warn', {
+    'data-action': 'focus',
+    'data-key': singleTurnWorking.key,
+    'data-ws': singleTurnWorking.workspaceId,
+    'data-sid': singleTurnWorking.sessionId,
+    'data-bot': singleTurnWorking.botName,
+  });
+  await h.clickEl(explicitJumpBtn);
+  assert.equal(h.rpcCalls.length, 1, 'explicit button focus MUST still work');
+
+  // Empty selection allows normal click-to-jump on card
+  h.rpcCalls.length = 0;
+  h.setSelection('');
+  await h.clickEl(expandedMsgEl);
+  assert.equal(h.rpcCalls.length, 1, 'empty selection MUST allow normal click-to-jump');
+  assert.equal(h.rpcCalls[0].method, 'focus');
 });

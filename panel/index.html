@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.0 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.1 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -985,7 +985,7 @@
     }
     .tree-item:active { transform: translateY(0.5px) scale(0.994); }
     .tree-item.has-inline-open:active { transform: none; }
-    .tree-item:has(button:active, .card-inline-drawer:active, .status-chip.is-toggleable:active):active { transform: none; }
+    .tree-item:has(button:active, .card-inline-drawer:active, .status-chip.is-toggleable:active, .item-msg.is-expanded:active):active { transform: none; }
 
     /* 6-State Smooth Left Rail + Soft Whisper Ring (NO harsh solid 4-side box borders!) */
     .tree-item.active-working::before { background: var(--ok-bar); }
@@ -1101,6 +1101,19 @@
     .item-msg.placeholder {
       color: var(--muted);
       opacity: 0.78;
+    }
+    .item-msg.is-expanded {
+      height: auto;
+      line-height: 1.54;
+      color: var(--fg-2);
+      white-space: pre-wrap;
+      overflow: visible;
+      text-overflow: clip;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      user-select: text;
+      -webkit-user-select: text;
+      cursor: text;
     }
 
     /* Outer-card minimal footer meta: left Bot identity + right Context / Detail inline toggle button */
@@ -1561,15 +1574,6 @@
       padding-top: 8px;
       border-top: 1px solid var(--hairline);
     }
-    .inline-detail-summary {
-      font-size: 11.5px;
-      line-height: 1.54;
-      color: var(--fg-2);
-      word-break: break-word;
-      overflow-wrap: anywhere;
-      white-space: pre-wrap;
-      cursor: text;
-    }
     .card-inline-detail .detail-stats-stack { gap: 5px; }
     .card-inline-detail .detail-stats { gap: 5px; }
     .card-inline-detail .detail-stat { padding: 5.5px 6.5px 6px; }
@@ -1577,7 +1581,7 @@
     .card-inline-detail .detail-stat-sub { cursor: text; }
     .card-inline-detail .detail-foot {
       padding-top: 6px;
-      gap: 3px 10px;
+      gap: 3px 6px;
       cursor: text;
     }
     .card-inline-subtasks {
@@ -2659,7 +2663,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.0</span>
+            <span id="setCurrentVer">v2.17.1</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3617,7 +3621,7 @@
               ? '存在已停 Worker 残留任务，需终端取消后再关闭'
               : (e.isHome && e.bucket === 'home_idle' ? '0 上下文，随时可开始新对话' : '暂无回复摘要'))));
       const msgHtml = displayBody
-        ? `<div class="item-msg">${esc(displayBody)}</div>`
+        ? `<div class="item-msg${isDetailOpen ? ' is-expanded' : ''}">${esc(displayBody)}</div>`
         : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
 
       // Right-aligned Context toggle button (preserving warn / high / critical / compact tiers; quiet 详情 ▾ fallback when context absent)
@@ -4488,7 +4492,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.0';
+      const curVer = u?.currentVersion || snap?.version || '2.17.1';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5175,6 +5179,14 @@
         return;
       }
       if (action === 'focus') {
+        const isExplicitBtn = target.tagName === 'BUTTON';
+        const selectedText = !isExplicitBtn && typeof window.getSelection === 'function'
+          ? String(window.getSelection()?.toString() || '').trim()
+          : '';
+        if (selectedText) {
+          ev.stopPropagation();
+          return;
+        }
         ev.stopPropagation();
         const key = target.getAttribute('data-key') || '';
         const liveEntry = key ? (hoverEntryMap.get(key) || (state.snapshot?.entries || []).find((x) => x.key === key)) : null;
@@ -5471,23 +5483,26 @@
     function buildInlineCompactMetaHtml(e) {
       if (!e) return '';
       const parts = [];
+      const working = isActivelyWorking(e);
+      const waiting = isWaitingParent(e);
+      const liveDur = isLiveDurationEntry(e);
+      const isHumanE2E = hasHumanEndToEndAnchor(e);
       const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
       const st = resolveStartAt(e);
       const dAt = resolveCompletedAt(e);
-      const isHumanE2E = hasHumanEndToEndAnchor(e);
-      if (firstStart && (e.turnCount || 0) > 1) parts.push(`<span>始于 ${esc(fmtClockShort(firstStart))}</span>`);
-      if (isHumanE2E) {
-        parts.push(`<span>指令 ${esc(fmtClockShort(e.lastHumanPromptAt))}</span>`);
-        if (!isLiveDurationEntry(e) && dAt) parts.push(`<span>${esc(fmtClockShort(dAt))} 完成</span>`);
-      } else if (isActivelyWorking(e) || isWaitingParent(e)) {
-        if (st) parts.push(`<span>本轮 ${esc(fmtClockShort(st))} 起</span>`);
-      } else {
-        if (st && (!dAt || fmtClockShort(st) !== fmtClockShort(dAt))) {
-          parts.push(`<span>开始 ${esc(fmtClockShort(st))}</span>`);
-        }
-        if (dAt) parts.push(`<span>${esc(fmtClockShort(dAt))} 完成</span>`);
+      const stClock = st ? fmtClockShort(st) : '';
+      const doneClock = dAt ? fmtClockShort(dAt) : '';
+      const firstClock = firstStart ? fmtClockShort(firstStart) : '';
+      // Timestamp already rendered inside the 6-grid 轮次 tile (avoid duplicating identical HH:mm)
+      const statsClock = (liveDur || working || waiting) ? stClock : doneClock;
+
+      if (firstClock && (e.turnCount || 0) > 1 && firstClock !== statsClock && firstClock !== stClock) {
+        parts.push(`<span>始于 ${esc(firstClock)}</span>`);
       }
-      if (e.toolName && isActivelyWorking(e)) {
+      if (!(liveDur || working || waiting) && stClock && stClock !== statsClock) {
+        parts.push(`<span>${isHumanE2E ? '指令' : '开始'} ${esc(stClock)}</span>`);
+      }
+      if (e.toolName && working) {
         parts.push(`<span class="detail-foot-mono">工具 ${esc(e.toolName)}</span>`);
       }
       if (e.itemNumber) {
@@ -5497,30 +5512,20 @@
         parts.push(`<span>来自 ${esc(shortNameOf(e.delegatedFrom))}</span>`);
       }
       if (typeof e.contextTokens === 'number' && e.contextTokens > 0 && e.contextWindow) {
-        const pctStr = typeof e.contextPercent === 'number' ? ` · ${e.contextPercent}%` : '';
-        parts.push(`<span>窗口 ${esc(fmtTokens(e.contextWindow))}${esc(pctStr)}</span>`);
+        parts.push(`<span>窗口 ${esc(fmtTokens(e.contextWindow))}</span>`);
       }
       if (e.agentType) {
         parts.push(`<span>${esc(e.agentType)}</span>`);
       }
-      return parts.length ? `<div class="detail-foot inline-detail-foot">${parts.join('')}</div>` : '';
+      return parts.length ? `<div class="detail-foot inline-detail-foot">${parts.join('<span class="detail-foot-sep">·</span>')}</div>` : '';
     }
 
     function buildInlineDetailHtml(e) {
       if (!e) return '';
-      const displayTitle = resolveHumanTitle(e);
-      const rawMsg = cleanPreviewText(e.lastMessage);
-      const prompt = cleanPreviewText(e.lastHumanPrompt);
-      const summaryText = rawMsg || (prompt && prompt !== displayTitle ? `你：${prompt}` : '');
       const statusBoxHtml = buildStatusInlineDetailHtml(e);
-      // Avoid duplicating summary text when interrupted / needs_you status box already renders it verbatim
-      const suppressSummary = (e.bucket === 'interrupted' || e.bucket === 'needs_you') && Boolean(statusBoxHtml);
-      const summaryHtml = (!suppressSummary && summaryText)
-        ? `<div class="inline-detail-summary">${esc(summaryText)}</div>`
-        : '';
       const statsHtml = buildDetailStatsHtml(e, false);
       const footHtml = buildInlineCompactMetaHtml(e);
-      return `${summaryHtml}${statusBoxHtml}${statsHtml}${footHtml}`;
+      return `${statusBoxHtml}${statsHtml}${footHtml}`;
     }
 
     function buildInlineSubtaskTreeHtml(e, descendants = []) {
