@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.4 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.5 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -342,7 +342,7 @@
       width: 100%;
       max-width: 100%;
       height: 100vh;
-      padding: 10px 11px 10px;
+      padding: 10px 11px 0;
       gap: 8px;
       overflow: hidden;
     }
@@ -379,7 +379,7 @@
       background: var(--surface);
       box-shadow: 0 0 0 1px var(--hairline-strong);
       color: var(--fg);
-      padding: 0 10px 0 29px;
+      padding: 0 7px 0 28px;
       font-size: 12px;
       outline: none;
       transition: background 0.15s ease, box-shadow 0.15s ease;
@@ -502,7 +502,7 @@
       flex-direction: column;
       gap: 10px;
       min-height: 0;
-      max-height: calc(100% - 4px);
+      max-height: calc(100% - 12px);
       align-self: flex-start;
       overflow-y: auto;
       overflow-x: hidden;
@@ -935,8 +935,9 @@
       .sort-select { padding: 0 14px 0 17px; font-size: 10.5px; }
       .sort-ico { left: 5px; width: 10px; height: 10px; }
       .sort-caret { right: 4px; width: 9px; height: 9px; }
-      .item-meta-row { gap: 5px; }
-      .item-meta-right { gap: 5px; }
+      .item-eyebrow { gap: 4px; }
+      .item-eyebrow-left { gap: 3.5px; }
+      .item-eyebrow-right { gap: 3px; }
       .meta-line { gap: 4px; font-size: 10.5px; }
       .detail-stat { padding: 5px 6px 6px; }
       .detail-stat-val { font-size: 12px; }
@@ -950,7 +951,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      padding-bottom: 12px;
+      padding-bottom: 14px;
       width: 100%;
       min-width: 0;
       max-width: 100%;
@@ -970,7 +971,7 @@
       min-width: 0;
       max-width: 100%;
       overflow: hidden;
-      padding: 10px var(--card-px-r) 10px var(--card-px-l);
+      padding: 9px var(--card-px-r) 9.5px var(--card-px-l);
       border-radius: var(--r-lg);
       border: none;
       background: var(--surface);
@@ -978,12 +979,16 @@
       cursor: pointer;
       display: flex;
       flex-direction: column;
-      gap: 5px;
+      gap: 4px;
       transition: background 0.14s ease, box-shadow 0.16s ease, transform 0.11s cubic-bezier(.22, 1, .36, 1);
     }
     .tree-item.is-expanded {
       overflow: clip;
       padding-bottom: 0;
+      cursor: default;
+    }
+    .tree-item.is-expanded:hover {
+      background: var(--surface);
     }
     .tree-item::before {
       content: "";
@@ -1002,7 +1007,7 @@
     }
     .tree-item:active { transform: translateY(0.5px) scale(0.994); }
     .tree-item.is-expanded:active { transform: none; }
-    .tree-item:has(button:active, .card-inline-drawer:active, .item-ops-row:active, .status-chip.is-toggleable:active, .item-msg.is-expanded:active, .card-collapse-bar:active):active { transform: none; }
+    .tree-item:has(button:active, .card-inline-drawer:active, .item-msg.is-expanded:active, .card-expanded-bar:active):active { transform: none; }
 
     /* 6-State Smooth Left Rail + Soft Whisper Ring (NO harsh solid 4-side box borders!) */
     .tree-item.active-working::before { background: var(--ok-bar); }
@@ -1022,24 +1027,100 @@
       transform: translateY(-1px);
     }
 
-    .item-top {
+    /* Row 1: Zero-Shift Eyebrow (Left: Bot Identity + Static Context · Right: Read-Only Status Pill + Fixed Top-Right Expand Toggle) */
+    .item-eyebrow {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
       height: 22px;
+      min-height: 22px;
+      max-height: 22px;
       min-width: 0;
     }
-    .item-title-wrap {
-      display: flex;
+    .item-eyebrow-left {
+      display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 4.5px;
       min-width: 0;
       flex: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .item-eyebrow-right {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .eyebrow-sep {
+      color: var(--fg-3);
+      opacity: 0.85;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      flex-shrink: 0;
+      user-select: none;
+    }
+    .eyebrow-ctx {
+      min-width: 0;
+      font-size: 11px;
+      line-height: 1;
+      flex-shrink: 0;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    .card-expand-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--fg-3);
+      width: 22px;
+      height: 22px;
+      margin-right: -3px;
+      padding: 0;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background 0.13s ease, color 0.13s ease;
+    }
+    .card-expand-btn:hover {
+      background: var(--well-bg);
+      color: var(--fg);
+    }
+    .card-expand-btn:active {
+      background: var(--well-hover);
+      color: var(--fg);
+    }
+    .card-expand-btn.is-open {
+      color: var(--fg-2);
+    }
+    .expand-chevron {
+      display: block;
+      width: 12px;
+      height: 12px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      transform-origin: center;
+      transition: transform 0.16s cubic-bezier(.22, 1, .36, 1);
+    }
+    .card-expand-btn.is-open .expand-chevron {
+      transform: rotate(180deg);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .expand-chevron { transition: none; }
     }
     .item-kind-ico {
-      width: 15px;
-      height: 15px;
+      width: 14px;
+      height: 14px;
       border-radius: 4px;
       background: var(--well-bg);
       color: var(--muted);
@@ -1048,7 +1129,9 @@
       align-items: center;
       justify-content: center;
     }
-    .item-kind-ico svg { width: 10.5px; height: 10.5px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+    .item-kind-ico svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* Row 2: Full-Width Task Title */
     .item-title {
       font-size: 13px;
       font-weight: 700;
@@ -1059,18 +1142,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
       min-width: 0;
-      flex: 1;
-    }
-    .tree-item.is-expanded .item-top {
-      height: auto;
-      min-height: 22px;
-      align-items: flex-start;
-    }
-    .tree-item.is-expanded .item-title-wrap {
-      align-items: flex-start;
-    }
-    .tree-item.is-expanded .item-kind-ico {
-      margin-top: 2px;
+      width: 100%;
     }
     .tree-item.is-expanded .item-title {
       white-space: normal;
@@ -1081,9 +1153,7 @@
       line-height: 1.44;
       user-select: text;
       -webkit-user-select: text;
-    }
-    .tree-item.is-expanded .status-chip {
-      margin-top: 1px;
+      cursor: text;
     }
 
     /* Borderless Rich Soft-Tinted Status Pills (Unified 6-State Palette) */
@@ -1157,30 +1227,6 @@
       cursor: text;
     }
 
-    /* Outer-card minimal footer meta: left Bot identity + right static Context & independent Detail toggle button */
-    .item-meta-row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-top: 0;
-      padding: 0;
-      height: 20px;
-      min-height: 20px;
-      max-height: 20px;
-      border-radius: 0;
-      background: transparent;
-      border: none;
-      min-width: 0;
-    }
-    .item-meta-right {
-      display: inline-flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 7px;
-      flex-shrink: 0;
-      white-space: nowrap;
-    }
     .meta-line {
       display: inline-flex;
       align-items: center;
@@ -1202,89 +1248,11 @@
       font-weight: 600;
       font-size: 11px;
       min-width: 0;
-      flex: 1 1 auto;
+      flex: 0 1 auto;
       max-width: none;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-    .metric-ctx {
-      display: inline-flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 3.5px;
-      flex-shrink: 0;
-      white-space: nowrap;
-      line-height: 1;
-      font-variant-numeric: tabular-nums;
-    }
-    .detail-toggle-btn {
-      appearance: none;
-      border: none;
-      background: transparent;
-      color: var(--fg-3);
-      height: 20px;
-      padding: 0 5.5px;
-      margin: 0 -5.5px 0 0;
-      border-radius: 999px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 2px;
-      font-size: 10.5px;
-      font-weight: 500;
-      line-height: 1;
-      white-space: nowrap;
-      flex-shrink: 0;
-      cursor: pointer;
-      transition: background 0.13s ease, color 0.13s ease;
-    }
-    .detail-toggle-btn:hover {
-      background: var(--well-bg);
-      color: var(--fg-2);
-    }
-    .inline-caret {
-      display: inline-block;
-      width: 10px;
-      height: 10px;
-      flex-shrink: 0;
-      color: var(--fg-3);
-      opacity: 0.78;
-      margin-left: 1px;
-      stroke: currentColor;
-      fill: none;
-      stroke-width: 1.85;
-      stroke-linecap: round;
-      stroke-linejoin: round;
-      transform-origin: center;
-      transition: transform 0.15s cubic-bezier(.22, 1, .36, 1), color 0.13s ease, opacity 0.13s ease;
-    }
-    .detail-toggle-btn:hover .inline-caret {
-      color: var(--fg-2);
-      opacity: 1;
-    }
-    .status-chip.is-toggleable {
-      cursor: pointer;
-      transition: box-shadow 0.13s ease;
-    }
-    .status-chip.is-toggleable:hover {
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 36%, transparent);
-    }
-    .status-chip.is-toggleable.is-open {
-      box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 45%, transparent);
-    }
-    .metric-k {
-      font-size: 10.5px;
-      font-weight: 500;
-      color: var(--fg-3);
-      opacity: 0.86;
-      letter-spacing: -0.01em;
-      flex-shrink: 0;
-    }
-    .metric-ctx .ctx-num {
-      min-width: 0;
-      font-size: 11px;
-      line-height: 1;
     }
     .meta-seg.tool {
       max-width: 92px;
@@ -1313,19 +1281,6 @@
       align-items: center;
       gap: 4px;
       flex-shrink: 0;
-    }
-    .item-ops-row {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      flex-wrap: wrap;
-      gap: 5px;
-      margin-top: 1px;
-      cursor: default;
-    }
-    .item-ops-row .item-ops {
-      flex-wrap: wrap;
-      justify-content: flex-end;
     }
 
     /* Integrated Bottom Context Energy Bar with 90k / 160k / 250k Threshold Ticks (fixed 16px height) */
@@ -1432,7 +1387,7 @@
     .card-subbar-right {
       display: inline-flex;
       align-items: center;
-      gap: 5px;
+      gap: 7px;
       flex-shrink: 0;
       white-space: nowrap;
       font-size: 10.5px;
@@ -1442,6 +1397,23 @@
     .card-subbar-ctx {
       min-width: 0;
       font-size: 10px;
+    }
+    .card-subbar-count {
+      display: inline-flex;
+      align-items: center;
+      gap: 3.5px;
+    }
+    .subbar-caret {
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      flex-shrink: 0;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.9;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      opacity: 0.85;
     }
     .card-subbar.live .card-subbar-right { color: var(--muted); }
     .card-subbar.urgent .card-subbar-right { color: var(--muted); }
@@ -1662,39 +1634,120 @@
       overflow-wrap: anywhere;
       line-height: 1.42;
     }
-    .card-collapse-bar {
-      appearance: none;
+    /* Expanded Card Unified Sticky Bottom Action Bar (Left: Open Chat ↗ · Right: Business Ops + Collapse ▴) */
+    .card-expanded-bar {
       position: sticky;
       bottom: 0;
-      z-index: 3;
+      z-index: 4;
       display: flex;
       align-items: center;
-      justify-content: center;
-      gap: 4px;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 5px 6px;
       width: calc(100% + var(--card-px-l) + var(--card-px-r));
-      margin: 3px calc(-1 * var(--card-px-r)) 0 calc(-1 * var(--card-px-l));
-      height: 27px;
-      min-height: 27px;
-      padding: 0 12px;
+      margin: 4px calc(-1 * var(--card-px-r)) 0 calc(-1 * var(--card-px-l));
+      min-height: 34px;
+      padding: 6px var(--card-px-r) 6px var(--card-px-l);
       border: none;
       border-top: 1px solid var(--hairline-strong);
-      border-radius: 0 0 var(--r-lg) var(--r-lg);
+      border-radius: 0;
       background: var(--collapse-bg);
-      color: var(--fg-3);
-      font-size: 11px;
-      font-weight: 500;
-      line-height: 1;
-      cursor: pointer;
+      cursor: default;
       user-select: none;
       -webkit-user-select: none;
-      transition: background 0.13s ease, color 0.13s ease, border-color 0.13s ease;
     }
-    .card-collapse-bar:hover {
-      background: var(--collapse-hover);
+    .card-expanded-right {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: 4px;
+      margin-left: auto;
+      min-width: 0;
+    }
+    .card-expanded-ops {
+      display: inline-flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 4px;
+      min-width: 0;
+    }
+    .card-expanded-ops .mini-btn {
+      height: 22px;
+      padding: 0 7px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      line-height: 1;
+    }
+    .expanded-bar-sep {
+      width: 1px;
+      height: 11px;
+      background: var(--hairline-strong);
+      margin: 0 1px;
+      flex-shrink: 0;
+    }
+    .expanded-open-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--accent);
+      height: 22px;
+      padding: 0 5px;
+      margin-left: -5px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background 0.13s ease, color 0.13s ease;
+    }
+    .expanded-open-btn:hover {
+      background: var(--accent-bg);
+      color: var(--accent-hover);
+    }
+    .expanded-open-btn.warn {
+      background: var(--warn-bg);
+      color: var(--warn);
+      font-weight: 650;
+      padding: 0 7.5px;
+      margin-left: 0;
+    }
+    .expanded-open-btn.warn:hover {
+      background: var(--warn);
+      color: #ffffff;
+    }
+    .expanded-collapse-btn {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--fg-3);
+      height: 22px;
+      padding: 0 5px;
+      margin-right: -4px;
+      border-radius: 6px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 3.5px;
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
+      cursor: pointer;
+      transition: background 0.13s ease, color 0.13s ease;
+    }
+    .expanded-collapse-btn:hover {
+      background: var(--well-hover);
       color: var(--fg);
-      border-top-color: var(--border-strong);
     }
-    .card-collapse-bar:hover .collapse-caret {
+    .expanded-collapse-btn:hover .collapse-caret {
       color: var(--fg);
       opacity: 1;
     }
@@ -1715,13 +1768,17 @@
     .side-inspector > *,
     .hover-tree-list > * { flex-shrink: 0; }
     @media (max-width: 340px) {
-      .app { padding: 10px 8px 10px; }
+      .app { padding: 10px 8px 0; }
       .tree-item { --card-px-l: 11px; --card-px-r: 10px; }
       .card-inline-detail .detail-stats { gap: 4px; }
       .card-inline-detail .detail-stat { padding: 5px 4.5px 5.5px; }
       .card-inline-detail .detail-stat-val { font-size: 10.5px; letter-spacing: -0.025em; }
       .card-inline-detail .detail-stat-label { gap: 3px; }
       .card-inline-detail .detail-stat-flag { padding: 0 3px; font-size: 9px; }
+      .card-expanded-bar { padding: 5.5px 9px; gap: 4px; }
+      .card-expanded-ops .mini-btn { padding: 0 6px; font-size: 10.5px; }
+      .expanded-open-btn { font-size: 10.5px; }
+      .expanded-collapse-btn { font-size: 10.5px; padding: 0 4px; }
     }
 
     /* Detail Content Styles (Unified with main card language) */
@@ -2075,7 +2132,7 @@
       -ms-overflow-style: none;
       flex-direction: column;
       gap: 9px;
-      padding: 2px 3px 8px;
+      padding: 2px 3px 14px;
     }
     .settings-shell.open { display: flex; }
     .settings-head {
@@ -2354,10 +2411,9 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
-      height: 22px;
+      flex-wrap: wrap;
+      gap: 6px;
       min-height: 22px;
-      max-height: 22px;
       min-width: 0;
     }
     .item-foot-spacer { flex: 1; min-width: 0; }
@@ -2470,6 +2526,14 @@
     }
     .detail-foot-sep { opacity: 0.55; }
     .detail-foot-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .detail-foot-alert {
+      flex: 1 0 100%;
+      color: var(--danger);
+      font-weight: 600;
+      line-height: 1.45;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
     /* Subtask group: framed tray + white mini-cards so the parent/child hierarchy reads instantly */
     .hover-tree {
       padding: 8px 8px 8px;
@@ -2536,18 +2600,25 @@
     .meta-sep { color: var(--fg-3); opacity: 0.6; font-weight: 400; }
     .ctx-num { font-weight: 600; }
     .ctx-num.warn { color: var(--fg-2); font-weight: 700; }
+    .eyebrow-ctx.ctx-num,
+    .card-subbar-ctx.ctx-num {
+      min-width: 0;
+      width: auto;
+      text-align: left;
+    }
 
     /* Nested child level: clean flat light-gray subtask row (zero bevel/emboss, consistent flat style) */
     .item-foot {
-      height: 29px;
       min-height: 29px;
-      max-height: 29px;
       margin-top: 1px;
       padding-top: 6px;
       border-top: 1px solid var(--hairline);
     }
     .item-foot:has(.card-subbar) {
       border-top-color: transparent;
+    }
+    .item-foot .item-ops {
+      margin-left: auto;
     }
     .card-subbar,
     .card-subbar.live,
@@ -2557,7 +2628,7 @@
     .card-subbar.needs_you,
     .card-subbar.interrupted,
     .card-subbar.urgent {
-      flex: 1;
+      flex: 1 1 130px;
       height: 23px;
       padding: 0 8px;
       border-radius: 7px;
@@ -2672,7 +2743,7 @@
     /* Status is carried by the right-side status chip text color: drop the big left color rails */
     .tree-item::before { display: none; }
     /* Hierarchy QA round: sections dominate cards; numbers never out-shout status chips; no residual rails */
-    .item-title { font-size: 12.5px; font-weight: 650; }
+    .item-title { font-size: 13px; font-weight: 650; }
     .hover-tree-node::before { display: none; }
     .ctx-num, .ctx-num.warn, .ctx-num.high, .ctx-num.critical { font-weight: 600; }
     .ctx-num.high { color: color-mix(in srgb, var(--ctx-high) 82%, var(--fg-3)); }
@@ -2688,7 +2759,7 @@
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
-        <input id="searchInput" class="search" type="search" placeholder="搜索任务、Bot 或 Worker..." />
+        <input id="searchInput" class="search" type="search" placeholder="搜索任务、Bot、Worker" />
       </div>
       <div class="actions">
         <button id="btnNotify" class="icon-btn" title="开关桌面通知" aria-label="开关桌面通知"></button>
@@ -2793,7 +2864,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.4</span>
+            <span id="setCurrentVer">v2.17.5</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3589,7 +3660,8 @@
       return e.isHome ? (botShort ? `${botShort} · 主会话` : '主会话') : (rawTitle || '未命名会话');
     }
 
-    const INLINE_CARET_SVG = '<svg class="inline-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>';
+    const EXPAND_CHEVRON_SVG = '<svg class="expand-chevron" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>';
+    const SUBBAR_CARET_SVG = '<svg class="subbar-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>';
     const COLLAPSE_CARET_SVG = '<svg class="collapse-caret" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 7.5 6 4.5 9 7.5"/></svg>';
 
     function renderChatItem(e, isDelegatedChild = false, groupCloseKeys = null, descendants = []) {
@@ -3658,7 +3730,7 @@
         }
         const leftContentHtml = `<span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span>`;
         if (descendants.length > 1) {
-          subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="multi" data-action="toggleCard" data-key="${esc(e.key)}" aria-label="展开完整详情与子任务">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span>共 ${descendants.length} 项</span></span></button>`;
+          subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="multi" data-action="toggleCard" data-key="${esc(e.key)}" aria-label="展开完整详情与子任务">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span class="card-subbar-count">共 ${descendants.length} 项${SUBBAR_CARET_SVG}</span></span></button>`;
         } else {
           subbarHtml = `<div class="card-subbar${barStateCls}" data-subbar-mode="single"><button type="button" class="card-subbar-main" data-action="toggleCard" data-key="${esc(e.key)}" aria-label="展开完整详情与子任务">${leftContentHtml}${targetCtxHtml ? `<span class="card-subbar-right">${targetCtxHtml}</span>` : ''}</button><button type="button" class="card-subbar-jump" ${targetAttrs}>直达 →</button></div>`;
         }
@@ -3726,7 +3798,7 @@
         }
       }
 
-      // Outer-card minimal meta row: left Bot identity + right Context / Detail inline toggle button (ZERO native title tooltips)
+      // Row 1 Eyebrow: left Bot identity (+ static context when present), right read-only status pill + fixed top-right expand toggle (ZERO native title tooltips)
       const activeWork = isActivelyWorking(e);
       const waitingParent = isWaitingParent(e);
 
@@ -3748,41 +3820,38 @@
             : (e.bucket === 'stale_task_blocked'
               ? '存在已停 Worker 残留任务，需终端取消后再关闭'
               : (e.isHome && e.bucket === 'home_idle' ? '0 上下文，随时可开始新对话' : '暂无回复摘要'))));
-      const msgHtml = displayBody
-        ? `<div class="item-msg${isExpanded ? ' is-expanded' : ''}">${esc(displayBody)}</div>`
-        : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
+      // Suppress duplicate summary line in expanded state when the structured status diagnostic box already displays it
+      const diagnosticOwnsSummary = Boolean(
+        isExpanded &&
+        hasStatusInlineDetail(e) &&
+        (e.bucket === 'interrupted' || e.bucket === 'needs_you' || e.bucket === 'stale_task_blocked' || e.bucket === 'scheduled_wait')
+      );
+      const msgHtml = diagnosticOwnsSummary
+        ? ''
+        : (displayBody
+          ? `<div class="item-msg${isExpanded ? ' is-expanded' : ''}">${esc(displayBody)}</div>`
+          : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`);
 
-      // Right-aligned static Context indicator (non-interactive) + collapsed-only quiet 详情 ▾ button (hidden when expanded; unique bottom bar collapses)
       const hasCtxDisplay = Boolean(
         e.justCompacted ||
         (typeof e.contextTokens === 'number' && isFinite(e.contextTokens) && e.contextTokens >= 1)
       );
       const ctxV = hasCtxDisplay ? resolveContextBarVisual(e) : null;
-      const expandedCls = isExpanded ? ' is-open' : '';
-      const ctxHtml = (ctxV && ctxV.cls !== 'empty' && ctxV.label)
-        ? `<span class="metric-ctx"><span class="metric-k">上下文</span><span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}">${esc(ctxV.label)}</span></span>`
-        : '';
-      const detailBtnHtml = !isExpanded
-        ? `<button type="button" class="detail-toggle-btn" data-action="toggleCard" data-key="${esc(e.key)}" aria-expanded="false"><span>详情</span>${INLINE_CARET_SVG}</button>`
-        : '';
-      const metaRightHtml = (ctxHtml || detailBtnHtml)
-        ? `<div class="item-meta-right">${ctxHtml}${detailBtnHtml}</div>`
+      const eyebrowCtxHtml = (ctxV && ctxV.cls !== 'empty' && ctxV.label)
+        ? `<span class="eyebrow-sep" aria-hidden="true">·</span><span class="eyebrow-ctx ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}">${esc(ctxV.label)}</span>`
         : '';
 
-      const statusToggleable = hasStatusInlineDetail(e);
-      const statusChipHtml = statusToggleable
-        ? `<span class="status-chip ${esc(badgeClassFor(e))} is-toggleable${expandedCls}" role="button" tabindex="0" data-action="toggleCard" data-key="${esc(e.key)}" aria-expanded="${isExpanded ? 'true' : 'false'}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>`
-        : `<span class="status-chip ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>`;
+      // Rule 1: Status chip is 100% pure read-only badge across ALL states (zero toggle/button bindings)
+      const statusChipHtml = `<span class="status-chip ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>`;
+
+      // Rule 2: Zero-Shift fixed top-right expand/collapse toggle button (⌄ / ⌃)
+      const expandBtnHtml = `<button type="button" class="card-expand-btn${isExpanded ? ' is-open' : ''}" data-action="toggleCard" data-key="${esc(e.key)}" aria-expanded="${isExpanded ? 'true' : 'false'}" aria-label="${isExpanded ? '收起卡片详情' : '展开卡片详情'}">${EXPAND_CHEVRON_SVG}</button>`;
 
       const hasSubbar = Boolean(subbarHtml);
       const hasOps = ops.length > 0;
-
-      const opsRowHtml = (isExpanded && hasOps)
-        ? `
-            <div class="item-ops-row" data-action="inlineDrawerNoop">
-              <div class="item-ops">${ops.join('')}</div>
-            </div>`
-        : '';
+      // Avoid duplicating jump button on needs_you expanded bar (left button upgrades to 去处理 ↗)
+      const expandedOps = e.bucket === 'needs_you' ? [] : ops;
+      const focusDataAttrs = `data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}"`;
 
       const subtaskSectionHtml = (isExpanded && hasDescendants)
         ? `
@@ -3806,28 +3875,39 @@
             </div>`
         : '';
 
-      const collapseBarHtml = isExpanded
+      const expandedOpenBtnHtml = e.bucket === 'needs_you'
+        ? `<button type="button" class="expanded-open-btn warn" data-action="focus" ${focusDataAttrs}>去处理 ↗</button>`
+        : `<button type="button" class="expanded-open-btn" data-action="focus" ${focusDataAttrs}>打开对话 ↗</button>`;
+
+      const expandedBarHtml = isExpanded
         ? `
-            <button type="button" class="card-collapse-bar" data-action="collapseCard" data-key="${esc(e.key)}" aria-label="收起卡片详情"><span>收起</span>${COLLAPSE_CARET_SVG}</button>`
+            <div class="card-expanded-bar" data-action="inlineDrawerNoop">
+              ${expandedOpenBtnHtml}
+              <div class="card-expanded-right">
+                ${expandedOps.length > 0 ? `<div class="card-expanded-ops">${expandedOps.join('')}</div><span class="expanded-bar-sep" aria-hidden="true"></span>` : ''}
+                <button type="button" class="expanded-collapse-btn" data-action="collapseCard" data-key="${esc(e.key)}" aria-label="收起卡片详情"><span>收起</span>${COLLAPSE_CARET_SVG}</button>
+              </div>
+            </div>`
         : '';
 
       const cardExpandedCls = isExpanded ? ' is-expanded' : '';
+      const cardFocusAttrs = isExpanded ? '' : ` data-action="focus" ${focusDataAttrs}`;
 
       return `
         <div class="work-item-wrap ${esc(e.bucket)}${stateCls}">
-          <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}${stateCls}${isPreviewing ? ' is-previewing' : ''}${cardExpandedCls}" data-hover-entry="${esc(e.key)}" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId)}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">
-            <div class="item-top">
-              <div class="item-title-wrap">
+          <div class="tree-item kind-${esc(sessionKind)} ${esc(e.bucket)}${e.bucket === 'just_done' ? ' just-done' : ''}${agedDone ? ' aged' : ''}${stateCls}${isPreviewing ? ' is-previewing' : ''}${cardExpandedCls}" data-hover-entry="${esc(e.key)}"${cardFocusAttrs}>
+            <div class="item-eyebrow">
+              <div class="item-eyebrow-left">
                 ${workerIconHtml}
-                <span class="item-title">${esc(displayTitle)}</span>
+                ${actorHtml}${eyebrowCtxHtml}
               </div>
-              ${statusChipHtml}
+              <div class="item-eyebrow-right">
+                ${statusChipHtml}
+                ${expandBtnHtml}
+              </div>
             </div>
-            ${msgHtml}
-            <div class="item-meta-row">
-              ${actorHtml}
-              ${metaRightHtml}
-            </div>${opsRowHtml}${expandedDrawerHtml}${footHtml}${collapseBarHtml}
+            <div class="item-title">${esc(displayTitle)}</div>
+            ${msgHtml}${expandedDrawerHtml}${footHtml}${expandedBarHtml}
           </div>
         </div>
       `;
@@ -4636,7 +4716,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.4';
+      const curVer = u?.currentVersion || snap?.version || '2.17.5';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5296,12 +5376,14 @@
         ev.stopPropagation();
         const key = target.getAttribute('data-key') || '';
         if (!key || !hoverEntryMap.has(key)) return;
-        if (state.expandedCardKeys.has(key)) {
+        const wasExpanded = state.expandedCardKeys.has(key);
+        if (wasExpanded) {
           state.expandedCardKeys.delete(key);
         } else {
           state.expandedCardKeys.add(key);
         }
         render();
+        if (wasExpanded) ensureCardTopInView(key);
         return;
       }
       if (action === 'collapseCard') {
@@ -5310,22 +5392,7 @@
         if (!key) return;
         state.expandedCardKeys.delete(key);
         render();
-        // If user scrolled deep into a tall card before collapsing via sticky bar, keep the collapsed card cleanly in view
-        const listEl = $('listShell');
-        const treeEl = $('treeContent');
-        if (listEl && treeEl && typeof listEl.getBoundingClientRect === 'function' && typeof treeEl.querySelectorAll === 'function') {
-          let collapsedCardEl = null;
-          for (const node of treeEl.querySelectorAll('[data-hover-entry]')) {
-            if (node.getAttribute('data-hover-entry') === key) { collapsedCardEl = node; break; }
-          }
-          if (collapsedCardEl && typeof collapsedCardEl.getBoundingClientRect === 'function') {
-            const listRect = listEl.getBoundingClientRect();
-            const cardRect = collapsedCardEl.getBoundingClientRect();
-            if (cardRect.top < listRect.top) {
-              listEl.scrollTop = Math.max(0, listEl.scrollTop - (listRect.top - cardRect.top) - 6);
-            }
-          }
-        }
+        ensureCardTopInView(key);
         return;
       }
       if (action === 'toggleWidePin') {
@@ -5384,21 +5451,25 @@
       }
       renderBatchConfirmModal();
     });
-    document.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Escape' && state.batchModalOpen) closeBatchConfirmModal();
-      if ((ev.key === 'Enter' || ev.key === ' ') && ev.target && typeof ev.target.closest === 'function') {
-        const toggleChip = ev.target.closest('.status-chip[data-action="toggleCard"]');
-        if (toggleChip) {
-          ev.preventDefault?.();
-          ev.stopPropagation?.();
-          const key = toggleChip.getAttribute('data-key') || '';
-          if (key && hoverEntryMap.has(key)) {
-            if (state.expandedCardKeys.has(key)) state.expandedCardKeys.delete(key);
-            else state.expandedCardKeys.add(key);
-            render();
-          }
+    function ensureCardTopInView(key) {
+      const listEl = $('listShell');
+      const treeEl = $('treeContent');
+      if (!listEl || !treeEl || typeof listEl.getBoundingClientRect !== 'function' || typeof treeEl.querySelectorAll !== 'function') return;
+      let cardEl = null;
+      for (const node of treeEl.querySelectorAll('[data-hover-entry]')) {
+        if (node.getAttribute('data-hover-entry') === key) { cardEl = node; break; }
+      }
+      if (cardEl && typeof cardEl.getBoundingClientRect === 'function') {
+        const listRect = listEl.getBoundingClientRect();
+        const cardRect = cardEl.getBoundingClientRect();
+        if (cardRect.top < listRect.top) {
+          listEl.scrollTop = Math.max(0, listEl.scrollTop - (listRect.top - cardRect.top) - 6);
         }
       }
+    }
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && state.batchModalOpen) closeBatchConfirmModal();
     });
     $('settingsShell').addEventListener('input', () => { state.settingsFormDirty = true; });
     $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
@@ -5680,7 +5751,7 @@
 
     function buildInlineDetailHtml(e) {
       if (!e) return '';
-      const statusBoxHtml = buildStatusInlineDetailHtml(e);
+      const statusBoxHtml = hasStatusInlineDetail(e) ? buildStatusInlineDetailHtml(e) : '';
       const statsHtml = buildDetailStatsHtml(e, false);
       const footHtml = buildInlineCompactMetaHtml(e);
       return `${statusBoxHtml}${statsHtml}${footHtml}`;
@@ -5714,10 +5785,10 @@
 
     function buildHoverMetaHtml(e, omitInterrupt = false) {
       // Quiet footer: secondary facts only (key numbers already live in the stat tiles above)
+      const alertHtml = (!omitInterrupt && e.bucket === 'interrupted' && e.interruptReason)
+        ? `<div class="detail-foot-alert">异常：${esc(e.interruptReason)}</div>`
+        : '';
       const meta = [];
-      if (!omitInterrupt && e.bucket === 'interrupted' && e.interruptReason) {
-        meta.push(`<span style="color:var(--danger);font-weight:600">异常：${esc(e.interruptReason)}</span>`);
-      }
       if (e.toolName && isActivelyWorking(e)) {
         meta.push(`<span class="detail-foot-mono">工具 ${esc(e.toolName)}</span>`);
       }
@@ -5734,7 +5805,9 @@
       if (e.agentType) {
         meta.push(`<span>${esc(e.agentType)}</span>`);
       }
-      return meta.length ? `<div class="detail-foot">${meta.join('<span class="detail-foot-sep">·</span>')}</div>` : '';
+      return (alertHtml || meta.length)
+        ? `<div class="detail-foot">${alertHtml}${meta.join('<span class="detail-foot-sep">·</span>')}</div>`
+        : '';
     }
 
     function buildDetailStatsHtml(e, includeTitles = true) {
