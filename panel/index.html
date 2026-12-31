@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.11 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.12 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -962,6 +962,8 @@
       .detail-stat { padding: 5px 6px 6px; }
       .detail-stat-val { font-size: 12px; }
       .detail-stat-sub { font-size: 9px; }
+      .card-subbar { gap: 4px; padding: 0 6px; }
+      .card-subbar-right { gap: 4px; }
     }
 
     /* =====================================================================
@@ -1354,6 +1356,7 @@
       flex: 1;
       width: auto;
       min-width: 0;
+      max-width: 100%;
       margin: 0;
       padding: 0 6px 0 0;
       height: 22px;
@@ -1367,7 +1370,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 8px;
+      gap: 6px;
+      overflow: hidden;
       white-space: nowrap;
       transition: background 0.13s ease, color 0.13s ease, transform 0.1s;
     }
@@ -1382,6 +1386,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      flex: 1 1 auto;
       min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
@@ -1407,7 +1412,7 @@
     .card-subbar-right {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       flex-shrink: 0;
       white-space: nowrap;
       font-size: 10.5px;
@@ -1422,6 +1427,9 @@
       display: inline-flex;
       align-items: center;
       gap: 3.5px;
+      flex-shrink: 0;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
     }
     .subbar-caret {
       display: inline-block;
@@ -2692,6 +2700,13 @@
     .card-subbar:hover .card-subbar-right {
       color: var(--subbar-fg-hover);
     }
+    .card-subbar .card-subbar-count.is-live { color: var(--ok); font-weight: 600; }
+    .card-subbar .card-subbar-count.is-waiting { color: var(--wait); font-weight: 600; }
+    .card-subbar .card-subbar-count.is-sched { color: var(--sched); font-weight: 600; }
+    .card-subbar .card-subbar-count.is-danger { color: var(--danger); font-weight: 600; }
+    .card-subbar .card-subbar-count.is-blocked { color: var(--blocked); font-weight: 600; }
+    .card-subbar .card-subbar-count.is-warn { color: var(--warn); font-weight: 600; }
+    .card-subbar .card-subbar-count.is-idle { color: var(--subbar-muted); font-weight: 500; }
     .card-subbar-left { gap: 5px; }
     .card-subbar-branch {
       width: 11px;
@@ -2827,7 +2842,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.11</span>
+            <span id="setCurrentVer">v2.17.12</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3164,6 +3179,12 @@
 
     function isActivelyWorking(e) {
       return Boolean(e && e.bucket === 'working' && !e.waitingOnChildren && e.itemStatus !== 'waiting');
+    }
+
+    function isInProgressSubtask(d) {
+      if (!d) return false;
+      if (d.bucket === 'interrupted' || d.bucket === 'stale_task_blocked' || d.bucket === 'needs_you') return false;
+      return Boolean(isActivelyWorking(d) || isWaitingParent(d) || isScheduledWait(d) || d.bucket === 'automation_bound');
     }
 
     function entrySortScore(e) {
@@ -3708,39 +3729,61 @@
         let barLabel = '';
         if (activeKids.length > 0) {
           barStateCls = ' live';
-          barLabel = activeKids.length > 1 ? `${targetName} 等 ${activeKids.length} 个工作中` : `${targetName} · 工作中`;
+          barLabel = `${targetName} · 工作中`;
         } else if (interruptedKids.length > 0) {
           barStateCls = ' interrupted';
-          barLabel = interruptedKids.length > 1 ? `${targetName} 等 ${interruptedKids.length} 个异常` : `${targetName} · 异常中断`;
+          barLabel = `${targetName} · 异常中断`;
         } else if (needsKids.length > 0) {
           barStateCls = ' needs_you urgent';
-          barLabel = needsKids.length > 1 ? `${targetName} 等 ${needsKids.length} 个待处理` : `${targetName} · 待处理`;
+          barLabel = `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
         } else if (waitingKids.length > 0) {
           barStateCls = ' waiting-parent';
-          barLabel = waitingKids.length > 1 ? `${targetName} 等 ${waitingKids.length} 个等回流` : `${targetName} · 等待回流`;
+          barLabel = `${targetName} · 等待回流`;
         } else if (schedKids.length > 0) {
           barStateCls = ' scheduled_wait';
-          barLabel = schedKids.length > 1
-            ? `${targetName} 等 ${schedKids.length} 个定时等待`
-            : `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
+          barLabel = `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
         } else if (freshDoneKids.length > 0) {
           barStateCls = ' just_done';
-          barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
+          barLabel = `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}`;
         } else if (blockedKids.length > 0) {
           barStateCls = ' stale_task_blocked';
-          barLabel = blockedKids.length > 1 ? `${targetName} 等 ${blockedKids.length} 个残留阻断` : `${targetName} · 残留任务阻断`;
+          barLabel = `${targetName} · 残留阻断`;
         } else {
           if (targetChild.bucket === 'closable' || targetChild.bucket === 'just_done') {
             barStateCls = ' closable';
           } else if (targetChild.bucket === 'automation_bound') {
             barStateCls = ' automation_bound';
           }
-          barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
+          const fallbackStateLabel = targetChild.bucket === 'closable'
+            ? '已完成'
+            : bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild);
+          barLabel = `${targetName} · ${fallbackStateLabel}`;
         }
-        const leftContentHtml = `<span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span>`;
-        const subbarMode = descendants.length > 1 ? 'multi' : 'single';
-        const rightActionText = descendants.length > 1 ? `共 ${descendants.length} 项 →` : '直达 →';
-        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="${subbarMode}" ${targetAttrs} aria-label="直达 ${esc(targetName)}">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span class="card-subbar-count">${rightActionText}</span></span></button>`;
+        const totalCount = descendants.length;
+        const inProgressCount = descendants.filter(isInProgressSubtask).length;
+        const errCount = interruptedKids.length + blockedKids.length;
+        const leftContentHtml = `<span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="min-width:0;overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span>`;
+        const subbarMode = totalCount > 1 ? 'multi' : 'single';
+        let rightActionText = '直达 →';
+        let countToneCls = '';
+        if (totalCount > 1) {
+          if (inProgressCount > 0) {
+            rightActionText = `${inProgressCount}/${totalCount} 进行中 →`;
+            if (activeKids.length > 0) countToneCls = ' is-live';
+            else if (waitingKids.length > 0) countToneCls = ' is-waiting';
+            else countToneCls = ' is-sched';
+          } else if (errCount > 0) {
+            rightActionText = `${errCount}/${totalCount} 异常 →`;
+            countToneCls = interruptedKids.length > 0 ? ' is-danger' : ' is-blocked';
+          } else if (needsKids.length > 0) {
+            rightActionText = `${needsKids.length}/${totalCount} 待确认 →`;
+            countToneCls = ' is-warn';
+          } else {
+            rightActionText = `0/${totalCount} 进行中 →`;
+            countToneCls = ' is-idle';
+          }
+        }
+        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-subbar-mode="${subbarMode}" ${targetAttrs} aria-label="直达 ${esc(targetName)}">${leftContentHtml}<span class="card-subbar-right">${targetCtxHtml}<span class="card-subbar-count${countToneCls}">${rightActionText}</span></span></button>`;
       }
 
       const actorLabel = workerDisplayName(e);
@@ -4780,7 +4823,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.11';
+      const curVer = u?.currentVersion || snap?.version || '2.17.12';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5620,18 +5663,18 @@
         rows = fallbackDescendants.map((node) => ({ node, depth: 1, parentShort: rootShort }));
       }
       if (rows.length === 0) return '';
-      const activeN = rows.filter((r) => isActivelyWorking(r.node)).length;
-      const waitN = rows.filter((r) => isWaitingParent(r.node)).length;
-      const intN = rows.filter((r) => r.node.bucket === 'interrupted').length;
-      const needsN = rows.filter((r) => r.node.bucket === 'needs_you').length;
+      const inProgressCount = rows.filter((r) => isInProgressSubtask(r.node)).length;
+      const errN = rows.filter((r) => r.node && (r.node.bucket === 'interrupted' || r.node.bucket === 'stale_task_blocked')).length;
+      const needsN = rows.filter((r) => r.node && r.node.bucket === 'needs_you').length;
       const statExtraParts = [];
-      if (intN > 0) statExtraParts.push(`${intN} 异常`);
+      if (errN > 0) statExtraParts.push(`${errN} 异常`);
       if (needsN > 0) statExtraParts.push(`${needsN} 待确认`);
-      if (activeN > 0) statExtraParts.push(`${activeN} 工作中`);
-      if (waitN > 0) statExtraParts.push(`${waitN} 等回流`);
       const statExtraHtml = statExtraParts.length > 0
         ? `<span class="hover-tree-head-stats">${statExtraParts.map((s) => ` <span class="hover-tree-stat-seg">· ${esc(s)}</span>`).join('')}</span>`
         : '';
+      const headTitleText = rows.length > 1
+        ? `子任务链路 (${inProgressCount}/${rows.length} 进行中)`
+        : `子任务链路 (${rows.length})`;
 
       const nodesHtml = rows.map(({ node, depth, parentShort }) => {
         const isWork = isActivelyWorking(node);
@@ -5704,7 +5747,7 @@
       return `
         <div class="hover-tree">
           <div class="hover-tree-head">
-            <span class="hover-tree-head-main">子任务链路 (${rows.length})${statExtraHtml}</span>
+            <span class="hover-tree-head-main">${esc(headTitleText)}${statExtraHtml}</span>
             <span class="hover-tree-hint">点击直达 →</span>
           </div>
           <div class="hover-tree-list">${nodesHtml}</div>

@@ -348,6 +348,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       buildInlineSubtaskTreeHtml: (entry, desc) => buildInlineSubtaskTreeHtml(entry, desc),
       handleOuterCardHover: (ev) => handleOuterCardHover(ev),
       matchesBucketFor: (bucketName, entry, cls) => matchesBucketFor(bucketName, entry, cls),
+      isInProgressSubtask: (entry) => isInProgressSubtask(entry),
     })`,
     context
   );
@@ -402,7 +403,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.11',
+    version: '2.17.12',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -660,10 +661,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.11', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.11');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.11';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.11</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.12', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.12');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.12';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.12</);
   assert.match(
     PANEL_HTML,
     /\.toast\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s
@@ -981,8 +982,9 @@ test('Dispatched child Bot hover tree reuses main-card context thresholds (low/w
   });
 
   const treeHtml: string = h.api.buildHoverHierarchyHtml(parent);
-  // Header reflects counts cleanly without splitting mid-token
-  assert.match(treeHtml, /子任务链路 \(6\)<span class="hover-tree-head-stats">[\s\S]*· 1 异常[\s\S]*· 1 待确认[\s\S]*· 1 工作中[\s\S]*· 1 等回流[\s\S]*<\/span>/);
+  // Header reflects M/N in-progress counts cleanly alongside non-duplicate alert stats
+  assert.match(treeHtml, /子任务链路 \(2\/6 进行中\)<span class="hover-tree-head-stats">[\s\S]*· 1 异常[\s\S]*· 1 待确认[\s\S]*<\/span>/);
+  assert.doesNotMatch(treeHtml, /· 1 工作中|· 1 等回流/);
 
   // Helper to isolate one rendered hover-tree-node block by its data-key
   const nodeBlock = (key: string): string => {
@@ -2055,12 +2057,12 @@ test('v2.17.5 Unified card architecture: pure read-only status-chip, Zero-Shift 
   // - Row 2 full-width .item-title directly inside .tree-item
   // - Zero middle .item-meta-row / .detail-toggle-btn; zero interactive status-chip
   // - Collapsed outer card subbar is ALWAYS a direct focus button (NEVER toggleCard, zero downward caret):
-  //   multi shows 共 N 项 →, single shows 直达 →, both carry data-dispatched
+  //   multi shows M/N 进行中 →, single shows 直达 →, both carry data-dispatched
   assert.match(treeHtml, /<div class="item-eyebrow">[\s\S]*<span class="meta-seg actor">01-招财💰<\/span><span class="eyebrow-sep" aria-hidden="true">·<\/span><span class="eyebrow-ctx ctx-num high">174k<\/span>[\s\S]*<span class="status-chip working active-working"><span class="dot live"><\/span>工作中<\/span>[\s\S]*<button type="button" class="card-expand-btn" data-action="toggleCard" data-key="home:parent-multi" aria-expanded="false" aria-label="展开卡片详情"><svg class="expand-chevron"/);
   assert.match(treeHtml, /<div class="item-title">Bot 工作台取消 Hover 弹窗改原地展开<\/div>/);
   assert.match(treeHtml, /<span class="meta-seg actor">05-测试<\/span>\s*<\/div>\s*<div class="item-eyebrow-right">\s*<span class="status-chip home_idle">/);
   assert.doesNotMatch(treeHtml, /item-meta-row|detail-toggle-btn|is-toggleable|role="button"|subbar-caret|card-subbar-main|card-subbar-jump/);
-  assert.match(treeHtml, /class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="sub:child-1"[^>]*data-dispatched="0"[^>]*>(?:(?!<\/button>)[\s\S])*<span class="card-subbar-count">共 2 项 →<\/span><\/span><\/button>/);
+  assert.match(treeHtml, /class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="sub:child-1"[^>]*data-dispatched="0"[^>]*>(?:(?!<\/button>)[\s\S])*<span class="card-subbar-count is-live">1\/2 进行中 →<\/span><\/span><\/button>/);
   assert.match(treeHtml, /class="card-subbar live" data-subbar-mode="single" data-action="focus" data-key="sub:single-child"[^>]*data-dispatched="0"[^>]*>(?:(?!<\/button>)[\s\S])*<span class="card-subbar-count">直达 →<\/span><\/span><\/button>/);
   // Zero native title="..." anywhere inside rendered cards!
   assert.doesNotMatch(treeHtml, /\btitle=/, 'collapsed outer cards MUST contain zero native title attributes');
@@ -2113,7 +2115,7 @@ test('v2.17.5 Unified card architecture: pure read-only status-chip, Zero-Shift 
   assert.match(multiCardSlice, />会话累计<\/span>[\s\S]*>1\.8M<\/span>[\s\S]*总命中 89%/);
   assert.match(multiCardSlice, /class="detail-foot inline-detail-foot"[\s\S]*始于 [\s\S]*窗口 1\.0M[\s\S]*antigravity/);
   assert.doesNotMatch(multiCardSlice, /class="detail-foot inline-detail-foot"[^>]*>[^<]*(?:指令 |· 17%)/);
-  assert.match(multiCardSlice, /子任务链路 \(2\)/);
+  assert.match(multiCardSlice, /子任务链路 \(1\/2 进行中\)/);
   assert.match(multiCardSlice, /精修卡片内原地展开样式与动画/);
   assert.match(multiCardSlice, /回归单测与插件构建验收/);
   assert.match(multiCardSlice, /<div class="card-expanded-bar" data-action="inlineDrawerNoop">[\s\S]*<button type="button" class="expanded-open-btn" data-action="focus" data-key="home:parent-multi"[^>]*>打开对话 ↗<\/button>[\s\S]*<button type="button" class="expanded-collapse-btn" data-action="collapseCard" data-key="home:parent-multi" aria-label="收起卡片详情"><span>收起<\/span><svg class="collapse-caret"[^>]*>.*<\/svg><\/button>\s*<\/div>\s*<\/div>/);
@@ -2710,7 +2712,7 @@ test('v2.17.7 Focus hardening, silent workspace_only & floating bottom toast: pi
   ]);
   assert.match(
     subbarCardHtml,
-    /<button type="button" class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="wt:multi-tab-worker"[^>]*data-dispatched="1"[^>]*>[\s\S]*ca-workspace · develop_V2\.2\.0 等 2 个工作中[\s\S]*共 3 项 →<\/span><\/span><\/button>/
+    /<button type="button" class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="wt:multi-tab-worker"[^>]*data-dispatched="1"[^>]*>[\s\S]*ca-workspace · develop_V2\.2\.0 · 工作中[\s\S]*<span class="card-subbar-count is-live">2\/3 进行中 →<\/span><\/span><\/button>/
   );
   assert.doesNotMatch(subbarCardHtml, /class="card-subbar[^"]*"[^>]*data-action="toggleCard"/);
 
@@ -2720,7 +2722,7 @@ test('v2.17.7 Focus hardening, silent workspace_only & floating bottom toast: pi
   const intSubbarHtml: string = h.api.renderChatItem(parent, false, null, [olderInterrupted, newerInterrupted]);
   assert.match(
     intSubbarHtml,
-    /class="card-subbar interrupted" data-subbar-mode="multi" data-action="focus" data-key="sub:int-newer"[^>]*>[\s\S]*04-功能开发⚙️ 等 2 个异常[\s\S]*共 2 项 →/
+    /class="card-subbar interrupted" data-subbar-mode="multi" data-action="focus" data-key="sub:int-newer"[^>]*>[\s\S]*04-功能开发⚙️ · 异常中断[\s\S]*<span class="card-subbar-count is-danger">2\/2 异常 →<\/span>/
   );
 
   // 3. Clicking a card whose liveEntry is temporarily missing falls back to `data-dispatched="1"` attribute
@@ -2901,13 +2903,13 @@ test('v2.17.8 KPI root-card counting parity: 1 big session with 3 active working
   const workingHtml = h.elements.get('treeContent')!.innerHTML;
   assert.equal(countRenderedRootCards(workingHtml), 1);
   assert.match(workingHtml, /data-key="sub:big-root"/);
-  assert.match(workingHtml, /等 3 个工作中/);
-  assert.match(workingHtml, /<span class="card-subbar-count">共 3 项 →<\/span>/);
+  assert.doesNotMatch(workingHtml, /等 3 个工作中|共 3 项/);
+  assert.match(workingHtml, /<span class="card-subbar-count is-live">3\/3 进行中 →<\/span>/);
 
-  // Expanding bigRoot shows 子任务链路 (3)
+  // Expanding bigRoot shows 子任务链路 (3/3 进行中)
   h.api.getState().expandedCardKeys.add('sub:big-root');
   h.api.render();
-  assert.match(h.elements.get('treeContent')!.innerHTML, /子任务链路 \(3\)/);
+  assert.match(h.elements.get('treeContent')!.innerHTML, /子任务链路 \(3\/3 进行中\)/);
   h.api.getState().expandedCardKeys.delete('sub:big-root');
 
   // Click closable pill -> renders EXACTLY 6 root cards
@@ -3706,4 +3708,178 @@ test('v2.17.11 removeStale interaction: in-flight disabled 删除中... + double
   assert.equal(hErr.api.getState().removingStaleKeys.size, 0);
   assert.match(hErr.elements.get('toast')!.textContent, /已取消删除/);
   assert.match(hErr.elements.get('treeContent')!.innerHTML, /class="mini-btn danger" aria-label="删除残留任务阻断条目" data-action="removeStale"[^>]*>删除<\/button>/);
+});
+
+test('v2.17.12 Subtask M/N in-progress counter: collapsed card-subbar, semantic tone classes, isInProgressSubtask parity, and expanded buildHoverHierarchyHtml header', () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+  h.setSnapshot(makeSampleSnapshot());
+
+  // 0. Pure function isInProgressSubtask matches v2.17.9 working segment 100%
+  assert.equal(h.api.isInProgressSubtask(null), false);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'working', waitingOnChildren: false }), true);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'working', waitingOnChildren: true }), true);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'scheduled_wait' }), true);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'automation_bound' }), true);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'interrupted' }), false);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'stale_task_blocked' }), false);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'needs_you' }), false);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'just_done' }), false);
+  assert.equal(h.api.isInProgressSubtask({ bucket: 'closable' }), false);
+
+  const parentSid = '12121212-1212-4212-8212-121212121200';
+  const parent = {
+    key: 'home:p-v21712',
+    workspaceId: 'ws-bot-01',
+    sessionId: parentSid,
+    name: 'MacMini-01-招财💰',
+    botName: 'MacMini-01-招财💰',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '多子任务进度主卡片',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    lastMessage: '协调多个子任务',
+    updatedAt: now,
+    stateStartedAt: now,
+    contextTokens: 80_000,
+    contextLevel: 'ok',
+  };
+  const makeKid = (idx: number, overrides: Record<string, unknown>) => ({
+    key: `sub:v21712-kid-${idx}`,
+    workspaceId: 'ws-bot-04',
+    sessionId: `12121212-1212-4212-8212-12121212120${idx}`,
+    name: 'MacMini-04-功能开发⚙️',
+    botName: 'MacMini-04-功能开发⚙️',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    delegatedFromSessionId: parentSid,
+    title: `子任务 ${idx}`,
+    bucket: 'closable',
+    rawState: 'done',
+    updatedAt: now - idx * 10_000,
+    stateStartedAt: now - idx * 10_000,
+    lastTurnCompletedAt: now - 10 * 60_000,
+    contextTokens: 64_000,
+    contextLevel: 'ok',
+    ...overrides,
+  });
+
+  // 1. 6 subtasks, 0 in-progress (all done/closable) -> 0/6 进行中 → (is-idle) & NO redundant 等 6 个子任务
+  const allDoneKids = [1, 2, 3, 4, 5, 6].map((i) => makeKid(i, { bucket: 'closable' }));
+  const htmlAllDone: string = h.api.renderChatItem(parent, false, null, allDoneKids);
+  assert.match(
+    htmlAllDone,
+    /class="card-subbar closable" data-subbar-mode="multi" data-action="focus" data-key="sub:v21712-kid-1"[^>]*>[\s\S]*04-功能开发⚙️ · 已完成[\s\S]*<span class="card-subbar-count is-idle">0\/6 进行中 →<\/span><\/span><\/button>/
+  );
+  assert.doesNotMatch(htmlAllDone, /等 6 个子任务|共 6 项/);
+
+  // 2. 6 subtasks, 2 in-progress (1 active working + 1 waiting-parent) -> 2/6 进行中 → (is-live)
+  const twoInProgressKids = [
+    makeKid(1, { bucket: 'working', rawState: 'working', waitingOnChildren: false, updatedAt: now }),
+    makeKid(2, { bucket: 'working', rawState: 'done', waitingOnChildren: true, updatedAt: now - 1000 }),
+    makeKid(3, { bucket: 'closable' }),
+    makeKid(4, { bucket: 'closable' }),
+    makeKid(5, { bucket: 'just_done', justCompletedAt: now - 10_000, lastTurnCompletedAt: now - 10_000 }),
+    makeKid(6, { bucket: 'closable' }),
+  ];
+  const htmlTwoLive: string = h.api.renderChatItem(parent, false, null, twoInProgressKids);
+  assert.match(
+    htmlTwoLive,
+    /class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="sub:v21712-kid-1"[^>]*>[\s\S]*04-功能开发⚙️ · 工作中[\s\S]*<span class="card-subbar-count is-live">2\/6 进行中 →<\/span><\/span><\/button>/
+  );
+  assert.doesNotMatch(htmlTwoLive, /等 \d+ 个/);
+
+  // 2b. Waiting-only in-progress -> is-waiting; scheduled_wait/automation_bound-only -> is-sched
+  const waitingOnlyKids = [
+    makeKid(1, { bucket: 'working', rawState: 'done', waitingOnChildren: true }),
+    makeKid(2, { bucket: 'closable' }),
+  ];
+  const htmlWaitOnly: string = h.api.renderChatItem(parent, false, null, waitingOnlyKids);
+  assert.match(htmlWaitOnly, /04-功能开发⚙️ · 等待回流[\s\S]*<span class="card-subbar-count is-waiting">1\/2 进行中 →<\/span>/);
+
+  const schedOnlyKids = [
+    makeKid(1, { bucket: 'scheduled_wait', rawState: 'done' }),
+    makeKid(2, { bucket: 'automation_bound', rawState: 'done' }),
+    makeKid(3, { bucket: 'closable' }),
+  ];
+  const htmlSchedOnly: string = h.api.renderChatItem(parent, false, null, schedOnlyKids);
+  assert.match(htmlSchedOnly, /04-功能开发⚙️ · 定时等待[\s\S]*<span class="card-subbar-count is-sched">2\/3 进行中 →<\/span>/);
+
+  // 3. 0 in-progress, 1 interrupted or stale_task_blocked -> 1/6 异常 → (is-danger / is-blocked)
+  const oneInterruptedKids = [
+    makeKid(1, { bucket: 'interrupted', rawState: 'done' }),
+    makeKid(2, { bucket: 'closable' }),
+    makeKid(3, { bucket: 'closable' }),
+    makeKid(4, { bucket: 'closable' }),
+    makeKid(5, { bucket: 'closable' }),
+    makeKid(6, { bucket: 'closable' }),
+  ];
+  const htmlOneInt: string = h.api.renderChatItem(parent, false, null, oneInterruptedKids);
+  assert.match(htmlOneInt, /04-功能开发⚙️ · 异常中断[\s\S]*<span class="card-subbar-count is-danger">1\/6 异常 →<\/span>/);
+
+  const oneBlockedKids = [
+    makeKid(1, { bucket: 'stale_task_blocked', rawState: 'done' }),
+    makeKid(2, { bucket: 'closable' }),
+    makeKid(3, { bucket: 'closable' }),
+    makeKid(4, { bucket: 'closable' }),
+    makeKid(5, { bucket: 'closable' }),
+    makeKid(6, { bucket: 'closable' }),
+  ];
+  const htmlOneBlocked: string = h.api.renderChatItem(parent, false, null, oneBlockedKids);
+  assert.match(htmlOneBlocked, /04-功能开发⚙️ · 残留阻断[\s\S]*<span class="card-subbar-count is-blocked">1\/6 异常 →<\/span>/);
+
+  // 4. 0 in-progress, 0 error, 1 needs_you -> 1/6 待确认 → (is-warn)
+  const oneNeedsKids = [
+    makeKid(1, { bucket: 'needs_you', rawState: 'needs_you' }),
+    makeKid(2, { bucket: 'closable' }),
+    makeKid(3, { bucket: 'closable' }),
+    makeKid(4, { bucket: 'closable' }),
+    makeKid(5, { bucket: 'closable' }),
+    makeKid(6, { bucket: 'closable' }),
+  ];
+  const htmlOneNeeds: string = h.api.renderChatItem(parent, false, null, oneNeedsKids);
+  assert.match(htmlOneNeeds, /04-功能开发⚙️ · 待确认[\s\S]*<span class="card-subbar-count is-warn">1\/6 待确认 →<\/span>/);
+
+  // 5. Single subtask keeps 直达 → (with targetCtxHtml)
+  const singleKid = [makeKid(1, { bucket: 'working', rawState: 'working', waitingOnChildren: false, contextTokens: 120_000, contextLevel: 'warn' })];
+  const htmlSingle: string = h.api.renderChatItem(parent, false, null, singleKid);
+  assert.match(
+    htmlSingle,
+    /class="card-subbar live" data-subbar-mode="single"[\s\S]*04-功能开发⚙️ · 工作中[\s\S]*<span class="card-subbar-ctx ctx-num warn">120k<\/span><span class="card-subbar-count">直达 →<\/span><\/span><\/button>/
+  );
+
+  // 6. Expanded buildHoverHierarchyHtml header shows 子任务链路 (M/N 进行中) for multi, 子任务链路 (1) for single
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [parent, ...twoInProgressKids],
+  });
+  const multiTreeHtml: string = h.api.buildHoverHierarchyHtml(parent);
+  assert.match(multiTreeHtml, /<span class="hover-tree-head-main">子任务链路 \(2\/6 进行中\)<\/span>/);
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [parent, ...allDoneKids],
+  });
+  const zeroTreeHtml: string = h.api.buildHoverHierarchyHtml(parent);
+  assert.match(zeroTreeHtml, /<span class="hover-tree-head-main">子任务链路 \(0\/6 进行中\)<\/span>/);
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [parent, ...singleKid],
+  });
+  const singleTreeHtml: string = h.api.buildHoverHierarchyHtml(parent);
+  assert.match(singleTreeHtml, /<span class="hover-tree-head-main">子任务链路 \(1\)<\/span>/);
+
+  // Narrow-sidebar non-overflow/non-wrap CSS guard assertions
+  assert.match(PANEL_HTML, /\.card-subbar\s*\{[^}]*overflow:\s*hidden;[^}]*white-space:\s*nowrap;/s);
+  assert.match(PANEL_HTML, /\.card-subbar-count\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
 });
