@@ -399,7 +399,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.3',
+    version: '2.17.4',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,10 +657,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.3', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.3');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.3';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.3</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.4', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.4');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.4';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.4</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
   // Narrow sidebar hoverCard popup & dead hover-popover code must be 100% removed
   assert.doesNotMatch(
@@ -974,8 +974,8 @@ test('Dispatched child Bot hover tree reuses main-card context thresholds (low/w
   });
 
   const treeHtml: string = h.api.buildHoverHierarchyHtml(parent);
-  // Header reflects counts cleanly
-  assert.match(treeHtml, /子任务（6 项 · 1 异常 · 1 待确认 · 1 工作中 · 1 等回流）/);
+  // Header reflects counts cleanly without splitting mid-token
+  assert.match(treeHtml, /子任务链路 \(6\)<span class="hover-tree-head-stats">[\s\S]*· 1 异常[\s\S]*· 1 待确认[\s\S]*· 1 工作中[\s\S]*· 1 等回流[\s\S]*<\/span>/);
 
   // Helper to isolate one rendered hover-tree-node block by its data-key
   const nodeBlock = (key: string): string => {
@@ -1435,14 +1435,14 @@ test('Finalized UI contract: outer card shows Bot + Context ONLY (no total token
   const cardHtml: string = h.api.renderChatItem(withTokens, false, null, []);
   assert.match(cardHtml, /class="meta-seg actor">01-招财<\/span>/);
   assert.match(cardHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num high">179k<\/span><\/span>/);
-  assert.match(cardHtml, /class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.match(cardHtml, /class="detail-toggle-btn" data-action="toggleCard"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
   assert.doesNotMatch(cardHtml, /card-metrics-group|metric-slot|metric-ctx-btn|meta-seg tok|meta-seg cache|>总<|>命中<|182k|89%/);
   assert.doesNotMatch(cardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
   // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: outer card shows static 上下文 198k + independent 详情 ▾ (NO 总 1.2M / 命中 82% / timestamps / duration / turns)
   const workerCardHtml: string = h.api.renderChatItem(workerWithTokens, false, null, []);
   assert.match(workerCardHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num high">198k<\/span><\/span>/);
-  assert.match(workerCardHtml, /class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.match(workerCardHtml, /class="detail-toggle-btn" data-action="toggleCard"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
   assert.doesNotMatch(workerCardHtml, /card-metrics-group|metric-slot|metric-ctx-btn|>总<|>命中<|1\.2M|82%/);
   assert.doesNotMatch(workerCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
@@ -1451,7 +1451,7 @@ test('Finalized UI contract: outer card shows Bot + Context ONLY (no total token
     const emptyCardHtml: string = h.api.renderChatItem(emptyEntry, false, null, []);
     assert.doesNotMatch(emptyCardHtml, /NaN|undefined|card-metrics-group|metric-slot|metric-ctx-btn|>总<|>命中<|meta-seg tok|meta-seg cache/);
     assert.match(emptyCardHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num">64k<\/span><\/span>/);
-    assert.match(emptyCardHtml, /class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+    assert.match(emptyCardHtml, /class="detail-toggle-btn" data-action="toggleCard"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
     assert.doesNotMatch(emptyCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
   }
 
@@ -1778,12 +1778,18 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
   assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
 });
 
-test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion: zero narrow hover popovers, deterministic click actions, polling state persistence, and zero native title pollution', async () => {
-  // 1. CSS contract for inline drawers & toggleable triggers
+test('v2.17.4 Unified binary card expand/collapse state machine + bottom sticky collapse bar: single expandedCardKeys, unwrapped title, inline subtasks replace subbar, zero middle collapse button, zero native title pollution', async () => {
+  // 1. CSS & state contract for unified binary card expand/collapse
+  assert.doesNotMatch(PANEL_HTML, /expandedDetailKeys|expandedSubtaskKeys|toggleDetail|toggleSubtasks/);
+  assert.match(PANEL_HTML, /expandedCardKeys:\s*new Set\(\)/);
+  assert.match(PANEL_HTML, /\.tree-item\.is-expanded\s*\{[^}]*overflow:\s*clip;[^}]*padding-bottom:\s*0;/s);
+  assert.match(PANEL_HTML, /\.tree-item\.is-expanded\s+\.item-top\s*\{[^}]*height:\s*auto;[^}]*align-items:\s*flex-start;/s);
+  assert.match(PANEL_HTML, /\.tree-item\.is-expanded\s+\.item-title\s*\{[^}]*white-space:\s*normal;[^}]*overflow:\s*visible;[^}]*user-select:\s*text;/s);
   assert.match(PANEL_HTML, /\.card-inline-drawer\s*\{[^}]*user-select:\s*text;/s);
   assert.match(PANEL_HTML, /\.card-inline-detail\s*\{[^}]*border-top:\s*1px solid var\(--hairline\);/s);
   assert.match(PANEL_HTML, /\.detail-toggle-btn\s*\{[^}]*border-radius:\s*999px;[^}]*cursor:\s*pointer;/s);
-  assert.match(PANEL_HTML, /\.detail-toggle-btn\.is-open\s+\.inline-caret,\s*\.card-subbar\.is-open\s+\.inline-caret\s*\{[^}]*rotate\(180deg\);/s);
+  assert.match(PANEL_HTML, /\.card-collapse-bar\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*0;[^}]*border-top:\s*1px solid var\(--hairline-strong\);[^}]*background:\s*var\(--collapse-bg\);/s);
+  assert.match(PANEL_HTML, /\.list-shell\s*\{[^}]*padding:\s*2px 3px 0;/s);
   assert.doesNotMatch(PANEL_HTML, /\.metric-ctx-btn\b/);
   assert.match(PANEL_HTML, /\.detail-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s);
 
@@ -2051,46 +2057,60 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   // Switch to Home scope so home:parent-multi, home:parent-single, home:idle-no-ctx render in #treeContent
   await h.clickEl(h.elements.get('tabScopeHome')!);
   let treeHtml = h.elements.get('treeContent')!.innerHTML;
-  // Collapsed outer card: static 上下文 174k + independent 详情 ▾ button; no-ctx card omits 上下文 and keeps aligned 详情 ▾; multi subtask 共 2 项 + SVG chevron; single subtask main toggle + independent 直达 →
-  assert.match(treeHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num high">174k<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="home:parent-multi" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
-  assert.match(treeHtml, /<div class="item-meta-right"><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="home:idle-no-ctx" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
-  assert.match(treeHtml, /data-subbar-mode="multi" data-action="toggleSubtasks" data-key="home:parent-multi" aria-expanded="false"[\s\S]*共 2 项<\/span><svg class="inline-caret"[^>]*>.*<\/svg>/);
-  assert.match(treeHtml, /data-subbar-mode="single"><button type="button" class="card-subbar-main" data-action="toggleSubtasks" data-key="home:parent-single" aria-expanded="false"[\s\S]*<button type="button" class="card-subbar-jump" data-action="focus" data-key="sub:single-child"[^>]*>直达 →<\/button>/);
+  // Collapsed outer card: static 上下文 174k + 详情 ▾ button; no-ctx card omits 上下文 and keeps aligned 详情 ▾;
+  // multi subtask subbar has NO extra fold caret and triggers unified toggleCard; single subtask subbar main triggers toggleCard + independent 直达 →
+  assert.match(treeHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num high">174k<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleCard" data-key="home:parent-multi" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.match(treeHtml, /<div class="item-meta-right"><button type="button" class="detail-toggle-btn" data-action="toggleCard" data-key="home:idle-no-ctx" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
+  assert.match(treeHtml, /data-subbar-mode="multi" data-action="toggleCard" data-key="home:parent-multi"[^>]*>(?:(?!<\/button>)[\s\S])*共 2 项<\/span><\/span><\/button>/);
+  assert.doesNotMatch(treeHtml, /class="card-subbar[^"]*"[^>]*>(?:(?!<\/button>)[\s\S])*inline-caret/, 'subbar MUST NOT render a redundant independent fold caret');
+  assert.match(treeHtml, /data-subbar-mode="single"><button type="button" class="card-subbar-main" data-action="toggleCard" data-key="home:parent-single"[^>]*>(?:(?!<\/button>)[\s\S])*<\/button><button type="button" class="card-subbar-jump" data-action="focus" data-key="sub:single-child"[^>]*>直达 →<\/button>/);
   // Zero native title="..." anywhere inside rendered cards!
   assert.doesNotMatch(treeHtml, /\btitle=/, 'collapsed outer cards MUST contain zero native title attributes');
 
-  // 4. Click static 上下文 MUST NOT toggle detail drawer; click independent 「详情 ▾」 button -> expands inline detail drawer in-place without triggering focus
+  // 4. Click static 上下文 MUST NOT expand card; click 「详情 ▾」 expands full card (detail + subtasks + bottom collapse bar) in ONE step without triggering focus
   const staticCtxSpan = new MockElement('', 'SPAN', 'metric-ctx');
   staticCtxSpan.parent = cardBody;
   h.rpcCalls.length = 0;
   await h.clickEl(staticCtxSpan);
-  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), false, 'clicking static 上下文 MUST NOT expand detail drawer');
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-multi'), false, 'clicking static 上下文 MUST NOT expand card');
 
   const detailToggleBtn = new MockElement('', 'BUTTON', 'detail-toggle-btn', {
-    'data-action': 'toggleDetail',
+    'data-action': 'toggleCard',
     'data-key': 'home:parent-multi',
   });
   detailToggleBtn.parent = cardBody;
   h.rpcCalls.length = 0;
   await h.clickEl(detailToggleBtn);
-  assert.equal(h.rpcCalls.filter((c) => c.method === 'focus').length, 0, 'toggling detail drawer MUST NOT trigger focus');
-  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
+  assert.equal(h.rpcCalls.filter((c) => c.method === 'focus').length, 0, 'expanding card MUST NOT trigger focus');
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-multi'), true);
   treeHtml = h.elements.get('treeContent')!.innerHTML;
-  assert.match(treeHtml, /class="detail-toggle-btn is-open" data-action="toggleDetail" data-key="home:parent-multi" aria-expanded="true"><span>收起<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
-  assert.match(treeHtml, /class="item-msg is-expanded">这是一段很长的完整回复摘要内容，外层单行被截断后，点开卡片内详情抽屉可以一次完整看完并拖选复制。<\/div>/);
-  assert.match(treeHtml, /class="card-inline-drawer card-inline-detail" data-inline-drawer="detail" data-drawer-root="home:parent-multi" data-action="inlineDrawerNoop"/);
-  assert.doesNotMatch(treeHtml, /inline-detail-summary/);
-  assert.match(treeHtml, />本次耗时<\/span>[\s\S]*data-live-dur-key="home:parent-multi"/);
-  assert.match(treeHtml, />本轮消耗<\/span>[\s\S]*>48k<\/span>[\s\S]*入4\.8k·出1\.4k/);
-  assert.match(treeHtml, />缓存命中<\/span>[\s\S]*>90%<\/span>[\s\S]*命中读 42k/);
-  assert.match(treeHtml, />会话累计<\/span>[\s\S]*>1\.8M<\/span>[\s\S]*总命中 89%/);
-  assert.match(treeHtml, /class="detail-foot inline-detail-foot"[\s\S]*始于 [\s\S]*窗口 1\.0M[\s\S]*antigravity/);
-  assert.doesNotMatch(treeHtml, /class="detail-foot inline-detail-foot"[^>]*>[^<]*(?:指令 |· 17%)/);
-  assert.doesNotMatch(treeHtml, /\btitle=/, 'expanded detail drawer MUST contain zero native title attributes');
+
+  const multiMarker = treeHtml.indexOf('data-hover-entry="home:parent-multi"');
+  const multiStart = treeHtml.lastIndexOf('<div class="tree-item', multiMarker);
+  const nextWrap = treeHtml.indexOf('<div class="work-item-wrap', multiMarker);
+  const multiCardSlice = treeHtml.slice(multiStart, nextWrap === -1 ? treeHtml.length : nextWrap);
+  // Expanded card has .is-expanded, hides middle 详情/收起 button, hides collapsed .card-subbar, shows full detail + tiled 子任务链路 (2) + unique bottom collapse bar!
+  assert.match(multiCardSlice, /tree-item [^"]*is-expanded/);
+  assert.doesNotMatch(multiCardSlice, /detail-toggle-btn/, 'expanded card MUST hide middle 详情/收起 toggle button');
+  assert.doesNotMatch(multiCardSlice, /class="card-subbar/, 'expanded card MUST replace collapsed subbar with full subtask list (zero duplication)');
+  assert.match(multiCardSlice, /class="item-msg is-expanded">这是一段很长的完整回复摘要内容，外层单行被截断后，点开卡片内详情抽屉可以一次完整看完并拖选复制。<\/div>/);
+  assert.match(multiCardSlice, /class="card-inline-drawer card-inline-detail" data-inline-drawer="card" data-drawer-root="home:parent-multi" data-action="inlineDrawerNoop"/);
+  assert.doesNotMatch(multiCardSlice, /inline-detail-summary/);
+  assert.match(multiCardSlice, />本次耗时<\/span>[\s\S]*data-live-dur-key="home:parent-multi"/);
+  assert.match(multiCardSlice, />本轮消耗<\/span>[\s\S]*>48k<\/span>[\s\S]*入4\.8k·出1\.4k/);
+  assert.match(multiCardSlice, />缓存命中<\/span>[\s\S]*>90%<\/span>[\s\S]*命中读 42k/);
+  assert.match(multiCardSlice, />会话累计<\/span>[\s\S]*>1\.8M<\/span>[\s\S]*总命中 89%/);
+  assert.match(multiCardSlice, /class="detail-foot inline-detail-foot"[\s\S]*始于 [\s\S]*窗口 1\.0M[\s\S]*antigravity/);
+  assert.doesNotMatch(multiCardSlice, /class="detail-foot inline-detail-foot"[^>]*>[^<]*(?:指令 |· 17%)/);
+  assert.match(multiCardSlice, /子任务链路 \(2\)/);
+  assert.match(multiCardSlice, /精修卡片内原地展开样式与动画/);
+  assert.match(multiCardSlice, /回归单测与插件构建验收/);
+  assert.match(multiCardSlice, /<button type="button" class="card-collapse-bar" data-action="collapseCard" data-key="home:parent-multi" aria-label="收起卡片详情"><span>收起<\/span><svg class="collapse-caret"[^>]*>.*<\/svg><\/button>\s*<\/div>/);
+  assert.doesNotMatch(treeHtml, /\btitle=/, 'expanded card MUST contain zero native title attributes');
 
   // Clicking inside the expanded drawer (e.g. selecting/copying text) hits inlineDrawerNoop and NEVER triggers focus
   const drawerEl = new MockElement('', 'DIV', 'card-inline-drawer card-inline-detail', {
-    'data-inline-drawer': 'detail',
+    'data-inline-drawer': 'card',
     'data-action': 'inlineDrawerNoop',
   });
   drawerEl.parent = cardBody;
@@ -2100,26 +2120,7 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   await h.clickEl(statNode);
   assert.equal(h.rpcCalls.length, 0, 'clicking inside inline detail drawer MUST NOT trigger focus');
 
-  // 5. Click multi-subtask bar -> expands inline subtask tree simultaneously (dual-expanded state!) without triggering parent focus
-  const multiSubbarBtn = new MockElement('', 'BUTTON', 'card-subbar live', {
-    'data-action': 'toggleSubtasks',
-    'data-key': 'home:parent-multi',
-  });
-  multiSubbarBtn.parent = cardBody;
-  h.rpcCalls.length = 0;
-  await h.clickEl(multiSubbarBtn);
-  assert.equal(h.rpcCalls.filter((c) => c.method === 'focus').length, 0, 'toggling subtask tree MUST NOT trigger parent focus');
-  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
-  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-multi'), true);
-  treeHtml = h.elements.get('treeContent')!.innerHTML;
-  assert.match(treeHtml, /has-inline-open/);
-  assert.match(treeHtml, /data-inline-drawer="detail" data-drawer-root="home:parent-multi"/);
-  assert.match(treeHtml, /data-inline-drawer="subtasks" data-drawer-root="home:parent-multi"/);
-  assert.match(treeHtml, /精修卡片内原地展开样式与动画/);
-  assert.match(treeHtml, /回归单测与插件构建验收/);
-  assert.doesNotMatch(treeHtml, /\btitle=/, 'dual-expanded card MUST contain zero native title attributes');
-
-  // Clicking a child node inside the inline subtask tree jumps directly to that child session
+  // Clicking a child node inside the inline subtask list jumps directly to that child session
   const childNode = new MockElement('', 'DIV', 'hover-tree-node', {
     'data-action': 'focus',
     'data-key': 'sub:child-1',
@@ -2134,18 +2135,7 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   assert.equal(h.rpcCalls[0].method, 'focus');
   assert.equal((h.rpcCalls[0].data as { key?: string }).key, 'sub:child-1');
 
-  // 6. Single-subtask bar: main body expands full title/status/duration without jumping; right 直达 → jumps directly to child without toggling
-  const singleMainBtn = new MockElement('', 'BUTTON', 'card-subbar-main', {
-    'data-action': 'toggleSubtasks',
-    'data-key': 'home:parent-single',
-  });
-  h.rpcCalls.length = 0;
-  await h.clickEl(singleMainBtn);
-  assert.equal(h.rpcCalls.length, 0, 'single-subtask main click MUST NOT trigger focus');
-  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-single'), true);
-  treeHtml = h.elements.get('treeContent')!.innerHTML;
-  assert.match(treeHtml, /data-inline-drawer="subtasks" data-drawer-root="home:parent-single"[\s\S]*单子任务超长完整标题在原地展开后可完整阅读且显示耗时与上下文/);
-
+  // 5. Single-subtask bar: main body expands full card (detail + full subtask) without jumping; right 直达 → jumps directly to child without changing expand state
   const singleJumpBtn = new MockElement('', 'BUTTON', 'card-subbar-jump', {
     'data-action': 'focus',
     'data-key': 'sub:single-child',
@@ -2158,9 +2148,20 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   assert.equal(h.rpcCalls.length, 1);
   assert.equal(h.rpcCalls[0].method, 'focus');
   assert.equal((h.rpcCalls[0].data as { key?: string }).key, 'sub:single-child');
-  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-single'), true, '直达 → MUST NOT collapse expanded subtask state');
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), false, '直达 → MUST NOT toggle parent expand state');
 
-  // 7. Polling refresh state preservation: updating snapshot MUST keep expandedDetailKeys & expandedSubtaskKeys open!
+  const singleMainBtn = new MockElement('', 'BUTTON', 'card-subbar-main', {
+    'data-action': 'toggleCard',
+    'data-key': 'home:parent-single',
+  });
+  h.rpcCalls.length = 0;
+  await h.clickEl(singleMainBtn);
+  assert.equal(h.rpcCalls.length, 0, 'single-subtask main click MUST NOT trigger focus');
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), true);
+  treeHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(treeHtml, /data-drawer-root="home:parent-single"[\s\S]*子任务链路 \(1\)[\s\S]*单子任务超长完整标题在原地展开后可完整阅读且显示耗时与上下文/);
+
+  // 6. Polling refresh state preservation: updating snapshot MUST keep expandedCardKeys open; removing an entry cleans only that key!
   h.setSnapshot({
     ...makeSampleSnapshot(),
     updatedAt: now + 3_000,
@@ -2168,40 +2169,57 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
       item.key === 'home:parent-multi' ? { ...item, contextTokens: 178_000, lastMessage: '轮询刷新后的最新摘要文本' } : item
     ),
   });
-  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
-  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-multi'), true);
-  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-single'), true);
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-multi'), true);
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), true);
   treeHtml = h.elements.get('treeContent')!.innerHTML;
   assert.match(treeHtml, /178k/);
   assert.match(treeHtml, /轮询刷新后的最新摘要文本/);
-  assert.match(treeHtml, /data-inline-drawer="detail" data-drawer-root="home:parent-multi"/);
-  assert.match(treeHtml, /data-inline-drawer="subtasks" data-drawer-root="home:parent-multi"/);
+  assert.match(treeHtml, /data-inline-drawer="card" data-drawer-root="home:parent-multi"/);
 
-  // Clicking toggles again collapses cleanly
-  await h.clickEl(detailToggleBtn);
-  await h.clickEl(multiSubbarBtn);
-  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), false);
-  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-multi'), false);
+  // Clicking bottom collapse bar collapses cleanly WITHOUT triggering focus!
+  const collapseBarBtn = new MockElement('', 'BUTTON', 'card-collapse-bar', {
+    'data-action': 'collapseCard',
+    'data-key': 'home:parent-multi',
+  });
+  collapseBarBtn.parent = cardBody;
+  h.rpcCalls.length = 0;
+  await h.clickEl(collapseBarBtn);
+  assert.equal(h.rpcCalls.length, 0, 'clicking bottom collapse bar MUST NOT trigger focus');
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-multi'), false);
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), true);
 
-  // 8. Specialized status pills (定时等待 / 残留任务阻断 / 异常中断 / 待确认) are clickable to expand inline detail drawer; regular status pills are NOT
+  // Removing home:parent-single from snapshot cleans its stale expanded key
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now + 6_000,
+    entries: baseEntries.filter((item) => item.key !== 'home:parent-single'),
+  });
+  assert.equal(h.api.getState().expandedCardKeys.has('home:parent-single'), false);
+
+  // Restore full entries & test specialized status pills (定时等待 / 残留任务阻断 / 异常中断 / 待确认)
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now + 9_000,
+    entries: baseEntries,
+  });
   await h.clickEl(h.elements.get('tabScopeSub')!);
   assert.equal(h.api.hasStatusInlineDetail(multiParent), false);
   for (const special of [waitEntry, staleEntry, interruptedEntry, needsEntry]) {
     assert.equal(h.api.hasStatusInlineDetail(special), true);
     const chipBtn = new MockElement('', 'SPAN', 'status-chip is-toggleable', {
-      'data-action': 'toggleDetail',
+      'data-action': 'toggleCard',
       'data-key': special.key,
     });
     h.rpcCalls.length = 0;
     await h.clickEl(chipBtn);
     assert.equal(h.rpcCalls.length, 0, `clicking status chip for ${special.key} MUST NOT trigger focus`);
-    assert.equal(h.api.getState().expandedDetailKeys.has(special.key), true);
+    assert.equal(h.api.getState().expandedCardKeys.has(special.key), true);
   }
   const subTreeExpandedHtml = h.elements.get('treeContent')!.innerHTML;
   assert.match(subTreeExpandedHtml, /class="detail-wait-box"[\s\S]*等待发版完成后回归/);
-  assert.match(subTreeExpandedHtml, /class="detail-stale-box"[\s\S]*run_abc[\s\S]*task_xyz[\s\S]*复制恢复命令/);
+  assert.match(subTreeExpandedHtml, /class="item-ops-row"[\s\S]*复制恢复命令[\s\S]*class="detail-stale-box"[\s\S]*run_abc[\s\S]*task_xyz/);
   assert.match(subTreeExpandedHtml, /class="detail-status-box interrupted"[\s\S]*上游模型连接超时/);
-  assert.match(subTreeExpandedHtml, /class="detail-status-box needs_you"[\s\S]*请确认是否推送生产标签 v2\.17\.0/);
+  assert.match(subTreeExpandedHtml, /class="item-ops-row"[\s\S]*去处理 →[\s\S]*class="detail-status-box needs_you"[\s\S]*请确认是否推送生产标签 v2\.17\.0/);
   assert.doesNotMatch(subTreeExpandedHtml, /\btitle=/, 'ALL sub-session cards & specialized drawers MUST have zero native title attributes');
 });
 
@@ -2288,7 +2306,7 @@ test('Outer card single-context meta row with fallback 详情 ▾: Bot name + Co
   // Outer card shows Bot name + static Context (critical tier preserved) + independent 详情 toggle; total token & hit rate stay hidden when collapsed
   const lowHitHtml: string = h.api.renderChatItem(lowHitCritical, false, null, []);
   assert.match(lowHitHtml, /class="meta-seg actor">04-功能开发⚙️<\/span>/);
-  assert.match(lowHitHtml, /<div class="item-meta-right"><span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num critical">262k<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="sub:low-hit" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
+  assert.match(lowHitHtml, /<div class="item-meta-right"><span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num critical">262k<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleCard" data-key="sub:low-hit" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
   assert.doesNotMatch(lowHitHtml, /8\.7M|28%|27%|>总<|>命中<|card-metrics-group|metric-slot|metric-ctx-btn|\btitle=/);
 
   // Inline detail drawer retains ALL detailed metrics (total token / cache hit rate / turn cost / duration / turns)
@@ -2309,7 +2327,7 @@ test('Outer card single-context meta row with fallback 详情 ▾: Bot name + Co
   // Compacted card renders static 上下文 已压缩 + independent 详情 toggle
   const compactHtml: string = h.api.renderChatItem(compactNoTok, false, null, []);
   assert.match(compactHtml, /class="meta-seg actor">01-招财💰<\/span>/);
-  assert.match(compactHtml, /<div class="item-meta-right"><span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num compact">已压缩<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="sub:compact-notok" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
+  assert.match(compactHtml, /<div class="item-meta-right"><span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num compact">已压缩<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleCard" data-key="sub:compact-notok" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
 
   // Missing / 0 / NaN / null context omits static 上下文 completely and keeps aligned independent 详情 button (NEVER renders 0 / 0k / NaN)
   for (const emptyCtxEntry of [noCtxZero, noCtxNaN, noCtxNull]) {
@@ -2317,7 +2335,7 @@ test('Outer card single-context meta row with fallback 详情 ▾: Bot name + Co
     const metaMatch = emptyCtxHtml.match(/<div class="item-meta-row">([\s\S]*?<\/div>)\s*<\/div>/);
     assert.ok(metaMatch, `Expected .item-meta-row for ${emptyCtxEntry.key}`);
     assert.match(metaMatch[1], /class="meta-seg actor"/);
-    assert.match(metaMatch[1], /<div class="item-meta-right"><button type="button" class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
+    assert.match(metaMatch[1], /<div class="item-meta-right"><button type="button" class="detail-toggle-btn" data-action="toggleCard"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
     assert.doesNotMatch(metaMatch[1], /metric-ctx|ctx-num|上下文|0k|NaN|undefined|\btitle=/);
   }
 });
@@ -2430,7 +2448,7 @@ test('v2.17.1 Inline detail deduplication: single in-place expanded .item-msg, s
   //    - summary rendered EXACTLY ONCE via in-place .item-msg.is-expanded (ZERO duplicate in drawer)
   //    - 6-grid has 占窗口 5% and 11:20 发起
   //    - footer has ONLY incremental info (窗口 512k · antigravity), ZERO duplicate 5% or 11:20 / 指令 / 始于
-  h.api.getState().expandedDetailKeys.add(singleTurnWorking.key);
+  h.api.getState().expandedCardKeys.add(singleTurnWorking.key);
   const expandedCardHtml: string = h.api.renderChatItem(singleTurnWorking, false, null, []);
   assert.match(expandedCardHtml, new RegExp(`<div class="item-msg is-expanded">${longSummary}</div>`));
   assert.equal(expandedCardHtml.split(longSummary).length - 1, 1, 'expanded card MUST render summary text exactly once');
@@ -2448,13 +2466,13 @@ test('v2.17.1 Inline detail deduplication: single in-place expanded .item-msg, s
   assert.doesNotMatch(footMatch[1], /5%|11:20|指令|始于/, 'footer MUST NOT duplicate 6-grid percentage or identical 11:20 timestamp');
 
   // Collapsing restores single-line .item-msg
-  h.api.getState().expandedDetailKeys.delete(singleTurnWorking.key);
+  h.api.getState().expandedCardKeys.delete(singleTurnWorking.key);
   const recollapsedHtml: string = h.api.renderChatItem(singleTurnWorking, false, null, []);
   assert.match(recollapsedHtml, new RegExp(`<div class="item-msg">${longSummary}</div>`));
   assert.doesNotMatch(recollapsedHtml, /item-msg is-expanded/);
 
-  // 4. Empty placeholder card stays concise .item-msg.placeholder even when detail is expanded
-  h.api.getState().expandedDetailKeys.add(emptyPlaceholder.key);
+  // 4. Empty placeholder card stays concise .item-msg.placeholder even when card is expanded
+  h.api.getState().expandedCardKeys.add(emptyPlaceholder.key);
   const emptyExpandedHtml: string = h.api.renderChatItem(emptyPlaceholder, false, null, []);
   assert.match(emptyExpandedHtml, /<div class="item-msg placeholder">暂无回复摘要<\/div>/);
   assert.doesNotMatch(emptyExpandedHtml, /item-msg is-expanded/);
