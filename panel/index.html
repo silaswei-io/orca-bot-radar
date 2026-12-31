@@ -1104,12 +1104,12 @@
       opacity: 0.78;
     }
 
-    /* Outer-card identity + aligned 3-column tabular metric group (v2.16.4 palette preserved, zero ragged drift across Bot names) */
+    /* Outer-card minimal footer meta: left Bot identity + right single Context metric (detailed tokens/hit-rate live in hoverCard) */
     .item-meta-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
+      gap: 8px;
       margin-top: 0;
       padding: 0;
       height: 20px;
@@ -1147,88 +1147,43 @@
       text-overflow: ellipsis;
       white-space: nowrap;
     }
-    .card-metrics-group {
-      display: inline-grid;
-      grid-template-columns: 46px 55px 67px;
-      align-items: center;
-      flex-shrink: 0;
-      font-variant-numeric: tabular-nums;
-    }
-    .metric-slot {
-      position: relative;
+    .metric-ctx {
       display: inline-flex;
       align-items: baseline;
       justify-content: flex-end;
-      gap: 2px;
-      min-width: 0;
+      gap: 4px;
+      flex-shrink: 0;
       white-space: nowrap;
       line-height: 1;
-      padding: 0 5px;
+      font-variant-numeric: tabular-nums;
     }
-    .metric-slot:first-child { padding-left: 0; }
-    .metric-slot:last-child { padding-right: 0; }
-    .metric-slot.is-empty {
-      visibility: hidden;
-      pointer-events: none;
+    .metric-ctx[data-hover-part] {
+      padding: 2px 5px;
+      margin: -2px -5px;
+      border-radius: 5px;
+      transition: background 0.13s ease;
     }
-    .metric-slot:not(.is-empty) ~ .metric-slot:not(.is-empty)::before {
-      content: "";
-      position: absolute;
-      left: 0;
-      top: 50%;
-      transform: translateY(-50%);
-      width: 1px;
-      height: 9px;
-      background: var(--hairline-strong);
-      pointer-events: none;
+    .metric-ctx[data-hover-part]:hover {
+      background: var(--well-bg);
+    }
+    .status-chip[data-hover-part] {
+      transition: box-shadow 0.13s ease;
+    }
+    .status-chip[data-hover-part]:hover {
+      box-shadow: inset 0 0 0 1px currentColor;
     }
     .metric-k {
-      font-size: 9.5px;
+      font-size: 10.5px;
       font-weight: 500;
       color: var(--fg-3);
-      opacity: 0.84;
+      opacity: 0.86;
       letter-spacing: -0.01em;
       flex-shrink: 0;
     }
-    .metric-v {
-      font-size: 10.5px;
-      font-weight: 600;
-      color: var(--fg-2);
-      font-variant-numeric: tabular-nums;
-      flex-shrink: 0;
-    }
-    .metric-slot.hit-low .metric-v {
-      color: var(--warn);
-      font-weight: 650;
-    }
-    .metric-slot .ctx-num {
+    .metric-ctx .ctx-num {
       min-width: 0;
-      font-size: 10.5px;
+      font-size: 11px;
       line-height: 1;
-    }
-    @media (max-width: 304px) {
-      .item-meta-row {
-        height: auto;
-        min-height: 0;
-        max-height: none;
-        flex-direction: column;
-        align-items: stretch;
-        gap: 4px;
-      }
-      .card-metrics-group {
-        width: 100%;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        padding: 3.5px 6px;
-        border-radius: 6px;
-        background: var(--well-bg);
-      }
-      .metric-slot {
-        justify-content: center;
-        padding-left: 0;
-      }
-      .metric-slot:not(.is-empty) ~ .metric-slot:not(.is-empty)::before {
-        left: 0;
-      }
     }
     .meta-seg.tool {
       max-width: 92px;
@@ -1457,7 +1412,7 @@
       box-shadow: 0 0 0 1px var(--hairline-strong);
       color: var(--fg);
       word-break: normal;
-      overflow-wrap: anywhere;
+      overflow-wrap: break-word;
       user-select: all;
     }
     .detail-wait-box {
@@ -1491,8 +1446,87 @@
       color: var(--muted);
       font-variant-numeric: tabular-nums;
     }
+    .detail-status-box {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: var(--well-bg);
+      box-shadow: inset 0 0 0 1px var(--hairline);
+      font-size: 11.5px;
+      color: var(--fg-2);
+    }
+    .detail-status-box.interrupted {
+      background: var(--danger-bg);
+      box-shadow: inset 0 0 0 1px var(--danger-ring);
+    }
+    .detail-status-box.needs_you {
+      background: var(--warn-bg);
+      box-shadow: inset 0 0 0 1px var(--warn-ring);
+    }
+    .detail-status-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .detail-status-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--fg);
+    }
+    .detail-status-box.interrupted .detail-status-title { color: var(--danger); }
+    .detail-status-box.needs_you .detail-status-title { color: var(--warn); }
+    .detail-status-body {
+      font-size: 11.5px;
+      line-height: 1.52;
+      color: var(--fg);
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .detail-status-sub {
+      font-size: 11px;
+      line-height: 1.48;
+      color: var(--fg-2);
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .detail-fulltext-box {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+    .detail-fulltext-title {
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--fg);
+      line-height: 1.45;
+      letter-spacing: -0.01em;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+    .detail-fulltext-body {
+      font-size: 11.5px;
+      color: var(--fg-2);
+      line-height: 1.58;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+    .detail-fulltext-prompt {
+      font-size: 11px;
+      color: var(--muted);
+      line-height: 1.5;
+      padding-top: 6px;
+      border-top: 1px solid var(--hairline);
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
 
-    /* Zero-Occlusion Hover Preview Popover (Narrow Mode ONLY): v2.16.4 exact size/surface + elevated shadow + smooth Apple-style SVG beak */
+    /* Component-Scoped Lightweight Split Hover Popover (Narrow Mode ONLY): pure --surface + elevated shadow + smooth Apple-style SVG beak aligned to trigger */
     .hover-card {
       position: fixed;
       left: 11px;
@@ -1515,9 +1549,13 @@
       transform: translateY(3px);
     }
     .hover-card.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
+    .hover-card.show[data-hover-part="metrics"],
+    .hover-card.show[data-hover-part="text"]:not([data-scrollable="1"]) {
+      pointer-events: none;
+    }
     .hover-card-beak {
       position: absolute;
-      left: 50%;
+      left: var(--beak-left, 50%);
       top: -7px;
       width: 22px;
       height: 8px;
@@ -1547,14 +1585,31 @@
       min-height: 0;
       max-height: 100%;
       border-radius: var(--r-lg);
-      padding: 13px 14px;
+      padding: 12px 13px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
       overflow-y: auto;
       overscroll-behavior: contain;
       scrollbar-width: none;
     }
+    .hover-card[data-hover-part="subtasks"] .hover-tree {
+      padding: 0;
+      background: transparent;
+      box-shadow: none;
+      gap: 6px;
+    }
+    .hover-card[data-hover-part="subtasks"] .hover-tree-node {
+      background: var(--well-bg);
+      box-shadow: inset 0 0 0 1px var(--hairline);
+      padding: 7px 9px;
+      border-radius: 8px;
+    }
+    .hover-card[data-hover-part="subtasks"] .hover-tree-node:hover {
+      background: var(--well-hover);
+      box-shadow: inset 0 0 0 1px var(--hairline-strong);
+    }
+    .hover-card .detail-stat { padding: 6px 7px 7px; }
     .hover-card-scroll::-webkit-scrollbar {
       width: 0;
       height: 0;
@@ -2570,7 +2625,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.6</span>
+            <span id="setCurrentVer">v2.16.7</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -2755,7 +2810,9 @@
     let hoverHideTimer = null;
     let hoverAnchorEl = null;
     let hoverActiveKey = null;
+    let hoverActivePart = null;
     let hoverPendingKey = null;
+    let hoverPendingPart = null;
     let hoverPointerInsideCard = false;
     let pointerOverList = false;
     let frozenVisibleKeys = null;
@@ -3463,9 +3520,6 @@
         const targetChild = interruptedKids[0] || needsKids[0] || activeKids[0] || waitingKids[0] || schedKids[0] || freshDoneKids[0] || blockedKids[0] || descendants[0];
         const targetName = workerDisplayName(targetChild);
         const targetAttrs = `data-action="focus" data-key="${esc(targetChild.key)}" data-ws="${esc(targetChild.workspaceId || '')}" data-term="${esc(targetChild.terminalId || '')}" data-sid="${esc(targetChild.sessionId || '')}" data-bot="${esc(targetChild.botName || '')}"`;
-        const barTip = descendants.length > 1
-          ? `点击直接跳转到子会话：${targetName}（悬停卡片查看全部 ${descendants.length} 项）`
-          : `点击直接跳转到子会话：${targetName}`;
         const rightText = descendants.length > 1 ? `共 ${descendants.length} 项 →` : '直达 →';
         const targetHasCtx = Boolean(
           targetChild.justCompacted ||
@@ -3473,7 +3527,7 @@
         );
         const targetCtxV = targetHasCtx ? resolveContextBarVisual(targetChild) : null;
         const targetCtxHtml = targetCtxV
-          ? `<span class="card-subbar-ctx ctx-num${targetCtxV.cls ? ` ${targetCtxV.cls}` : ''}" title="${esc(`${targetName}：${targetCtxV.tip}`)}">${esc(targetCtxV.label)}</span>`
+          ? `<span class="card-subbar-ctx ctx-num${targetCtxV.cls ? ` ${targetCtxV.cls}` : ''}">${esc(targetCtxV.label)}</span>`
           : '';
 
         let barStateCls = '';
@@ -3509,7 +3563,7 @@
           }
           barLabel = descendants.length === 1 ? `${targetName} · ${bucketLabel(targetChild.bucket, targetChild.rawState, targetChild.waitingOnChildren, targetChild.itemStatus, targetChild)}` : `${targetName} 等 ${descendants.length} 个子任务`;
         }
-        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" ${targetAttrs} title="${esc(barTip)}"><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span><span class="card-subbar-right">${targetCtxHtml}<span>${esc(rightText)}</span></span></button>`;
+        subbarHtml = `<button type="button" class="card-subbar${barStateCls}" data-hover-part="subtasks" ${targetAttrs}><span class="card-subbar-left"><svg class="card-subbar-branch" viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 10 20 15 15 20"/><path d="M4 4v7a4 4 0 0 0 4 4h12"/></svg><span class="card-subbar-dot"></span><span style="overflow:hidden;text-overflow:ellipsis">${esc(barLabel)}</span></span><span class="card-subbar-right">${targetCtxHtml}<span>${esc(rightText)}</span></span></button>`;
       }
 
       const actorLabel = workerDisplayName(e);
@@ -3588,37 +3642,14 @@
         }
       }
 
-      // Core outer-card metric tray: strictly left Bot identity + right aligned 3-column tabular metric group
-      // (Total Tokens | Cache Hit Rate | Context Size), preserving v2.16.4 outer palette verbatim.
+      // Outer-card minimal meta row: left Bot identity + right single Context metric only.
+      // Total tokens, cache hit rate, turn cost, duration, turns & subtasks are surfaced in #hoverCard.
       const activeWork = isActivelyWorking(e);
       const waitingParent = isWaitingParent(e);
-      const tokTip = buildTokenUsageTooltip(e);
-      const cardTotalTokens = hasRealSessionTokens(e)
-        ? e.sessionTotalTokens
-        : (hasRealTurnTokens(e) ? e.turnTotalTokens : null);
-      const cardTotalLabel = cardTotalTokens ? fmtTokens(cardTotalTokens) : '';
-      const rawCardHitRate = hasRealSessionTokens(e)
-        ? (typeof e.sessionCacheHitRate === 'number' && isFinite(e.sessionCacheHitRate) ? e.sessionCacheHitRate : e.turnCacheHitRate)
-        : (hasRealTurnTokens(e) ? e.turnCacheHitRate : null);
-      const hasCardHitRate = Boolean(
-        cardTotalTokens &&
-        typeof rawCardHitRate === 'number' &&
-        isFinite(rawCardHitRate) &&
-        rawCardHitRate >= 0 &&
-        rawCardHitRate <= 100
-      );
-      const cardHitCls =
-        hasCardHitRate && rawCardHitRate < 40 && cardTotalTokens >= 10000 ? ' hit-low' : '';
 
       const actorHtml = actorLabel
         ? `<span class="meta-seg actor" title="${esc(actorLabel)}">${esc(actorLabel)}</span>`
         : '<span class="meta-seg actor"></span>';
-      const totalSlotHtml = cardTotalLabel
-        ? `<span class="metric-slot meta-seg tok"${tokTip ? ` title="${esc(tokTip)}"` : ''}><span class="metric-k">总</span><span class="metric-v">${esc(cardTotalLabel)}</span></span>`
-        : '<span class="metric-slot is-empty" aria-hidden="true"></span>';
-      const hitSlotHtml = hasCardHitRate
-        ? `<span class="metric-slot meta-seg cache${cardHitCls}"${tokTip ? ` title="${esc(tokTip)}"` : ''}><span class="metric-k">命中</span><span class="metric-v">${Math.round(rawCardHitRate)}%</span></span>`
-        : '<span class="metric-slot is-empty" aria-hidden="true"></span>';
       const workerIconHtml = isWorker
         ? `<span class="item-kind-ico" title="Worker 子会话" aria-hidden="true"><svg viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg></span>`
         : '';
@@ -3635,12 +3666,20 @@
               ? '存在已停 Worker 残留任务，需终端取消后再关闭'
               : (e.isHome && e.bucket === 'home_idle' ? '0 上下文，随时可开始新对话' : '暂无回复摘要'))));
       const msgHtml = displayBody
-        ? `<div class="item-msg">${esc(displayBody)}</div>`
+        ? `<div class="item-msg" data-hover-part="text">${esc(displayBody)}</div>`
         : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
 
-      // Context window water-level in right-most aligned slot (preserving warn / high / critical / compact color tiers)
-      const ctxV = resolveContextBarVisual(e);
-      const ctxSlotHtml = `<span class="metric-slot metric-ctx" title="${esc(ctxV.tip)}"><span class="metric-k">上下文</span><span class="metric-v ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}">${esc(ctxV.label)}</span></span>`;
+      // Right-aligned single Context water-level metric (preserving warn / high / critical / compact tiers; blank when absent; triggers metrics hover popover without native title conflict)
+      const hasCtxDisplay = Boolean(
+        e.justCompacted ||
+        (typeof e.contextTokens === 'number' && isFinite(e.contextTokens) && e.contextTokens >= 1)
+      );
+      const ctxV = hasCtxDisplay ? resolveContextBarVisual(e) : null;
+      const ctxHtml = (ctxV && ctxV.cls !== 'empty' && ctxV.label)
+        ? `<span class="metric-ctx" data-hover-part="metrics"><span class="metric-k">上下文</span><span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}">${esc(ctxV.label)}</span></span>`
+        : '';
+
+      const statusHoverAttr = hasStatusHoverDetail(e) ? ' data-hover-part="status"' : '';
 
       const hasSubbar = Boolean(subbarHtml);
       const hasOps = ops.length > 0;
@@ -3658,18 +3697,14 @@
             <div class="item-top">
               <div class="item-title-wrap">
                 ${workerIconHtml}
-                <span class="item-title">${esc(displayTitle)}</span>
+                <span class="item-title" data-hover-part="text">${esc(displayTitle)}</span>
               </div>
-              <span class="status-chip ${esc(badgeClassFor(e))}"><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
+              <span class="status-chip ${esc(badgeClassFor(e))}"${statusHoverAttr}><span class="${dotClassFor(e)}"></span>${esc(bucketLabel(e.bucket, e.rawState, e.waitingOnChildren, e.itemStatus, e))}</span>
             </div>
             ${msgHtml}
             <div class="item-meta-row">
               ${actorHtml}
-              <div class="card-metrics-group">
-                ${totalSlotHtml}
-                ${hitSlotHtml}
-                ${ctxSlotHtml}
-              </div>
+              ${ctxHtml}
             </div>${footHtml}
           </div>
         </div>
@@ -4420,22 +4455,22 @@
           const tl = dr.querySelector('.hover-tree-list');
           if (rk && tl && treeScrollMap.has(rk)) tl.scrollTop = treeScrollMap.get(rk);
         });
-        if (hoverActiveKey && hoverCardEl.classList.contains('show')) {
-          const rebound = findHoverAnchorByKey(hoverActiveKey);
+        if (hoverActiveKey && hoverActivePart && hoverCardEl.classList.contains('show')) {
+          const rebound = findHoverAnchorByPart(hoverActiveKey, hoverActivePart);
           if (rebound && hoverEntryMap.has(hoverActiveKey) && !state.expandedKeys.has(hoverActiveKey)) {
             hoverAnchorEl = rebound;
             refreshOpenHoverCard();
           } else {
             hideHoverCard();
           }
-        } else if (hoverPendingKey) {
-          const rebound = findHoverAnchorByKey(hoverPendingKey);
+        } else if (hoverPendingKey && hoverPendingPart) {
+          const rebound = findHoverAnchorByPart(hoverPendingKey, hoverPendingPart);
           if (rebound) hoverAnchorEl = rebound;
           else clearHoverTimers();
         }
-      } else if (hoverActiveKey && hoverCardEl.classList.contains('show') && hoverEntryMap.has(hoverActiveKey)) {
+      } else if (hoverActiveKey && hoverActivePart && hoverCardEl.classList.contains('show') && hoverEntryMap.has(hoverActiveKey)) {
         if (!hoverAnchorEl || !hoverAnchorEl.isConnected) {
-          const rebound = findHoverAnchorByKey(hoverActiveKey);
+          const rebound = findHoverAnchorByPart(hoverActiveKey, hoverActivePart);
           if (rebound) hoverAnchorEl = rebound;
         }
         refreshOpenHoverCard();
@@ -4498,7 +4533,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.6';
+      const curVer = u?.currentVersion || snap?.version || '2.16.7';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5232,56 +5267,64 @@
     $('settingsShell').addEventListener('input', () => { state.settingsFormDirty = true; });
     $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
 
-    /* Outer-Card Hover Controller (Narrow Popover / Wide Left Pane) & Inner-Child Click-Only Detail */
+    /* Component-Scoped Split Hover Controller (Narrow Popovers / Wide Left Pane) */
     function clearHoverTimers() {
       if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
       hoverPendingKey = null;
+      hoverPendingPart = null;
     }
 
     function hideHoverCard() {
       clearHoverTimers();
       hoverAnchorEl = null;
       hoverActiveKey = null;
+      hoverActivePart = null;
       hoverPointerInsideCard = false;
       hoverCardEl.classList.remove('show');
       if (typeof hoverCardEl.removeAttribute === 'function') {
         hoverCardEl.removeAttribute('data-placement');
+        hoverCardEl.removeAttribute('data-hover-part');
+        hoverCardEl.removeAttribute('data-scrollable');
       } else {
         hoverCardEl.setAttribute('data-placement', '');
+        hoverCardEl.setAttribute('data-hover-part', '');
+        hoverCardEl.setAttribute('data-scrollable', '');
       }
     }
 
-    function isPointerStillOnEntry(key) {
-      if (!key || lastPointerX < 0 || lastPointerY < 0) return false;
+    function isPointerStillOnPart(key, part) {
+      if (!key || !part || lastPointerX < 0 || lastPointerY < 0) return false;
       const el = document.elementFromPoint(lastPointerX, lastPointerY);
       if (!el) return false;
       if (el.closest('#hoverCard')) return true;
-      if (el.closest('button:not(.card-subbar)')) return false;
-      const card = el.closest('[data-hover-entry]');
+      const partEl = el.closest('[data-hover-part]');
+      if (!partEl || partEl.getAttribute('data-hover-part') !== part) return false;
+      const card = partEl.closest('[data-hover-entry]');
       return Boolean(card && card.getAttribute('data-hover-entry') === key);
     }
 
-    function scheduleHideHoverCard(delayMs = 240, force = false) {
+    function scheduleHideHoverCard(delayMs = 140, force = false) {
       if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
       hoverPendingKey = null;
+      hoverPendingPart = null;
       if (hoverHideTimer) clearTimeout(hoverHideTimer);
       hoverHideTimer = setTimeout(() => {
         hoverHideTimer = null;
         if (hoverPointerInsideCard) return;
-        if (!force && hoverActiveKey && isPointerStillOnEntry(hoverActiveKey)) return;
+        if (!force && hoverActiveKey && hoverActivePart && isPointerStillOnPart(hoverActiveKey, hoverActivePart)) return;
         hideHoverCard();
       }, delayMs);
     }
 
-    function findAdjacentCardRect(anchor, side) {
+    function findAdjacentCardRect(cardEl, side) {
       const list = $('listShell');
       if (!list || typeof list.querySelectorAll !== 'function') return null;
-      const aRect = anchor.getBoundingClientRect();
+      const aRect = cardEl.getBoundingClientRect();
       const cards = list.querySelectorAll('.tree-item[data-hover-entry]');
       let best = null;
       for (const el of cards) {
-        if (el === anchor) continue;
+        if (el === cardEl) continue;
         const r = el.getBoundingClientRect();
         if (!r || r.height <= 0) continue;
         if (side === 'below' && r.top >= aRect.bottom - 1) {
@@ -5293,31 +5336,48 @@
       return best;
     }
 
-    // STRICT Zero-Occlusion & Zero-Double-Line Hover Positioning:
-    // Places the popover strictly outside the hovered anchor while fully covering the adjacent sibling card's
-    // horizontal edges and top/bottom border ring so zero double-line edge peek ever appears.
+    function setHoverStyleProp(prop, val) {
+      if (hoverCardEl.style && typeof hoverCardEl.style.setProperty === 'function') {
+        hoverCardEl.style.setProperty(prop, val);
+      } else if (hoverCardEl.style) {
+        hoverCardEl.style[prop] = val;
+      }
+    }
+
+    // Component-Targeted Zero-Occlusion Positioning:
+    // Width spans the enclosing card (+2px each side for zero sibling edge peek), SVG beak aligns horizontally
+    // to the hovered sub-component center (clamped inside rounded-corner safe zone), and vertical edge flips
+    // cleanly below/above the hovered sub-component while preventing double-line peek against sibling cards.
     function positionHoverCard(anchor) {
-      const rect = anchor.getBoundingClientRect();
+      const anchorRect = anchor.getBoundingClientRect();
+      const cardEl = (typeof anchor.closest === 'function' ? anchor.closest('.tree-item[data-hover-entry]') : null) || anchor;
+      const cardRect = cardEl.getBoundingClientRect();
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const gap = 6;
+      const gap = 7;
       const pad = 8;
-      const spaceBelow = Math.floor(vh - rect.bottom - gap - pad);
-      const spaceAbove = Math.floor(rect.top - gap - pad);
-      const capMax = Math.max(120, Math.round(vh * 0.58));
+      const spaceBelow = Math.floor(vh - anchorRect.bottom - gap - pad);
+      const spaceAbove = Math.floor(anchorRect.top - gap - pad);
+      const capMax = Math.max(120, Math.round(vh * 0.56));
 
-      // Horizontally span full card width + 2px each side to fully cover sibling 1px/subpixel rings & status glows (zero right/left edge peek)
-      const popLeft = Math.max(4, Math.floor(rect.left - 2));
-      const popRight = Math.max(4, Math.floor(vw - rect.right - 2));
+      const popLeft = Math.max(4, Math.floor(cardRect.left - 2));
+      const popRight = Math.max(4, Math.floor(vw - cardRect.right - 2));
+      const popWidth = Math.max(120, vw - popLeft - popRight);
       hoverCardEl.style.left = `${popLeft}px`;
       hoverCardEl.style.right = `${popRight}px`;
+
+      const rawBeakX = (anchorRect.left + anchorRect.width / 2) - popLeft;
+      const beakMin = 22;
+      const beakMax = Math.max(beakMin, popWidth - 22);
+      const beakX = Math.round(Math.min(beakMax, Math.max(beakMin, rawBeakX)));
+      setHoverStyleProp('--beak-left', `${beakX}px`);
 
       // Measure natural height cleanly before locking to the chosen side
       hoverCardEl.style.top = '0px';
       hoverCardEl.style.bottom = 'auto';
       hoverCardEl.style.maxHeight = `${capMax}px`;
       const scrollEl = hoverCardEl.querySelector('.hover-card-scroll');
-      const naturalH = (scrollEl ? scrollEl.scrollHeight : 0) || hoverCardEl.scrollHeight || hoverCardEl.offsetHeight || 180;
+      const naturalH = (scrollEl ? scrollEl.scrollHeight : 0) || hoverCardEl.scrollHeight || hoverCardEl.offsetHeight || 160;
       const desiredH = Math.min(capMax, naturalH);
 
       let side = 'below';
@@ -5330,40 +5390,50 @@
       }
 
       const avail = side === 'below' ? spaceBelow : spaceAbove;
-      if (avail < 76) return false;
+      if (avail < 64) return false;
 
       hoverCardEl.setAttribute('data-placement', side);
       if (side === 'below') {
-        let topPx = Math.floor(rect.bottom + gap);
-        const nextRect = findAdjacentCardRect(anchor, 'below');
-        if (nextRect && nextRect.top > rect.bottom + 2) {
-          topPx = Math.min(topPx, Math.floor(nextRect.top - 2));
+        let topPx = Math.floor(anchorRect.bottom + gap);
+        const nextRect = findAdjacentCardRect(cardEl, 'below');
+        if (nextRect && topPx > nextRect.top - 2 && topPx < nextRect.top + 10) {
+          topPx = Math.floor(nextRect.top - 2);
         }
-        topPx = Math.max(Math.ceil(rect.bottom + 3), topPx);
-        const maxH = Math.min(capMax, Math.max(76, Math.floor(vh - topPx - pad)));
+        topPx = Math.max(Math.ceil(anchorRect.bottom + 3), topPx);
+        const maxH = Math.min(capMax, Math.max(64, Math.floor(vh - topPx - pad)));
         hoverCardEl.style.maxHeight = `${maxH}px`;
         hoverCardEl.style.top = `${topPx}px`;
         hoverCardEl.style.bottom = 'auto';
+        hoverCardEl.setAttribute('data-scrollable', naturalH > maxH + 1 ? '1' : '0');
       } else {
-        let bottomEdge = Math.ceil(rect.top - gap);
-        const prevRect = findAdjacentCardRect(anchor, 'above');
-        if (prevRect && prevRect.bottom < rect.top - 2) {
-          bottomEdge = Math.max(bottomEdge, Math.ceil(prevRect.bottom + 2));
+        let bottomEdge = Math.ceil(anchorRect.top - gap);
+        const prevRect = findAdjacentCardRect(cardEl, 'above');
+        if (prevRect && bottomEdge < prevRect.bottom + 2 && bottomEdge > prevRect.bottom - 10) {
+          bottomEdge = Math.ceil(prevRect.bottom + 2);
         }
-        bottomEdge = Math.min(Math.floor(rect.top - 3), bottomEdge);
-        const maxH = Math.min(capMax, Math.max(76, Math.floor(bottomEdge - pad)));
+        bottomEdge = Math.min(Math.floor(anchorRect.top - 3), bottomEdge);
+        const maxH = Math.min(capMax, Math.max(64, Math.floor(bottomEdge - pad)));
         hoverCardEl.style.maxHeight = `${maxH}px`;
         hoverCardEl.style.top = 'auto';
         hoverCardEl.style.bottom = `${Math.ceil(vh - bottomEdge)}px`;
+        hoverCardEl.setAttribute('data-scrollable', naturalH > maxH + 1 ? '1' : '0');
       }
       return true;
     }
 
-    function findHoverAnchorByKey(key) {
+    function findHoverAnchorByPart(key, part) {
       if (!key) return null;
-      const list = $('listShell').querySelectorAll('[data-hover-entry]');
-      for (const el of list) {
-        if (el.getAttribute('data-hover-entry') === key) return el;
+      const list = $('listShell');
+      if (!list || typeof list.querySelectorAll !== 'function') return null;
+      const cards = list.querySelectorAll('[data-hover-entry]');
+      for (const card of cards) {
+        if (card.getAttribute('data-hover-entry') !== key) continue;
+        if (!part) return card;
+        if (typeof card.querySelector === 'function') {
+          const partEl = card.querySelector(`[data-hover-part="${part}"]`);
+          if (partEl) return partEl;
+        }
+        return card;
       }
       return null;
     }
@@ -5534,10 +5604,117 @@
       `;
     }
 
-    function buildHoverMetaHtml(e) {
+    function hasStatusHoverDetail(e) {
+      if (!e) return false;
+      if (Array.isArray(e.scheduledWaits) && e.scheduledWaits.length > 0) return true;
+      if (Array.isArray(e.enabledAutomations) && e.enabledAutomations.length > 0) return true;
+      if (Array.isArray(e.staleBlockedTasks) && e.staleBlockedTasks.length > 0) return true;
+      if (e.staleTaskRecoveryCommand) return true;
+      if (e.bucket === 'interrupted') {
+        return Boolean(e.interruptReason || cleanPreviewText(e.lastMessage));
+      }
+      if (e.bucket === 'needs_you') {
+        return Boolean(cleanPreviewText(e.lastMessage) || cleanPreviewText(e.lastHumanPrompt));
+      }
+      return false;
+    }
+
+    function buildStatusHoverDetailHtml(e) {
+      if (!e) return '';
+      const blocks = [];
+      const staleBoxHtml = buildStaleTaskDetailBoxHtml(e);
+      if (staleBoxHtml) blocks.push(staleBoxHtml);
+      const waitBoxHtml = buildScheduledWaitDetailBoxHtml(e);
+      if (waitBoxHtml) blocks.push(waitBoxHtml);
+      if (e.bucket === 'interrupted') {
+        const reason = e.interruptReason || '';
+        const msg = cleanPreviewText(e.lastMessage);
+        if (reason || msg) {
+          const primaryText = reason || msg;
+          const extraText = reason && msg && msg !== reason ? msg : '';
+          blocks.push(`
+            <div class="detail-status-box interrupted">
+              <div class="detail-status-head">
+                <span class="detail-status-title">异常中断原因</span>
+              </div>
+              <div class="detail-status-body">${esc(primaryText)}</div>
+              ${extraText ? `<div class="detail-status-sub">${esc(extraText)}</div>` : ''}
+            </div>
+          `);
+        }
+      } else if (e.bucket === 'needs_you') {
+        const msg = cleanPreviewText(e.lastMessage);
+        const prompt = cleanPreviewText(e.lastHumanPrompt);
+        const primaryText = msg || prompt;
+        if (primaryText) {
+          const extraText = msg && prompt && prompt !== msg ? `你：${prompt}` : '';
+          blocks.push(`
+            <div class="detail-status-box needs_you">
+              <div class="detail-status-head">
+                <span class="detail-status-title">待确认明细</span>
+                <button type="button" class="mini-btn warn" data-action="focus" data-key="${esc(e.key)}" data-ws="${esc(e.workspaceId || '')}" data-term="${esc(e.terminalId || '')}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}">去处理 →</button>
+              </div>
+              <div class="detail-status-body">${esc(primaryText)}</div>
+              ${extraText ? `<div class="detail-status-sub">${esc(extraText)}</div>` : ''}
+            </div>
+          `);
+        }
+      }
+      return blocks.join('');
+    }
+
+    function buildFulltextHoverHtml(e) {
+      if (!e) return '';
+      const displayTitle = resolveHumanTitle(e);
+      const rawBody = cleanPreviewText(e.lastMessage);
+      const prompt = cleanPreviewText(e.lastHumanPrompt);
+      const staleSummary =
+        e.bucket === 'stale_task_blocked' && Array.isArray(e.staleBlockedTasks) && e.staleBlockedTasks.length > 0
+          ? `残留任务 ${e.staleBlockedTasks.map((t) => `${t.taskId} (${t.runId})`).join('、')}`
+          : '';
+      const schedWaitSummary =
+        e.bucket === 'scheduled_wait' && e.waitName
+          ? `⏱ ${e.waitName}${e.waitUntilAt ? ` · 截至 ${fmtClockShort(e.waitUntilAt)}` : ''}`
+          : '';
+      const fullBody = (e.bucket === 'interrupted' && e.interruptReason)
+        ? `${e.interruptReason}${rawBody ? ` · ${rawBody}` : ''}`
+        : (staleSummary || schedWaitSummary || rawBody);
+      const showPrompt = prompt && prompt !== displayTitle && prompt !== fullBody;
+      if (!displayTitle && !fullBody) return '';
+      return `
+        <div class="detail-fulltext-box">
+          ${displayTitle ? `<div class="detail-fulltext-title">${esc(displayTitle)}</div>` : ''}
+          ${fullBody ? `<div class="detail-fulltext-body">${esc(fullBody)}</div>` : ''}
+          ${showPrompt ? `<div class="detail-fulltext-prompt">你：${esc(prompt)}</div>` : ''}
+        </div>
+      `;
+    }
+
+    function buildDetailTimingLineHtml(e, isHoverMode = true) {
+      const tParts = [];
+      const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
+      const st = resolveStartAt(e);
+      const dAt = resolveCompletedAt(e);
+      const isHumanE2E = hasHumanEndToEndAnchor(e);
+      if (firstStart && (e.turnCount || 0) > 1) tParts.push(`始于 ${fmtClockShort(firstStart)}`);
+      if (isHumanE2E) {
+        tParts.push(`指令 ${isHoverMode ? fmtClockShort(e.lastHumanPromptAt) : fmtDateTimeFull(e.lastHumanPromptAt)}`);
+        if (!isLiveDurationEntry(e) && dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
+      } else if (isActivelyWorking(e) || isWaitingParent(e)) {
+        if (st) tParts.push(`本轮 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)} 起`);
+      } else {
+        if (st && (!dAt || fmtClockShort(st) !== fmtClockShort(dAt))) {
+          tParts.push(`开始 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)}`);
+        }
+        if (dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
+      }
+      return tParts.length ? `<div class="detail-timing-line">${esc(tParts.join(' · '))}</div>` : '';
+    }
+
+    function buildHoverMetaHtml(e, omitInterrupt = false) {
       // Quiet footer: secondary facts only (key numbers already live in the stat tiles above)
       const meta = [];
-      if (e.bucket === 'interrupted' && e.interruptReason) {
+      if (!omitInterrupt && e.bucket === 'interrupted' && e.interruptReason) {
         meta.push(`<span style="color:var(--danger);font-weight:600">异常：${esc(e.interruptReason)}</span>`);
       }
       if (e.toolName && isActivelyWorking(e)) {
@@ -5636,7 +5813,7 @@
         const turnTokLabel = isSessionScope ? '本任务消耗' : '本轮消耗';
         const turnTokVal = hasTurnTok ? fmtTokens(e.turnTotalTokens) : '—';
         const turnTokSub = hasTurnTok
-          ? `新入 ${fmtTokOrZero(e.turnInputTokens)} · 输出 ${fmtTokOrZero(e.turnOutputTokens)}`
+          ? `入${fmtTokOrZero(e.turnInputTokens)}·出${fmtTokOrZero(e.turnOutputTokens)}`
           : '待首轮响应';
 
         const hasTurnHit = hasTurnTok && typeof e.turnCacheHitRate === 'number' && isFinite(e.turnCacheHitRate);
@@ -5707,28 +5884,8 @@
       // 3) Subtask list directly beneath metrics (no 最新进展 / 你的提问 blocks)
       const treeHtml = buildHoverHierarchyHtml(e);
 
-      // Quiet footer metadata (include full timing breakdown in BOTH hover popover and side inspector so nothing removed from the outer card is lost)
-      let timingHtml = '';
-      {
-        const tParts = [];
-        const firstStart = e.firstTurnStartedAt || e.sessionCreatedAt;
-        const st = resolveStartAt(e);
-        const dAt = resolveCompletedAt(e);
-        const isHumanE2E = hasHumanEndToEndAnchor(e);
-        if (firstStart && (e.turnCount || 0) > 1) tParts.push(`始于 ${fmtClockShort(firstStart)}`);
-        if (isHumanE2E) {
-          tParts.push(`指令 ${isHoverMode ? fmtClockShort(e.lastHumanPromptAt) : fmtDateTimeFull(e.lastHumanPromptAt)}`);
-          if (!isLiveDurationEntry(e) && dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
-        } else if (isActivelyWorking(e) || isWaitingParent(e)) {
-          if (st) tParts.push(`本轮 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)} 起`);
-        } else {
-          if (st && (!dAt || fmtClockShort(st) !== fmtClockShort(dAt))) {
-            tParts.push(`开始 ${isHoverMode ? fmtClockShort(st) : fmtDateTimeFull(st)}`);
-          }
-          if (dAt) tParts.push(`${isHoverMode ? fmtClockShort(dAt) : fmtDateTimeFull(dAt)} 完成`);
-        }
-        if (tParts.length) timingHtml = `<div class="detail-timing-line">${esc(tParts.join(' · '))}</div>`;
-      }
+      // Quiet footer metadata (preserve complete timing breakdown in side inspector / full detail view)
+      const timingHtml = buildDetailTimingLineHtml(e, isHoverMode);
       const footHtml = buildHoverMetaHtml(e);
 
       return `
@@ -5742,16 +5899,67 @@
       `;
     }
 
-    function buildHoverPopoverHtml(e) {
+    function buildMetricsHoverHtml(e) {
+      if (!e) return '';
+      const statsHtml = buildDetailStatsHtml(e);
+      const timingHtml = buildDetailTimingLineHtml(e, true);
+      const footHtml = buildHoverMetaHtml(e, true);
+      return `${statsHtml}${timingHtml}${footHtml}`;
+    }
+
+    function buildHoverPopoverPartHtml(e, part) {
+      if (!e || !part) return '';
+      if (part === 'metrics') return buildMetricsHoverHtml(e);
+      if (part === 'subtasks') return buildHoverHierarchyHtml(e);
+      if (part === 'status') return buildStatusHoverDetailHtml(e);
+      if (part === 'text') return buildFulltextHoverHtml(e);
+      return '';
+    }
+
+    function buildHoverPopoverHtml(e, part = 'metrics') {
+      const inner = buildHoverPopoverPartHtml(e, part);
+      if (!inner || !inner.trim()) return '';
       return `
         <svg class="hover-card-beak" viewBox="0 0 22 8" aria-hidden="true">
           <path class="hover-card-beak-fill" d="M 0 6.5 C 4.8 6.5, 7.2 4.0, 9.4 2.4 Q 11 1.3, 12.6 2.4 C 14.8 4.0, 17.2 6.5, 22 6.5 L 22 8.2 L 0 8.2 Z" />
           <path class="hover-card-beak-stroke" d="M 0 6.5 C 4.8 6.5, 7.2 4.0, 9.4 2.4 Q 11 1.3, 12.6 2.4 C 14.8 4.0, 17.2 6.5, 22 6.5" />
         </svg>
         <div class="hover-card-scroll">
-          ${buildEntryDetailHtml(e, 'hover')}
+          ${inner}
         </div>
       `;
+    }
+
+    function isElementTextOverflowing(el) {
+      if (!el) return false;
+      if (typeof el.scrollWidth === 'number' && typeof el.clientWidth === 'number' && el.clientWidth > 0 && el.scrollWidth > el.clientWidth + 1) {
+        return true;
+      }
+      if (typeof el.scrollHeight === 'number' && typeof el.clientHeight === 'number' && el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 1) {
+        return true;
+      }
+      const txt = String(el.textContent || '').trim();
+      if (txt && /(?:…|\.\.\.)$/.test(txt)) return true;
+      return false;
+    }
+
+    function isCardTextTruncated(cardEl, triggerEl) {
+      if (isElementTextOverflowing(triggerEl)) return true;
+      if (cardEl && typeof cardEl.querySelector === 'function') {
+        const titleEl = cardEl.querySelector('.item-title');
+        const msgEl = cardEl.querySelector('.item-msg:not(.placeholder)');
+        if (isElementTextOverflowing(titleEl) || isElementTextOverflowing(msgEl)) return true;
+      }
+      return false;
+    }
+
+    function canTriggerHoverPart(e, part, cardEl, triggerEl) {
+      if (!e || !part) return false;
+      if (part === 'metrics') return true;
+      if (part === 'subtasks') return (hoverTreeChildrenMap.get(e.key) || []).length > 0;
+      if (part === 'status') return hasStatusHoverDetail(e);
+      if (part === 'text') return isCardTextTruncated(cardEl, triggerEl) && Boolean(buildFulltextHoverHtml(e));
+      return false;
     }
 
     function applyDetailCardStateClass(el, e) {
@@ -5774,15 +5982,22 @@
     }
 
     function refreshOpenHoverCard() {
-      if (!hoverActiveKey || !hoverCardEl.classList.contains('show')) return;
+      if (!hoverActiveKey || !hoverActivePart || !hoverCardEl.classList.contains('show')) return;
       const entry = hoverEntryMap.get(hoverActiveKey);
-      if (!entry) return;
+      if (!entry) {
+        hideHoverCard();
+        return;
+      }
       applyDetailCardStateClass(hoverCardEl, entry);
       const scrollEl = hoverCardEl.querySelector('.hover-card-scroll');
       const prevCardScroll = scrollEl ? scrollEl.scrollTop : hoverCardEl.scrollTop;
       const prevTreeList = hoverCardEl.querySelector('.hover-tree-list');
       const prevTreeScroll = prevTreeList ? prevTreeList.scrollTop : 0;
-      const nextHtml = buildHoverPopoverHtml(entry);
+      const nextHtml = buildHoverPopoverHtml(entry, hoverActivePart);
+      if (!nextHtml) {
+        hideHoverCard();
+        return;
+      }
       if (hoverCardEl.innerHTML !== nextHtml) {
         hoverCardEl.innerHTML = nextHtml;
         if (hoverAnchorEl && hoverAnchorEl.isConnected) {
@@ -5800,22 +6015,32 @@
       }
     }
 
-    function showHoverForEntry(key, anchor) {
-      if (!key || !hoverEntryMap.has(key) || !anchor || isWideLayout()) return;
-      clearHoverTimers();
+    function showHoverForPart(key, part, anchor) {
+      if (!key || !part || !hoverEntryMap.has(key) || !anchor || isWideLayout()) return false;
       const entry = hoverEntryMap.get(key);
+      const nextHtml = buildHoverPopoverHtml(entry, part);
+      if (!nextHtml) {
+        hideHoverCard();
+        return false;
+      }
+      clearHoverTimers();
       hoverAnchorEl = anchor;
       hoverActiveKey = key;
+      hoverActivePart = part;
       applyDetailCardStateClass(hoverCardEl, entry);
-      hoverCardEl.innerHTML = buildHoverPopoverHtml(entry);
+      hoverCardEl.setAttribute('data-hover-part', part);
+      hoverCardEl.innerHTML = nextHtml;
       const fits = positionHoverCard(anchor);
       if (!fits) {
-        hoverAnchorEl = null;
-        hoverActiveKey = null;
-        hoverCardEl.classList.remove('show');
-        return;
+        hideHoverCard();
+        return false;
       }
       hoverCardEl.classList.add('show');
+      return true;
+    }
+
+    function showHoverForEntry(key, anchor, part = 'metrics') {
+      return showHoverForPart(key, part, anchor);
     }
 
     function syncWidePreviewHighlight() {
@@ -5914,43 +6139,52 @@
         return;
       }
 
-      if (elTarget.closest('button:not(.card-subbar)')) {
-        scheduleHideHoverCard(140, true);
+      // Narrow mode: strictly component-scoped hover triggers (NO whole-card giant hover!)
+      const partEl = elTarget.closest('[data-hover-part]');
+      const cardEl = partEl ? partEl.closest('[data-hover-entry]') : null;
+      if (!partEl || !cardEl) {
+        if (!hoverPointerInsideCard) scheduleHideHoverCard(140);
         return;
       }
-      const target = elTarget.closest('[data-hover-entry]');
-      if (!target) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(180);
-        return;
-      }
-      const eKey = target.getAttribute('data-hover-entry');
-      if (!eKey) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(120, true);
+      const eKey = cardEl.getAttribute('data-hover-entry');
+      const part = partEl.getAttribute('data-hover-part');
+      const entry = eKey ? hoverEntryMap.get(eKey) : null;
+      if (!eKey || !part || !entry || !canTriggerHoverPart(entry, part, cardEl, partEl)) {
+        if (!hoverPointerInsideCard) scheduleHideHoverCard(140);
         return;
       }
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
-      if (eKey === hoverActiveKey && hoverCardEl.classList.contains('show')) {
-        hoverAnchorEl = target;
+      if (eKey === hoverActiveKey && part === hoverActivePart && hoverCardEl.classList.contains('show')) {
+        hoverAnchorEl = partEl;
         return;
       }
-      if (eKey === hoverPendingKey && hoverShowTimer) {
-        hoverAnchorEl = target;
+      // Seamless instant switch when moving directly from Component A to Component B while popover is open
+      if (hoverCardEl.classList.contains('show')) {
+        showHoverForPart(eKey, part, partEl);
+        return;
+      }
+      if (eKey === hoverPendingKey && part === hoverPendingPart && hoverShowTimer) {
+        hoverAnchorEl = partEl;
         return;
       }
       if (hoverShowTimer) clearTimeout(hoverShowTimer);
-      hoverAnchorEl = target;
+      hoverAnchorEl = partEl;
       hoverPendingKey = eKey;
+      hoverPendingPart = part;
       hoverShowTimer = setTimeout(() => {
         hoverShowTimer = null;
-        if (hoverPendingKey !== eKey || state.view !== 'list' || isWideLayout()) return;
+        if (hoverPendingKey !== eKey || hoverPendingPart !== part || state.view !== 'list' || isWideLayout()) return;
         hoverPendingKey = null;
-        const liveAnchor = (hoverAnchorEl && hoverAnchorEl.isConnected && hoverAnchorEl.getAttribute('data-hover-entry') === eKey)
+        hoverPendingPart = null;
+        const liveAnchor = (hoverAnchorEl && hoverAnchorEl.isConnected && hoverAnchorEl.getAttribute('data-hover-part') === part)
           ? hoverAnchorEl
-          : findHoverAnchorByKey(eKey);
-        if (liveAnchor && hoverEntryMap.has(eKey)) {
-          showHoverForEntry(eKey, liveAnchor);
+          : findHoverAnchorByPart(eKey, part);
+        const liveCard = liveAnchor && typeof liveAnchor.closest === 'function' ? liveAnchor.closest('[data-hover-entry]') : cardEl;
+        const liveEntry = hoverEntryMap.get(eKey);
+        if (liveAnchor && liveEntry && canTriggerHoverPart(liveEntry, part, liveCard, liveAnchor)) {
+          showHoverForPart(eKey, part, liveAnchor);
         }
-      }, 500);
+      }, 150);
     }
 
     $('listShell').addEventListener('mouseenter', () => {
@@ -5966,7 +6200,7 @@
       pointerOverList = false;
       lastPointerX = -1;
       lastPointerY = -1;
-      scheduleHideHoverCard(220, true);
+      scheduleHideHoverCard(140, true);
       scheduleHoverUnfreeze();
     });
     $('listShell').addEventListener('scroll', () => { if (!hoverPointerInsideCard) hideHoverCard(); }, { passive: true });
@@ -5977,7 +6211,7 @@
     });
     hoverCardEl.addEventListener('mouseleave', () => {
       hoverPointerInsideCard = false;
-      scheduleHideHoverCard(180);
+      scheduleHideHoverCard(140);
       scheduleHoverUnfreeze();
     });
     document.addEventListener('mousedown', (ev) => {
