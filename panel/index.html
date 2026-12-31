@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.1 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.2 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -926,6 +926,7 @@
       .sort-ico { left: 5px; width: 10px; height: 10px; }
       .sort-caret { right: 4px; width: 9px; height: 9px; }
       .item-meta-row { gap: 5px; }
+      .item-meta-right { gap: 5px; }
       .meta-line { gap: 4px; font-size: 10.5px; }
       .detail-stat { padding: 5px 6px 6px; }
       .detail-stat-val { font-size: 12px; }
@@ -1116,7 +1117,7 @@
       cursor: text;
     }
 
-    /* Outer-card minimal footer meta: left Bot identity + right Context / Detail inline toggle button */
+    /* Outer-card minimal footer meta: left Bot identity + right static Context & independent Detail toggle button */
     .item-meta-row {
       display: flex;
       align-items: center;
@@ -1131,6 +1132,14 @@
       background: transparent;
       border: none;
       min-width: 0;
+    }
+    .item-meta-right {
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 7px;
+      flex-shrink: 0;
+      white-space: nowrap;
     }
     .meta-line {
       display: inline-flex;
@@ -1163,35 +1172,41 @@
       display: inline-flex;
       align-items: center;
       justify-content: flex-end;
-      gap: 4px;
+      gap: 3.5px;
       flex-shrink: 0;
       white-space: nowrap;
       line-height: 1;
       font-variant-numeric: tabular-nums;
     }
-    .metric-ctx-btn {
+    .detail-toggle-btn {
       appearance: none;
       border: none;
       background: transparent;
-      padding: 2.5px 6px;
-      margin: -2.5px -6px;
+      color: var(--fg-3);
+      height: 20px;
+      padding: 0 5.5px;
+      margin: 0 -5.5px 0 0;
       border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-size: 10.5px;
+      font-weight: 500;
+      line-height: 1;
+      white-space: nowrap;
+      flex-shrink: 0;
       cursor: pointer;
-      color: inherit;
       transition: background 0.13s ease, color 0.13s ease;
     }
-    .metric-ctx-btn:hover,
-    .metric-ctx-btn.is-open {
+    .detail-toggle-btn:hover {
       background: var(--well-bg);
-    }
-    .metric-ctx-btn.is-fallback .metric-k {
-      color: var(--fg-3);
-      opacity: 0.88;
-    }
-    .metric-ctx-btn.is-fallback:hover .metric-k,
-    .metric-ctx-btn.is-fallback.is-open .metric-k {
       color: var(--fg-2);
-      opacity: 1;
+    }
+    .detail-toggle-btn.is-open {
+      background: var(--well-bg);
+      color: var(--fg-2);
+      font-weight: 600;
     }
     .inline-caret {
       display: inline-block;
@@ -1209,14 +1224,14 @@
       transform-origin: center;
       transition: transform 0.15s cubic-bezier(.22, 1, .36, 1), color 0.13s ease, opacity 0.13s ease;
     }
-    .metric-ctx-btn:hover .inline-caret,
-    .metric-ctx-btn.is-open .inline-caret,
+    .detail-toggle-btn:hover .inline-caret,
+    .detail-toggle-btn.is-open .inline-caret,
     .card-subbar:hover .inline-caret,
     .card-subbar.is-open .inline-caret {
       color: var(--fg-2);
       opacity: 1;
     }
-    .metric-ctx-btn.is-open .inline-caret,
+    .detail-toggle-btn.is-open .inline-caret,
     .card-subbar.is-open .inline-caret {
       transform: rotate(180deg);
     }
@@ -2663,7 +2678,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.1</span>
+            <span id="setCurrentVer">v2.17.2</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3624,7 +3639,7 @@
         ? `<div class="item-msg${isDetailOpen ? ' is-expanded' : ''}">${esc(displayBody)}</div>`
         : `<div class="item-msg placeholder">${esc(msgFallback)}</div>`;
 
-      // Right-aligned Context toggle button (preserving warn / high / critical / compact tiers; quiet 详情 ▾ fallback when context absent)
+      // Right-aligned static Context indicator (non-interactive) + independent quiet 详情/收起 inline drawer toggle button
       const hasCtxDisplay = Boolean(
         e.justCompacted ||
         (typeof e.contextTokens === 'number' && isFinite(e.contextTokens) && e.contextTokens >= 1)
@@ -3632,8 +3647,9 @@
       const ctxV = hasCtxDisplay ? resolveContextBarVisual(e) : null;
       const detailOpenCls = isDetailOpen ? ' is-open' : '';
       const ctxHtml = (ctxV && ctxV.cls !== 'empty' && ctxV.label)
-        ? `<button type="button" class="metric-ctx metric-ctx-btn${detailOpenCls}" data-action="toggleDetail" data-key="${esc(e.key)}" aria-expanded="${isDetailOpen ? 'true' : 'false'}"><span class="metric-k">上下文</span><span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}">${esc(ctxV.label)}</span>${INLINE_CARET_SVG}</button>`
-        : `<button type="button" class="metric-ctx metric-ctx-btn is-fallback${detailOpenCls}" data-action="toggleDetail" data-key="${esc(e.key)}" aria-expanded="${isDetailOpen ? 'true' : 'false'}"><span class="metric-k">详情</span>${INLINE_CARET_SVG}</button>`;
+        ? `<span class="metric-ctx"><span class="metric-k">上下文</span><span class="ctx-num${ctxV.cls ? ` ${ctxV.cls}` : ''}">${esc(ctxV.label)}</span></span>`
+        : '';
+      const detailBtnHtml = `<button type="button" class="detail-toggle-btn${detailOpenCls}" data-action="toggleDetail" data-key="${esc(e.key)}" aria-expanded="${isDetailOpen ? 'true' : 'false'}"><span>${isDetailOpen ? '收起' : '详情'}</span>${INLINE_CARET_SVG}</button>`;
 
       const statusToggleable = hasStatusInlineDetail(e);
       const statusChipHtml = statusToggleable
@@ -3679,7 +3695,7 @@
             ${msgHtml}
             <div class="item-meta-row">
               ${actorHtml}
-              ${ctxHtml}
+              <div class="item-meta-right">${ctxHtml}${detailBtnHtml}</div>
             </div>${detailDrawerHtml}${footHtml}${subtaskDrawerHtml}
           </div>
         </div>
@@ -4492,7 +4508,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.1';
+      const curVer = u?.currentVersion || snap?.version || '2.17.2';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };

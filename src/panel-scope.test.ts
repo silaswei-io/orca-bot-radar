@@ -399,7 +399,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.1',
+    version: '2.17.2',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,10 +657,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.1', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.1');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.1';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.1</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.2', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.2');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.2';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.2</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
   // Narrow sidebar hoverCard popup & dead hover-popover code must be 100% removed
   assert.doesNotMatch(
@@ -1431,24 +1431,27 @@ test('Finalized UI contract: outer card shows Bot + Context ONLY (no total token
     entries: [withTokens, withoutTokens, nanTokens, workerWithTokens, subChild],
   });
 
-  // 1. Outer main card (Home) with real tokens: left Bot identity + right single Context toggle button ONLY (NO 总/命中/timestamps/duration/turns)
+  // 1. Outer main card (Home) with real tokens: left Bot identity + right static Context + independent 详情 toggle button ONLY (NO 总/命中/timestamps/duration/turns)
   const cardHtml: string = h.api.renderChatItem(withTokens, false, null, []);
   assert.match(cardHtml, /class="meta-seg actor">01-招财<\/span>/);
-  assert.match(cardHtml, /class="metric-ctx metric-ctx-btn"[^>]*data-action="toggleDetail"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num high">179k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
-  assert.doesNotMatch(cardHtml, /card-metrics-group|metric-slot|meta-seg tok|meta-seg cache|>总<|>命中<|182k|89%/);
+  assert.match(cardHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num high">179k<\/span><\/span>/);
+  assert.match(cardHtml, /class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.doesNotMatch(cardHtml, /card-metrics-group|metric-slot|metric-ctx-btn|meta-seg tok|meta-seg cache|>总<|>命中<|182k|89%/);
   assert.doesNotMatch(cardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
-  // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: outer card shows ONLY 上下文 198k ▾ (NO 总 1.2M / 命中 82% / timestamps / duration / turns)
+  // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: outer card shows static 上下文 198k + independent 详情 ▾ (NO 总 1.2M / 命中 82% / timestamps / duration / turns)
   const workerCardHtml: string = h.api.renderChatItem(workerWithTokens, false, null, []);
-  assert.match(workerCardHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num high">198k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
-  assert.doesNotMatch(workerCardHtml, /card-metrics-group|metric-slot|>总<|>命中<|1\.2M|82%/);
+  assert.match(workerCardHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num high">198k<\/span><\/span>/);
+  assert.match(workerCardHtml, /class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.doesNotMatch(workerCardHtml, /card-metrics-group|metric-slot|metric-ctx-btn|>总<|>命中<|1\.2M|82%/);
   assert.doesNotMatch(workerCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
-  // 3. Entries with context but missing / 0 / NaN token stats render ONLY 上下文 (NEVER render NaN, undefined, 总, or 命中)
+  // 3. Entries with context but missing / 0 / NaN token stats render static 上下文 + 详情 ▾ (NEVER render NaN, undefined, 总, or 命中)
   for (const emptyEntry of [withoutTokens, nanTokens]) {
     const emptyCardHtml: string = h.api.renderChatItem(emptyEntry, false, null, []);
-    assert.doesNotMatch(emptyCardHtml, /NaN|undefined|card-metrics-group|metric-slot|>总<|>命中<|meta-seg tok|meta-seg cache/);
-    assert.match(emptyCardHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num">64k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+    assert.doesNotMatch(emptyCardHtml, /NaN|undefined|card-metrics-group|metric-slot|metric-ctx-btn|>总<|>命中<|meta-seg tok|meta-seg cache/);
+    assert.match(emptyCardHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num">64k<\/span><\/span>/);
+    assert.match(emptyCardHtml, /class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
     assert.doesNotMatch(emptyCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
   }
 
@@ -1779,8 +1782,9 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   // 1. CSS contract for inline drawers & toggleable triggers
   assert.match(PANEL_HTML, /\.card-inline-drawer\s*\{[^}]*user-select:\s*text;/s);
   assert.match(PANEL_HTML, /\.card-inline-detail\s*\{[^}]*border-top:\s*1px solid var\(--hairline\);/s);
-  assert.match(PANEL_HTML, /\.metric-ctx-btn\s*\{[^}]*border-radius:\s*999px;[^}]*cursor:\s*pointer;/s);
-  assert.match(PANEL_HTML, /\.metric-ctx-btn\.is-open\s+\.inline-caret,\s*\.card-subbar\.is-open\s+\.inline-caret\s*\{[^}]*rotate\(180deg\);/s);
+  assert.match(PANEL_HTML, /\.detail-toggle-btn\s*\{[^}]*border-radius:\s*999px;[^}]*cursor:\s*pointer;/s);
+  assert.match(PANEL_HTML, /\.detail-toggle-btn\.is-open\s+\.inline-caret,\s*\.card-subbar\.is-open\s+\.inline-caret\s*\{[^}]*rotate\(180deg\);/s);
+  assert.doesNotMatch(PANEL_HTML, /\.metric-ctx-btn\b/);
   assert.match(PANEL_HTML, /\.detail-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s);
 
   const now = Date.now();
@@ -2047,16 +2051,22 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   // Switch to Home scope so home:parent-multi, home:parent-single, home:idle-no-ctx render in #treeContent
   await h.clickEl(h.elements.get('tabScopeHome')!);
   let treeHtml = h.elements.get('treeContent')!.innerHTML;
-  // Collapsed outer card: right-side 上下文 174k + SVG chevron & no-ctx fallback 详情 + SVG chevron; multi subtask 共 2 项 + SVG chevron; single subtask main toggle + independent 直达 →
-  assert.match(treeHtml, /data-action="toggleDetail" data-key="home:parent-multi" aria-expanded="false"><span class="metric-k">上下文<\/span><span class="ctx-num high">174k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
-  assert.match(treeHtml, /class="metric-ctx metric-ctx-btn is-fallback" data-action="toggleDetail" data-key="home:idle-no-ctx" aria-expanded="false"><span class="metric-k">详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  // Collapsed outer card: static 上下文 174k + independent 详情 ▾ button; no-ctx card omits 上下文 and keeps aligned 详情 ▾; multi subtask 共 2 项 + SVG chevron; single subtask main toggle + independent 直达 →
+  assert.match(treeHtml, /<span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num high">174k<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="home:parent-multi" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.match(treeHtml, /<div class="item-meta-right"><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="home:idle-no-ctx" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
   assert.match(treeHtml, /data-subbar-mode="multi" data-action="toggleSubtasks" data-key="home:parent-multi" aria-expanded="false"[\s\S]*共 2 项<\/span><svg class="inline-caret"[^>]*>.*<\/svg>/);
   assert.match(treeHtml, /data-subbar-mode="single"><button type="button" class="card-subbar-main" data-action="toggleSubtasks" data-key="home:parent-single" aria-expanded="false"[\s\S]*<button type="button" class="card-subbar-jump" data-action="focus" data-key="sub:single-child"[^>]*>直达 →<\/button>/);
   // Zero native title="..." anywhere inside rendered cards!
   assert.doesNotMatch(treeHtml, /\btitle=/, 'collapsed outer cards MUST contain zero native title attributes');
 
-  // 4. Click 「上下文 174k ▾」 -> expands inline detail drawer in-place without triggering focus
-  const detailToggleBtn = new MockElement('', 'BUTTON', 'metric-ctx metric-ctx-btn', {
+  // 4. Click static 上下文 MUST NOT toggle detail drawer; click independent 「详情 ▾」 button -> expands inline detail drawer in-place without triggering focus
+  const staticCtxSpan = new MockElement('', 'SPAN', 'metric-ctx');
+  staticCtxSpan.parent = cardBody;
+  h.rpcCalls.length = 0;
+  await h.clickEl(staticCtxSpan);
+  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), false, 'clicking static 上下文 MUST NOT expand detail drawer');
+
+  const detailToggleBtn = new MockElement('', 'BUTTON', 'detail-toggle-btn', {
     'data-action': 'toggleDetail',
     'data-key': 'home:parent-multi',
   });
@@ -2066,6 +2076,7 @@ test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion
   assert.equal(h.rpcCalls.filter((c) => c.method === 'focus').length, 0, 'toggling detail drawer MUST NOT trigger focus');
   assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
   treeHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(treeHtml, /class="detail-toggle-btn is-open" data-action="toggleDetail" data-key="home:parent-multi" aria-expanded="true"><span>收起<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
   assert.match(treeHtml, /class="item-msg is-expanded">这是一段很长的完整回复摘要内容，外层单行被截断后，点开卡片内详情抽屉可以一次完整看完并拖选复制。<\/div>/);
   assert.match(treeHtml, /class="card-inline-drawer card-inline-detail" data-inline-drawer="detail" data-drawer-root="home:parent-multi" data-action="inlineDrawerNoop"/);
   assert.doesNotMatch(treeHtml, /inline-detail-summary/);
@@ -2274,11 +2285,11 @@ test('Outer card single-context meta row with fallback 详情 ▾: Bot name + Co
     entries: [lowHitCritical, compactNoTok, noCtxZero, noCtxNaN, noCtxNull],
   });
 
-  // Outer card shows Bot name + Context toggle ONLY (critical tier preserved); total token & hit rate stay hidden when collapsed
+  // Outer card shows Bot name + static Context (critical tier preserved) + independent 详情 toggle; total token & hit rate stay hidden when collapsed
   const lowHitHtml: string = h.api.renderChatItem(lowHitCritical, false, null, []);
   assert.match(lowHitHtml, /class="meta-seg actor">04-功能开发⚙️<\/span>/);
-  assert.match(lowHitHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num critical">262k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
-  assert.doesNotMatch(lowHitHtml, /8\.7M|28%|27%|>总<|>命中<|card-metrics-group|metric-slot|\btitle=/);
+  assert.match(lowHitHtml, /<div class="item-meta-right"><span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num critical">262k<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="sub:low-hit" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
+  assert.doesNotMatch(lowHitHtml, /8\.7M|28%|27%|>总<|>命中<|card-metrics-group|metric-slot|metric-ctx-btn|\btitle=/);
 
   // Inline detail drawer retains ALL detailed metrics (total token / cache hit rate / turn cost / duration / turns)
   const detailHtml: string = h.api.buildInlineDetailHtml(lowHitCritical);
@@ -2295,19 +2306,19 @@ test('Outer card single-context meta row with fallback 详情 ▾: Bot name + Co
   assert.match(detailHtml, /总命中 28%/);
   assert.doesNotMatch(detailHtml, /\btitle=/);
 
-  // Compacted card renders 上下文 已压缩 + SVG chevron
+  // Compacted card renders static 上下文 已压缩 + independent 详情 toggle
   const compactHtml: string = h.api.renderChatItem(compactNoTok, false, null, []);
   assert.match(compactHtml, /class="meta-seg actor">01-招财💰<\/span>/);
-  assert.match(compactHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num compact">已压缩<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.match(compactHtml, /<div class="item-meta-right"><span class="metric-ctx"><span class="metric-k">上下文<\/span><span class="ctx-num compact">已压缩<\/span><\/span><button type="button" class="detail-toggle-btn" data-action="toggleDetail" data-key="sub:compact-notok" aria-expanded="false"><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
 
-  // Missing / 0 / NaN / null context renders quiet fallback 详情 + SVG chevron button (NEVER renders 0 / 0k / NaN)
+  // Missing / 0 / NaN / null context omits static 上下文 completely and keeps aligned independent 详情 button (NEVER renders 0 / 0k / NaN)
   for (const emptyCtxEntry of [noCtxZero, noCtxNaN, noCtxNull]) {
     const emptyCtxHtml: string = h.api.renderChatItem(emptyCtxEntry, false, null, []);
-    const metaMatch = emptyCtxHtml.match(/<div class="item-meta-row">([\s\S]*?)<\/div>/);
+    const metaMatch = emptyCtxHtml.match(/<div class="item-meta-row">([\s\S]*?<\/div>)\s*<\/div>/);
     assert.ok(metaMatch, `Expected .item-meta-row for ${emptyCtxEntry.key}`);
     assert.match(metaMatch[1], /class="meta-seg actor"/);
-    assert.match(metaMatch[1], /class="metric-ctx metric-ctx-btn is-fallback"[^>]*><span class="metric-k">详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
-    assert.doesNotMatch(metaMatch[1], /ctx-num|上下文|0k|NaN|undefined|\btitle=/);
+    assert.match(metaMatch[1], /<div class="item-meta-right"><button type="button" class="detail-toggle-btn" data-action="toggleDetail"[^>]*><span>详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button><\/div>/);
+    assert.doesNotMatch(metaMatch[1], /metric-ctx|ctx-num|上下文|0k|NaN|undefined|\btitle=/);
   }
 });
 
