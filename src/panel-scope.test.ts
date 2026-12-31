@@ -222,7 +222,6 @@ function createPanelHarness(opts: HarnessOptions = {}) {
   reg('modalHomeBotChips', 'DIV');
   reg('btnCancelBatchModal', 'BUTTON');
   reg('btnConfirmBatchModal', 'BUTTON');
-  reg('hoverCard', 'DIV', 'hover-card');
 
   const kpiButtons = [
     new MockElement('', 'BUTTON', 'kpi all selected', { 'data-filter': 'all' }),
@@ -340,14 +339,10 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       tickLiveTimers: () => tickLiveTimers(),
       renderChatItem: (entry, isDel, groupKeys, desc) => renderChatItem(entry, isDel, groupKeys, desc),
       resolveContextBarVisual: (entry) => resolveContextBarVisual(entry),
-      showHoverForEntry: (key, anchor, part) => showHoverForEntry(key, anchor, part),
-      showHoverForPart: (key, part, anchor) => showHoverForPart(key, part, anchor),
-      buildHoverPopoverHtml: (entry, part) => buildHoverPopoverHtml(entry, part),
-      hasStatusHoverDetail: (entry) => hasStatusHoverDetail(entry),
-      canTriggerHoverPart: (entry, part, card, trigger) => canTriggerHoverPart(entry, part, card, trigger),
+      hasStatusInlineDetail: (entry) => hasStatusInlineDetail(entry),
+      buildInlineDetailHtml: (entry) => buildInlineDetailHtml(entry),
+      buildInlineSubtaskTreeHtml: (entry, desc) => buildInlineSubtaskTreeHtml(entry, desc),
       handleOuterCardHover: (ev) => handleOuterCardHover(ev),
-      hideHoverCard: () => hideHoverCard(),
-      positionHoverCard: (anchor) => positionHoverCard(anchor),
     })`,
     context
   );
@@ -399,7 +394,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.10',
+    version: '2.17.0',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,11 +652,18 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.10', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.10');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.10';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.10</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.0', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.0');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.0';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.0</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
+  // Narrow sidebar hoverCard popup & dead hover-popover code must be 100% removed
+  assert.doesNotMatch(
+    PANEL_HTML,
+    /id="hoverCard"|\.hover-card\b|hover-card-beak|data-hover-part|showHoverForPart|positionHoverCard|hideHoverCard|HOVER_OPEN_DELAY_MS|--shadow-hover-popover|--popover-beak-stroke/
+  );
+  // Wide #sideInspector stays intact
+  assert.match(PANEL_HTML, /id="sideInspector" class="side-inspector"/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
   const subTabIdx = PANEL_HTML.indexOf('id="tabScopeSub"');
@@ -1424,16 +1426,16 @@ test('Finalized UI contract: outer card shows Bot + Context ONLY (no total token
     entries: [withTokens, withoutTokens, nanTokens, workerWithTokens, subChild],
   });
 
-  // 1. Outer main card (Home) with real tokens: left Bot identity + right single Context metric ONLY (NO 总/命中/timestamps/duration/turns)
+  // 1. Outer main card (Home) with real tokens: left Bot identity + right single Context toggle button ONLY (NO 总/命中/timestamps/duration/turns)
   const cardHtml: string = h.api.renderChatItem(withTokens, false, null, []);
-  assert.match(cardHtml, /class="meta-seg actor"[^>]*>01-招财<\/span>/);
-  assert.match(cardHtml, /class="metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num high">179k<\/span><\/span>/);
+  assert.match(cardHtml, /class="meta-seg actor">01-招财<\/span>/);
+  assert.match(cardHtml, /class="metric-ctx metric-ctx-btn"[^>]*data-action="toggleDetail"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num high">179k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
   assert.doesNotMatch(cardHtml, /card-metrics-group|metric-slot|meta-seg tok|meta-seg cache|>总<|>命中<|182k|89%/);
   assert.doesNotMatch(cardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
-  // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: outer card shows ONLY 上下文 198k (NO 总 1.2M / 命中 82% / timestamps / duration / turns)
+  // 2. Outer sub-session/worker card with 1.2M total tokens & 82% cache hit: outer card shows ONLY 上下文 198k ▾ (NO 总 1.2M / 命中 82% / timestamps / duration / turns)
   const workerCardHtml: string = h.api.renderChatItem(workerWithTokens, false, null, []);
-  assert.match(workerCardHtml, /class="metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num high">198k<\/span><\/span>/);
+  assert.match(workerCardHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num high">198k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
   assert.doesNotMatch(workerCardHtml, /card-metrics-group|metric-slot|>总<|>命中<|1\.2M|82%/);
   assert.doesNotMatch(workerCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
 
@@ -1441,7 +1443,7 @@ test('Finalized UI contract: outer card shows Bot + Context ONLY (no total token
   for (const emptyEntry of [withoutTokens, nanTokens]) {
     const emptyCardHtml: string = h.api.renderChatItem(emptyEntry, false, null, []);
     assert.doesNotMatch(emptyCardHtml, /NaN|undefined|card-metrics-group|metric-slot|>总<|>命中<|meta-seg tok|meta-seg cache/);
-    assert.match(emptyCardHtml, /class="metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num">64k<\/span><\/span>/);
+    assert.match(emptyCardHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num">64k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
     assert.doesNotMatch(emptyCardHtml, /已跑 |耗时 |\b\d+轮\b|\b\d{2}:\d{2}\b/);
   }
 
@@ -1606,7 +1608,7 @@ test('Plan A UI: stale_task_blocked shows 残留任务阻断 + runId/taskId + �
   const kpiAllBtn = h.kpiButtons.find((k) => k.getAttribute('data-filter') === 'all')!;
   await h.clickEl(kpiAllBtn);
   const cardHtml: string = h.api.renderChatItem(staleBlockedEntry, false, null, []);
-  assert.match(cardHtml, /class="status-chip stale-blocked"/);
+  assert.match(cardHtml, /class="status-chip stale-blocked is-toggleable"/);
   assert.match(cardHtml, />残留任务阻断<\/span>/);
   assert.match(cardHtml, /task_d762c0565e6a/);
   assert.match(cardHtml, /run_9762fe8f72a3/);
@@ -1742,7 +1744,7 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
 
   // 3. Outer card for scheduled_wait shows 定时等待 (NEVER 等待回流!), displays wait task name, NO closeOne, and collapses empty footer
   const waitCardHtml: string = h.api.renderChatItem(scheduledWaitEntry, false, null, []);
-  assert.match(waitCardHtml, /class="status-chip scheduled-wait"/);
+  assert.match(waitCardHtml, /class="status-chip scheduled-wait is-toggleable"/);
   assert.match(waitCardHtml, /定时等待/);
   assert.doesNotMatch(waitCardHtml, /等待回流/);
   assert.match(waitCardHtml, /客户端v2\.0\.3打包结束后立即接棒去毛边锐化/);
@@ -1759,7 +1761,7 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
 
   // 5. Recurring enabled automation card shows 定时任务, NO closeOne, empty footer collapsed, and detail box shows rule
   const recurCardHtml: string = h.api.renderChatItem(recurringAutoEntry, false, null, []);
-  assert.match(recurCardHtml, /class="status-chip automation-bound"/);
+  assert.match(recurCardHtml, /class="status-chip automation-bound is-toggleable"/);
   assert.match(recurCardHtml, />定时任务<\/span>/);
   assert.doesNotMatch(recurCardHtml, /data-action="closeOne"|class="item-foot"/);
   const recurDetailHtml: string = h.api.buildEntryDetailHtml(recurringAutoEntry, 'hover');
@@ -1768,39 +1770,22 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
   assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
 });
 
-test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regression guard: all 4 popovers stay open on hover (pointer-events: auto), title does NOT trigger hover (content .item-msg only), browse vs action feedback, 500ms open & 220/180ms hide debounce, trigger-aligned SVG beak, zero native title collisions', () => {
-  // 0. Hover delay anti-regression constants (500ms open, 220ms list leave, 180ms card leave — NEVER shorten or 0ms-switch!)
-  assert.match(PANEL_HTML, /const HOVER_OPEN_DELAY_MS = 500;/);
-  assert.match(PANEL_HTML, /const HOVER_HIDE_LIST_LEAVE_MS = 220;/);
-  assert.match(PANEL_HTML, /const HOVER_HIDE_CARD_LEAVE_MS = 180;/);
-  // 1. Dedicated elevated floating shadow & seamless beak stroke tokens in BOTH light & dark themes
-  assert.match(PANEL_HTML, /--popover-beak-stroke:\s*rgba\(15,\s*23,\s*42,\s*0\.14\);/);
-  assert.match(PANEL_HTML, /--shadow-hover-popover:\s*0 0 0 1px rgba\(15,\s*23,\s*42,\s*0\.14\),\s*0 18px 42px/);
-  const darkHoverShadowMatches = PANEL_HTML.match(/--shadow-hover-popover:\s*0 0 0 1px rgba\(255,\s*255,\s*255,\s*0\.18\),/g) || [];
-  assert.equal(darkHoverShadowMatches.length, 2, 'dark --shadow-hover-popover must exist in both media-query and explicit dark theme');
-  const darkBeakMatches = PANEL_HTML.match(/--popover-beak-stroke:\s*rgba\(255,\s*255,\s*255,\s*0\.18\);/g) || [];
-  assert.equal(darkBeakMatches.length, 2, 'dark --popover-beak-stroke must exist in both media-query and explicit dark theme');
-
-  // 2. Popover keeps pure --surface, elevated shadow, equal-width 3-col grid, dynamic --beak-left SVG beak (zero filter/mask)
-  assert.match(PANEL_HTML, /\.hover-card\s*\{[^}]*left:\s*11px;[^}]*right:\s*11px;[^}]*background:\s*var\(--surface\);[^}]*box-shadow:\s*var\(--shadow-hover-popover\);[^}]*overflow:\s*visible;/s);
-  assert.match(PANEL_HTML, /\.hover-card-scroll\s*\{[^}]*padding:\s*12px 13px;[^}]*overflow-y:\s*auto;/s);
-  assert.match(PANEL_HTML, /\.hover-card-beak\s*\{[^}]*left:\s*var\(--beak-left,\s*50%\);[^}]*top:\s*-7px;/s);
-  assert.match(PANEL_HTML, /\.hover-card\[data-placement="above"\]\s+\.hover-card-beak\s*\{[^}]*bottom:\s*-7px;[^}]*scaleY\(-1\);/s);
+test('Plan 1 (v2.17.0) Click-to-jump + In-card inline detail & subtask expansion: zero narrow hover popovers, deterministic click actions, polling state persistence, and zero native title pollution', async () => {
+  // 1. CSS contract for inline drawers & toggleable triggers
+  assert.match(PANEL_HTML, /\.card-inline-drawer\s*\{[^}]*user-select:\s*text;/s);
+  assert.match(PANEL_HTML, /\.card-inline-detail\s*\{[^}]*border-top:\s*1px solid var\(--hairline\);/s);
+  assert.match(PANEL_HTML, /\.metric-ctx-btn\s*\{[^}]*border-radius:\s*999px;[^}]*cursor:\s*pointer;/s);
+  assert.match(PANEL_HTML, /\.metric-ctx-btn\.is-open\s+\.inline-caret,\s*\.card-subbar\.is-open\s+\.inline-caret\s*\{[^}]*rotate\(180deg\);/s);
   assert.match(PANEL_HTML, /\.detail-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s);
-  // All 4 split popovers stay interactive/open on hover (pointer-events: auto, NEVER pointer-events: none run-away!); browse popovers support text selection
-  assert.match(PANEL_HTML, /\.hover-card\.show\s*\{[^}]*pointer-events:\s*auto;/s);
-  assert.doesNotMatch(PANEL_HTML, /\.hover-card\.show\[data-hover-part="metrics"\]/);
-  assert.doesNotMatch(PANEL_HTML, /\.hover-card\.show\[data-hover-part="text"\]/);
-  assert.match(PANEL_HTML, /\.hover-card\[data-hover-part="metrics"\],\s*\.hover-card\[data-hover-part="text"\]\s*\{[^}]*user-select:\s*text;/s);
-  assert.doesNotMatch(PANEL_HTML, /\.hover-card-header|\.hover-card\s+\.detail-stats-primary/);
 
-  // 3. Build rich snapshot with all 4 triggerable component types + regular non-detail status card
   const now = Date.now();
-  const parentSid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
-  const parentEntry = {
-    key: 'home:parent',
+  const multiParentSid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+  const singleParentSid = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+
+  const multiParent = {
+    key: 'home:parent-multi',
     workspaceId: 'ws-bot-01',
-    sessionId: parentSid,
+    sessionId: multiParentSid,
     name: 'MacMini-01-招财💰',
     botName: 'MacMini-01-招财💰',
     project: 'Bots',
@@ -1808,14 +1793,16 @@ test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regres
     isHome: true,
     hasHomeContext: true,
     canDirectClose: false,
-    title: '超长任务标题用于验证截断后才弹出完整全文轻量悬浮窗',
+    title: 'Bot 工作台取消 Hover 弹窗改原地展开',
     bucket: 'working',
     rawState: 'working',
     waitingOnChildren: false,
-    lastMessage: '正在执行多组件分体悬浮窗改造并同步回归测试',
+    lastHumanPrompt: '按方案 1 落地 v2.17.0',
+    lastHumanPromptAt: now - 140_000,
+    lastMessage: '这是一段很长的完整回复摘要内容，外层单行被截断后，点开卡片内详情抽屉可以一次完整看完并拖选复制。',
     updatedAt: now - 5_000,
     stateStartedAt: now - 45_000,
-    sessionCreatedAt: now - 300_000,
+    sessionCreatedAt: now - 600_000,
     lastTurnDurationMs: 28_000,
     turnCount: 5,
     contextTokens: 174_000,
@@ -1830,8 +1817,9 @@ test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regres
     turnTokenScope: 'turn',
     sessionTotalTokens: 1_820_000,
     sessionCacheHitRate: 89,
+    agentType: 'antigravity',
   };
-  const childEntry = {
+  const child1 = {
     key: 'sub:child-1',
     workspaceId: 'ws-bot-03',
     sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2',
@@ -1842,20 +1830,85 @@ test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regres
     isHome: false,
     canDirectClose: true,
     delegatedFrom: 'MacMini-01-招财💰',
-    delegatedFromSessionId: parentSid,
-    title: '分体悬浮窗样式精修',
+    delegatedFromSessionId: multiParentSid,
+    title: '精修卡片内原地展开样式与动画',
     bucket: 'working',
     rawState: 'working',
     waitingOnChildren: false,
-    lastMessage: '精修尖角定位',
+    lastMessage: '正在精修抽屉间距',
     updatedAt: now - 4_000,
+    stateStartedAt: now - 35_000,
     contextTokens: 68_000,
+    contextLevel: 'ok',
+  };
+  const child2 = {
+    key: 'sub:child-2',
+    workspaceId: 'ws-bot-04',
+    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+    name: 'MacMini-04-功能开发⚙️',
+    botName: 'MacMini-04-功能开发⚙️',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    delegatedFrom: 'MacMini-01-招财💰',
+    delegatedFromSessionId: multiParentSid,
+    title: '回归单测与插件构建验收',
+    bucket: 'closable',
+    rawState: 'done',
+    waitingOnChildren: false,
+    lastMessage: '已完成验证',
+    updatedAt: now - 20_000,
+    lastTurnCompletedAt: now - 20_000,
+    lastTurnDurationMs: 52_000,
+    contextTokens: 262_000,
+    contextLevel: 'critical',
+  };
+  const singleParent = {
+    key: 'home:parent-single',
+    workspaceId: 'ws-bot-02',
+    sessionId: singleParentSid,
+    name: 'MacMini-02-调研分析🔎',
+    botName: 'MacMini-02-调研分析🔎',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '单子任务父会话',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    lastMessage: '等待单个子任务返回',
+    updatedAt: now - 8_000,
+    contextTokens: 92_000,
+    contextLevel: 'warn',
+  };
+  const singleChild = {
+    key: 'sub:single-child',
+    workspaceId: 'ws-bot-03',
+    sessionId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+    name: 'MacMini-03-UI美化🎨',
+    botName: 'MacMini-03-UI美化🎨',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    delegatedFrom: 'MacMini-02-调研分析🔎',
+    delegatedFromSessionId: singleParentSid,
+    title: '单子任务超长完整标题在原地展开后可完整阅读且显示耗时与上下文',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    stateStartedAt: now - 65_000,
+    updatedAt: now - 3_000,
+    contextTokens: 54_000,
     contextLevel: 'ok',
   };
   const waitEntry = {
     key: 'sub:wait-1',
     workspaceId: 'ws-bot-01',
-    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3',
+    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
     name: 'MacMini-01-招财💰',
     botName: 'MacMini-01-招财💰',
     project: 'Bots',
@@ -1876,7 +1929,7 @@ test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regres
   const staleEntry = {
     key: 'sub:stale-1',
     workspaceId: 'ws-bot-04',
-    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4',
+    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
     name: 'MacMini-04-功能开发⚙️',
     botName: 'MacMini-04-功能开发⚙️',
     project: 'Bots',
@@ -1893,7 +1946,7 @@ test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regres
   const interruptedEntry = {
     key: 'sub:int-1',
     workspaceId: 'ws-bot-06',
-    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa5',
+    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
     name: 'MacMini-06-文案策划✍️',
     botName: 'MacMini-06-文案策划✍️',
     project: 'Bots',
@@ -1910,7 +1963,7 @@ test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regres
   const needsEntry = {
     key: 'sub:needs-1',
     workspaceId: 'ws-bot-05',
-    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa6',
+    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa7',
     name: 'MacMini-05-测试',
     botName: 'MacMini-05-测试',
     project: 'Bots',
@@ -1919,243 +1972,222 @@ test('Hover Popover v2.16.10 component-scoped split contract & 500ms anti-regres
     title: '待确认项',
     bucket: 'needs_you',
     rawState: 'needs_you',
-    lastMessage: '请确认是否推送生产标签 v2.16.7',
+    lastMessage: '请确认是否推送生产标签 v2.17.0',
     contextTokens: 29_000,
+    contextLevel: 'ok',
+  };
+  const noCtxIdleHome = {
+    key: 'home:idle-no-ctx',
+    workspaceId: 'ws-bot-05',
+    sessionId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa8',
+    name: 'MacMini-05-测试',
+    botName: 'MacMini-05-测试',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: false,
+    canDirectClose: false,
+    title: 'Home',
+    bucket: 'home_idle',
+    rawState: 'idle',
+    waitingOnChildren: false,
+    lastMessage: '',
+    updatedAt: 0,
+    contextTokens: 0,
     contextLevel: 'ok',
   };
 
   const h = createPanelHarness();
+  const baseEntries = [
+    multiParent,
+    child1,
+    child2,
+    singleParent,
+    singleChild,
+    waitEntry,
+    staleEntry,
+    interruptedEntry,
+    needsEntry,
+    noCtxIdleHome,
+  ];
   h.setSnapshot({
     ...makeSampleSnapshot(),
     updatedAt: now,
-    entries: [parentEntry, childEntry, waitEntry, staleEntry, interruptedEntry, needsEntry],
+    entries: baseEntries,
   });
 
-  // 4. Outer card markup has component triggers (ONLY .metric-ctx, .card-subbar, specialized .status-chip, .item-msg; NEVER .item-title) AND zero native title="..." collisions
-  const parentHtml: string = h.api.renderChatItem(parentEntry, false, null, [childEntry]);
-  assert.match(parentHtml, /class="metric-ctx" data-hover-part="metrics">/);
-  assert.match(parentHtml, /class="card-subbar live" data-hover-part="subtasks"/);
-  assert.match(parentHtml, /class="item-title">/);
-  assert.doesNotMatch(parentHtml, /class="item-title"[^>]*data-hover-part/);
-  assert.match(parentHtml, /class="item-msg" data-hover-part="text">/);
-  // Regular working status has NO data-hover-part="status"
-  assert.doesNotMatch(parentHtml, /status-chip[^>]*data-hover-part="status"/);
-  // Zero native title="..." on .metric-ctx, .card-subbar, .card-subbar-ctx, .status-chip, .item-title, .item-msg
-  assert.doesNotMatch(parentHtml, /class="metric-ctx"[^>]*title=/);
-  assert.doesNotMatch(parentHtml, /class="card-subbar[^"]*"[^>]*title=/);
-  assert.doesNotMatch(parentHtml, /class="card-subbar-ctx[^"]*"[^>]*title=/);
-  assert.doesNotMatch(parentHtml, /class="status-chip[^"]*"[^>]*title=/);
-  assert.doesNotMatch(parentHtml, /class="item-title"[^>]*title=/);
-  assert.doesNotMatch(parentHtml, /class="item-msg"[^>]*title=/);
+  // 2. Narrow mode hover MUST schedule 0 hover timers and open 0 popovers anywhere on the list
+  const fakeCard = new MockElement('c1', 'DIV', 'tree-item', { 'data-hover-entry': 'home:parent-multi' });
+  h.pendingTimers.clear();
+  h.api.handleOuterCardHover({ target: fakeCard, clientX: 120, clientY: 100 });
+  assert.equal(h.pendingTimers.size, 0, 'narrow mode hover MUST schedule zero popover timers');
+  assert.equal(h.elements.get('hoverCard'), undefined, 'hoverCard DOM node must not exist');
 
-  // Specialized statuses DO carry data-hover-part="status" without native title
+  // 3. Click card body -> immediate rpc('focus', ...) jump
+  const cardBody = new MockElement('', 'DIV', 'tree-item', {
+    'data-action': 'focus',
+    'data-key': 'home:parent-multi',
+    'data-ws': 'ws-bot-01',
+    'data-sid': multiParentSid,
+    'data-bot': 'MacMini-01-招财💰',
+  });
+  const titleSpan = new MockElement('', 'SPAN', 'item-title');
+  titleSpan.parent = cardBody;
+  h.rpcCalls.length = 0;
+  await h.clickEl(titleSpan);
+  assert.equal(h.rpcCalls.length, 1);
+  assert.equal(h.rpcCalls[0].method, 'focus');
+  assert.equal((h.rpcCalls[0].data as { key?: string }).key, 'home:parent-multi');
+
+  // Switch to Home scope so home:parent-multi, home:parent-single, home:idle-no-ctx render in #treeContent
+  await h.clickEl(h.elements.get('tabScopeHome')!);
+  let treeHtml = h.elements.get('treeContent')!.innerHTML;
+  // Collapsed outer card: right-side 上下文 174k + SVG chevron & no-ctx fallback 详情 + SVG chevron; multi subtask 共 2 项 + SVG chevron; single subtask main toggle + independent 直达 →
+  assert.match(treeHtml, /data-action="toggleDetail" data-key="home:parent-multi" aria-expanded="false"><span class="metric-k">上下文<\/span><span class="ctx-num high">174k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.match(treeHtml, /class="metric-ctx metric-ctx-btn is-fallback" data-action="toggleDetail" data-key="home:idle-no-ctx" aria-expanded="false"><span class="metric-k">详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.match(treeHtml, /data-subbar-mode="multi" data-action="toggleSubtasks" data-key="home:parent-multi" aria-expanded="false"[\s\S]*共 2 项<\/span><svg class="inline-caret"[^>]*>.*<\/svg>/);
+  assert.match(treeHtml, /data-subbar-mode="single"><button type="button" class="card-subbar-main" data-action="toggleSubtasks" data-key="home:parent-single" aria-expanded="false"[\s\S]*<button type="button" class="card-subbar-jump" data-action="focus" data-key="sub:single-child"[^>]*>直达 →<\/button>/);
+  // Zero native title="..." anywhere inside rendered cards!
+  assert.doesNotMatch(treeHtml, /\btitle=/, 'collapsed outer cards MUST contain zero native title attributes');
+
+  // 4. Click 「上下文 174k ▾」 -> expands inline detail drawer in-place without triggering focus
+  const detailToggleBtn = new MockElement('', 'BUTTON', 'metric-ctx metric-ctx-btn', {
+    'data-action': 'toggleDetail',
+    'data-key': 'home:parent-multi',
+  });
+  detailToggleBtn.parent = cardBody;
+  h.rpcCalls.length = 0;
+  await h.clickEl(detailToggleBtn);
+  assert.equal(h.rpcCalls.filter((c) => c.method === 'focus').length, 0, 'toggling detail drawer MUST NOT trigger focus');
+  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
+  treeHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(treeHtml, /class="card-inline-drawer card-inline-detail" data-inline-drawer="detail" data-drawer-root="home:parent-multi" data-action="inlineDrawerNoop"/);
+  assert.match(treeHtml, /class="inline-detail-summary">这是一段很长的完整回复摘要内容，外层单行被截断后，点开卡片内详情抽屉可以一次完整看完并拖选复制。<\/div>/);
+  assert.match(treeHtml, />本次耗时<\/span>[\s\S]*data-live-dur-key="home:parent-multi"/);
+  assert.match(treeHtml, />本轮消耗<\/span>[\s\S]*>48k<\/span>[\s\S]*入4\.8k·出1\.4k/);
+  assert.match(treeHtml, />缓存命中<\/span>[\s\S]*>90%<\/span>[\s\S]*命中读 42k/);
+  assert.match(treeHtml, />会话累计<\/span>[\s\S]*>1\.8M<\/span>[\s\S]*总命中 89%/);
+  assert.match(treeHtml, /class="detail-foot inline-detail-foot"[\s\S]*始于 [\s\S]*指令 [\s\S]*窗口 1\.0M · 17%[\s\S]*antigravity/);
+  assert.doesNotMatch(treeHtml, /\btitle=/, 'expanded detail drawer MUST contain zero native title attributes');
+
+  // Clicking inside the expanded drawer (e.g. selecting/copying text) hits inlineDrawerNoop and NEVER triggers focus
+  const drawerEl = new MockElement('', 'DIV', 'card-inline-drawer card-inline-detail', {
+    'data-inline-drawer': 'detail',
+    'data-action': 'inlineDrawerNoop',
+  });
+  drawerEl.parent = cardBody;
+  const summaryNode = new MockElement('', 'DIV', 'inline-detail-summary');
+  summaryNode.parent = drawerEl;
+  h.rpcCalls.length = 0;
+  await h.clickEl(summaryNode);
+  assert.equal(h.rpcCalls.length, 0, 'clicking inside inline detail drawer MUST NOT trigger focus');
+
+  // 5. Click multi-subtask bar -> expands inline subtask tree simultaneously (dual-expanded state!) without triggering parent focus
+  const multiSubbarBtn = new MockElement('', 'BUTTON', 'card-subbar live', {
+    'data-action': 'toggleSubtasks',
+    'data-key': 'home:parent-multi',
+  });
+  multiSubbarBtn.parent = cardBody;
+  h.rpcCalls.length = 0;
+  await h.clickEl(multiSubbarBtn);
+  assert.equal(h.rpcCalls.filter((c) => c.method === 'focus').length, 0, 'toggling subtask tree MUST NOT trigger parent focus');
+  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
+  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-multi'), true);
+  treeHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(treeHtml, /has-inline-open/);
+  assert.match(treeHtml, /data-inline-drawer="detail" data-drawer-root="home:parent-multi"/);
+  assert.match(treeHtml, /data-inline-drawer="subtasks" data-drawer-root="home:parent-multi"/);
+  assert.match(treeHtml, /精修卡片内原地展开样式与动画/);
+  assert.match(treeHtml, /回归单测与插件构建验收/);
+  assert.doesNotMatch(treeHtml, /\btitle=/, 'dual-expanded card MUST contain zero native title attributes');
+
+  // Clicking a child node inside the inline subtask tree jumps directly to that child session
+  const childNode = new MockElement('', 'DIV', 'hover-tree-node', {
+    'data-action': 'focus',
+    'data-key': 'sub:child-1',
+    'data-ws': 'ws-bot-03',
+    'data-sid': child1.sessionId,
+    'data-bot': child1.botName,
+  });
+  childNode.parent = drawerEl;
+  h.rpcCalls.length = 0;
+  await h.clickEl(childNode);
+  assert.equal(h.rpcCalls.length, 1);
+  assert.equal(h.rpcCalls[0].method, 'focus');
+  assert.equal((h.rpcCalls[0].data as { key?: string }).key, 'sub:child-1');
+
+  // 6. Single-subtask bar: main body expands full title/status/duration without jumping; right 直达 → jumps directly to child without toggling
+  const singleMainBtn = new MockElement('', 'BUTTON', 'card-subbar-main', {
+    'data-action': 'toggleSubtasks',
+    'data-key': 'home:parent-single',
+  });
+  h.rpcCalls.length = 0;
+  await h.clickEl(singleMainBtn);
+  assert.equal(h.rpcCalls.length, 0, 'single-subtask main click MUST NOT trigger focus');
+  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-single'), true);
+  treeHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(treeHtml, /data-inline-drawer="subtasks" data-drawer-root="home:parent-single"[\s\S]*单子任务超长完整标题在原地展开后可完整阅读且显示耗时与上下文/);
+
+  const singleJumpBtn = new MockElement('', 'BUTTON', 'card-subbar-jump', {
+    'data-action': 'focus',
+    'data-key': 'sub:single-child',
+    'data-ws': 'ws-bot-03',
+    'data-sid': singleChild.sessionId,
+    'data-bot': singleChild.botName,
+  });
+  h.rpcCalls.length = 0;
+  await h.clickEl(singleJumpBtn);
+  assert.equal(h.rpcCalls.length, 1);
+  assert.equal(h.rpcCalls[0].method, 'focus');
+  assert.equal((h.rpcCalls[0].data as { key?: string }).key, 'sub:single-child');
+  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-single'), true, '直达 → MUST NOT collapse expanded subtask state');
+
+  // 7. Polling refresh state preservation: updating snapshot MUST keep expandedDetailKeys & expandedSubtaskKeys open!
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now + 3_000,
+    entries: baseEntries.map((item) =>
+      item.key === 'home:parent-multi' ? { ...item, contextTokens: 178_000, lastMessage: '轮询刷新后的最新摘要文本' } : item
+    ),
+  });
+  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), true);
+  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-multi'), true);
+  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-single'), true);
+  treeHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(treeHtml, /178k/);
+  assert.match(treeHtml, /轮询刷新后的最新摘要文本/);
+  assert.match(treeHtml, /data-inline-drawer="detail" data-drawer-root="home:parent-multi"/);
+  assert.match(treeHtml, /data-inline-drawer="subtasks" data-drawer-root="home:parent-multi"/);
+
+  // Clicking toggles again collapses cleanly
+  await h.clickEl(detailToggleBtn);
+  await h.clickEl(multiSubbarBtn);
+  assert.equal(h.api.getState().expandedDetailKeys.has('home:parent-multi'), false);
+  assert.equal(h.api.getState().expandedSubtaskKeys.has('home:parent-multi'), false);
+
+  // 8. Specialized status pills (定时等待 / 残留任务阻断 / 异常中断 / 待确认) are clickable to expand inline detail drawer; regular status pills are NOT
+  await h.clickEl(h.elements.get('tabScopeSub')!);
+  assert.equal(h.api.hasStatusInlineDetail(multiParent), false);
   for (const special of [waitEntry, staleEntry, interruptedEntry, needsEntry]) {
-    const sHtml: string = h.api.renderChatItem(special, false, null, []);
-    assert.match(sHtml, /class="status-chip[^"]*" data-hover-part="status"/);
-    assert.doesNotMatch(sHtml, /class="status-chip[^"]*"[^>]*title=/);
+    assert.equal(h.api.hasStatusInlineDetail(special), true);
+    const chipBtn = new MockElement('', 'SPAN', 'status-chip is-toggleable', {
+      'data-action': 'toggleDetail',
+      'data-key': special.key,
+    });
+    h.rpcCalls.length = 0;
+    await h.clickEl(chipBtn);
+    assert.equal(h.rpcCalls.length, 0, `clicking status chip for ${special.key} MUST NOT trigger focus`);
+    assert.equal(h.api.getState().expandedDetailKeys.has(special.key), true);
   }
-
-  // 5. Runtime hover interaction tests:
-  const hoverEl = h.elements.get('hoverCard')!;
-  const listShellEl = h.elements.get('listShell')!;
-  const cardEl = new MockElement('card-parent', 'DIV', 'tree-item', { 'data-hover-entry': 'home:parent' });
-  cardEl.getBoundingClientRect = () => ({ top: 80, bottom: 162, left: 14, right: 306, width: 292, height: 82 });
-  const nextSibling = new MockElement('card-next', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:wait-1' });
-  nextSibling.getBoundingClientRect = () => ({ top: 170, bottom: 242, left: 14, right: 306, width: 292, height: 72 });
-  const prevSibling = new MockElement('card-prev', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:stale-1' });
-  prevSibling.getBoundingClientRect = () => ({ top: 530, bottom: 602, left: 14, right: 306, width: 292, height: 72 });
-  const bottomCard = new MockElement('card-bot', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:wait-1' });
-  bottomCard.getBoundingClientRect = () => ({ top: 610, bottom: 690, left: 14, right: 306, width: 292, height: 80 });
-  listShellEl.querySelectorAll = () => [cardEl, nextSibling, prevSibling, bottomCard];
-
-  // (a) Hovering bare card whitespace MUST NOT open #hoverCard (cancels whole-card giant hover!)
-  h.api.handleOuterCardHover({ target: cardEl, clientX: 60, clientY: 120 });
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), false);
-
-  // (b) Hovering .metric-ctx enforces 500ms intent delay before opening metrics popover (6-tile grid, NO subtask tree, beak aligned right toward metrics!)
-  const metricsEl = new MockElement('', 'SPAN', 'metric-ctx', { 'data-hover-part': 'metrics' });
-  metricsEl.parent = cardEl;
-  metricsEl.getBoundingClientRect = () => ({ top: 124, bottom: 142, left: 226, right: 294, width: 68, height: 18 });
-  h.pendingTimers.clear();
-  h.api.handleOuterCardHover({ target: metricsEl, clientX: 260, clientY: 132 });
-  assert.equal(hoverEl.classList.contains('show'), false, 'initial hover MUST wait 500ms before opening');
-  assert.ok(
-    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
-    'initial hover MUST schedule a 500ms open timer'
-  );
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), true);
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'metrics');
-  assert.equal(hoverEl.getAttribute('data-placement'), 'below');
-  assert.equal(hoverEl.style.left, '12px');
-  assert.equal(hoverEl.style.right, '12px');
-  // Beak center = (226 + 34) - 12 = 248px (pointing straight at right-side 上下文 174k!)
-  assert.equal(hoverEl.style['--beak-left'], '248px');
-  assert.match(hoverEl.innerHTML, /<svg class="hover-card-beak"/);
-  assert.match(hoverEl.innerHTML, />会话累计<\/span>/);
-  assert.match(hoverEl.innerHTML, />1\.8M<\/span>/);
-  assert.match(hoverEl.innerHTML, />缓存命中<\/span>/);
-  assert.match(hoverEl.innerHTML, />90%<\/span>/);
-  assert.doesNotMatch(hoverEl.innerHTML, /hover-tree|detail-head|<filter|<mask|\btitle=/);
-
-  // (b2) Moving pointer into metrics popover MUST keep it open (never vanish on hover!), and leaving hides after 180ms
-  h.api.handleOuterCardHover({ target: cardEl, clientX: 250, clientY: 145 }); // stepped across card padding -> scheduled hide
-  hoverEl.dispatchEvent('mouseenter', {});
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), true, 'moving pointer into metrics popover MUST keep it open');
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'metrics');
-  hoverEl.dispatchEvent('mouseleave', {});
-  assert.ok(
-    Array.from(h.pendingTimers.values()).some((t) => t.ms === 180),
-    'leaving metrics popover MUST schedule 180ms hide debounce'
-  );
-  h.pendingTimers.clear();
-
-  // (c) Moving from metrics -> subtasks on same card (or across cards) MUST NOT 0ms-flash; enforces 500ms delay before switching!
-  const subbarEl = new MockElement('', 'BUTTON', 'card-subbar', { 'data-hover-part': 'subtasks' });
-  subbarEl.parent = cardEl;
-  subbarEl.getBoundingClientRect = () => ({ top: 146, bottom: 162, left: 24, right: 296, width: 272, height: 16 });
-  h.pendingTimers.clear();
-  h.api.handleOuterCardHover({ target: subbarEl, clientX: 160, clientY: 154 });
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'metrics', 'MUST NOT switch at 0ms before 500ms timer fires');
-  assert.ok(
-    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
-    'switching to another component MUST schedule a 500ms timer'
-  );
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), true);
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'subtasks');
-  assert.equal(hoverEl.style['--beak-left'], '148px'); // (24 + 136) - 12 = 148
-  // Sibling card top edge (170) is covered cleanly (topPx <= 168)
-  assert.equal(hoverEl.style.top, '168px');
-  assert.match(hoverEl.innerHTML, /class="hover-tree"/);
-  assert.match(hoverEl.innerHTML, /分体悬浮窗样式精修/);
-  assert.match(hoverEl.innerHTML, /data-action="focus"/);
-  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|会话累计|缓存命中|\btitle=/);
-
-  // (c2) Cross-card hover switch & leave debounce delays (500ms open, 220ms list leave, 180ms hoverCard leave)
-  const crossWaitChip = new MockElement('', 'SPAN', 'status-chip', { 'data-hover-part': 'status' });
-  crossWaitChip.parent = nextSibling;
-  crossWaitChip.getBoundingClientRect = () => ({ top: 178, bottom: 198, left: 230, right: 296, width: 66, height: 20 });
-  h.pendingTimers.clear();
-  h.api.handleOuterCardHover({ target: crossWaitChip, clientX: 250, clientY: 188 });
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'subtasks', 'cross-card hover MUST NOT 0ms-flash');
-  assert.ok(
-    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
-    'cross-card hover MUST schedule 500ms timer'
-  );
-  h.pendingTimers.clear();
-  listShellEl.dispatchEvent('mouseleave', {});
-  assert.ok(
-    Array.from(h.pendingTimers.values()).some((t) => t.ms === 220),
-    'listShell mouseleave MUST use 220ms hide debounce'
-  );
-  h.pendingTimers.clear();
-  hoverEl.dispatchEvent('mouseleave', {});
-  assert.ok(
-    Array.from(h.pendingTimers.values()).some((t) => t.ms === 180),
-    'hoverCard mouseleave MUST use 180ms hide debounce'
-  );
-  h.pendingTimers.clear();
-
-  // (d) Status pill popovers: specialized statuses open dedicated cards; regular status returns empty & does NOT open
-  const statusChipRegular = new MockElement('', 'SPAN', 'status-chip', { 'data-hover-part': 'status' });
-  statusChipRegular.parent = cardEl;
-  assert.equal(h.api.hasStatusHoverDetail(parentEntry), false);
-  assert.equal(h.api.showHoverForPart('home:parent', 'status', statusChipRegular), false);
-  assert.equal(hoverEl.classList.contains('show'), false);
-
-  const waitChip = new MockElement('', 'SPAN', 'status-chip', { 'data-hover-part': 'status' });
-  waitChip.parent = bottomCard;
-  waitChip.getBoundingClientRect = () => ({ top: 618, bottom: 638, left: 230, right: 296, width: 66, height: 20 });
-  assert.equal(h.api.showHoverForPart('sub:wait-1', 'status', waitChip), true);
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'status');
-  assert.equal(hoverEl.getAttribute('data-placement'), 'above');
-  assert.match(hoverEl.innerHTML, /class="detail-wait-box"/);
-  assert.match(hoverEl.innerHTML, /等待发版完成后回归/);
-  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|hover-tree|\btitle=/);
-
-  const staleHoverHtml: string = h.api.buildHoverPopoverHtml(staleEntry, 'status');
-  const intHoverHtml: string = h.api.buildHoverPopoverHtml(interruptedEntry, 'status');
-  const needsHoverHtml: string = h.api.buildHoverPopoverHtml(needsEntry, 'status');
-  assert.match(staleHoverHtml, /class="detail-stale-box"[\s\S]*复制恢复命令[\s\S]*run_abc[\s\S]*task_xyz/);
-  assert.match(intHoverHtml, /class="detail-status-box interrupted"[\s\S]*上游模型连接超时/);
-  assert.match(needsHoverHtml, /class="detail-status-box needs_you"[\s\S]*请确认是否推送生产标签 v2\.16\.7/);
-  // Strict zero-stacked-tooltip guard: NO native title="..." anywhere inside ANY of the 4 hover popover parts!
-  for (const hHtml of [
-    h.api.buildHoverPopoverHtml(parentEntry, 'metrics'),
-    h.api.buildHoverPopoverHtml(parentEntry, 'subtasks'),
-    h.api.buildHoverPopoverHtml(parentEntry, 'text'),
-    h.api.buildHoverPopoverHtml(waitEntry, 'status'),
-    staleHoverHtml,
-    intHoverHtml,
-    needsHoverHtml,
-  ]) {
-    assert.ok(hHtml.length > 0);
-    assert.doesNotMatch(hHtml, /\btitle=/, 'Hover popover MUST contain ZERO native title attributes to prevent stacked browser tooltips');
-  }
-
-  // (e) Content-only fulltext popover: hovering .item-title NEVER opens popover; hovering .item-msg opens ONLY when truncated after 500ms!
-  h.api.hideHoverCard();
-  const titleElNoHover = new MockElement('', 'SPAN', 'item-title');
-  titleElNoHover.parent = cardEl;
-  titleElNoHover.textContent = parentEntry.title;
-  titleElNoHover.clientWidth = 140;
-  titleElNoHover.scrollWidth = 310;
-  h.pendingTimers.clear();
-  h.api.handleOuterCardHover({ target: titleElNoHover, clientX: 80, clientY: 96 });
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), false, 'hovering .item-title MUST NEVER open fulltext popover');
-  assert.equal(h.api.canTriggerHoverPart(parentEntry, 'text', cardEl, titleElNoHover), false, 'canTriggerHoverPart(text) MUST reject .item-title');
-
-  const shortMsgEl = new MockElement('', 'DIV', 'item-msg', { 'data-hover-part': 'text' });
-  shortMsgEl.parent = cardEl;
-  shortMsgEl.textContent = '已完成';
-  shortMsgEl.clientWidth = 240;
-  shortMsgEl.scrollWidth = 60;
-  h.pendingTimers.clear();
-  h.api.handleOuterCardHover({ target: shortMsgEl, clientX: 80, clientY: 112 });
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), false, 'non-truncated .item-msg MUST NOT open fulltext popover');
-
-  const truncatedMsgEl = new MockElement('', 'DIV', 'item-msg', { 'data-hover-part': 'text' });
-  truncatedMsgEl.parent = cardEl;
-  truncatedMsgEl.textContent = parentEntry.lastMessage;
-  truncatedMsgEl.clientWidth = 220;
-  truncatedMsgEl.scrollWidth = 380;
-  truncatedMsgEl.getBoundingClientRect = () => ({ top: 106, bottom: 124, left: 26, right: 246, width: 220, height: 18 });
-  h.pendingTimers.clear();
-  h.api.handleOuterCardHover({ target: truncatedMsgEl, clientX: 120, clientY: 114 });
-  assert.equal(hoverEl.classList.contains('show'), false, 'content hover MUST wait 500ms before opening');
-  assert.ok(
-    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
-    'content hover MUST schedule 500ms timer'
-  );
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), true, 'truncated .item-msg MUST open fulltext popover after 500ms');
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'text');
-  assert.match(hoverEl.innerHTML, /class="detail-fulltext-title"[^>]*>超长任务标题用于验证截断后才弹出完整全文轻量悬浮窗<\/div>/);
-  assert.match(hoverEl.innerHTML, /class="detail-fulltext-body"[^>]*>正在执行多组件分体悬浮窗改造并同步回归测试<\/div>/);
-  assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|hover-tree|\btitle=/);
-
-  // Moving pointer into fulltext popover MUST keep it open for reading/copying
-  h.api.handleOuterCardHover({ target: cardEl, clientX: 80, clientY: 112 });
-  hoverEl.dispatchEvent('mouseenter', {});
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), true, 'moving pointer into fulltext popover MUST keep it open');
-  assert.equal(hoverEl.getAttribute('data-hover-part'), 'text');
-  hoverEl.dispatchEvent('mouseleave', {});
-  h.flushTimers();
-  assert.equal(hoverEl.classList.contains('show'), false);
-
-  h.api.hideHoverCard();
-  assert.equal(hoverEl.classList.contains('show'), false);
-  assert.equal(hoverEl.getAttribute('data-placement'), null);
-  assert.equal(hoverEl.getAttribute('data-hover-part'), null);
+  const subTreeExpandedHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.match(subTreeExpandedHtml, /class="detail-wait-box"[\s\S]*等待发版完成后回归/);
+  assert.match(subTreeExpandedHtml, /class="detail-stale-box"[\s\S]*run_abc[\s\S]*task_xyz[\s\S]*复制恢复命令/);
+  assert.match(subTreeExpandedHtml, /class="detail-status-box interrupted"[\s\S]*上游模型连接超时/);
+  assert.match(subTreeExpandedHtml, /class="detail-status-box needs_you"[\s\S]*请确认是否推送生产标签 v2\.17\.0/);
+  assert.doesNotMatch(subTreeExpandedHtml, /\btitle=/, 'ALL sub-session cards & specialized drawers MUST have zero native title attributes');
 });
 
-test('Outer card v2.16.7 single-context meta row: Bot name + Context only, no 3-col grid/dividers/2-row fallback, blank when missing context, hover popover retains all metrics', () => {
+test('Outer card single-context meta row with fallback 详情 ▾: Bot name + Context/Detail toggle only, compacted tier & critical tier preserved, inline detail retains all metrics', () => {
   assert.match(PANEL_HTML, /\.metric-ctx\s*\{[^}]*display:\s*inline-flex;[^}]*font-variant-numeric:\s*tabular-nums;/s);
   assert.doesNotMatch(PANEL_HTML, /\.card-metrics-group|\.metric-slot|@media\s*\(max-width:\s*304px\)/);
 
@@ -2170,7 +2202,7 @@ test('Outer card v2.16.7 single-context meta row: Bot name + Context only, no 3-
     project: 'Bots',
     isBot: true,
     isHome: false,
-    title: '极简外层卡片与悬浮窗完整指标回归测试',
+    title: '极简外层卡片与原地详情完整指标回归测试',
     bucket: 'working',
     rawState: 'working',
     waitingOnChildren: false,
@@ -2235,42 +2267,39 @@ test('Outer card v2.16.7 single-context meta row: Bot name + Context only, no 3-
     entries: [lowHitCritical, compactNoTok, noCtxZero, noCtxNaN, noCtxNull],
   });
 
-  // Outer card shows Bot name + Context ONLY (critical tier preserved); total token & hit rate stay hidden
+  // Outer card shows Bot name + Context toggle ONLY (critical tier preserved); total token & hit rate stay hidden when collapsed
   const lowHitHtml: string = h.api.renderChatItem(lowHitCritical, false, null, []);
-  assert.match(lowHitHtml, /class="meta-seg actor"[^>]*>04-功能开发⚙️<\/span>/);
-  assert.match(lowHitHtml, /class="metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num critical">262k<\/span><\/span>/);
-  assert.doesNotMatch(lowHitHtml, /8\.7M|28%|27%|>总<|>命中<|card-metrics-group|metric-slot/);
+  assert.match(lowHitHtml, /class="meta-seg actor">04-功能开发⚙️<\/span>/);
+  assert.match(lowHitHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num critical">262k<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+  assert.doesNotMatch(lowHitHtml, /8\.7M|28%|27%|>总<|>命中<|card-metrics-group|metric-slot|\btitle=/);
 
-  // Hover popover retains ALL detailed metrics (total token / cache hit rate / turn cost / duration / turns)
-  const hoverEl = h.elements.get('hoverCard')!;
-  const anchor = new MockElement('card-low', 'DIV', 'tree-item', { 'data-hover-entry': 'sub:low-hit' });
-  anchor.getBoundingClientRect = () => ({ top: 80, bottom: 150, left: 14, right: 306, width: 292, height: 70 });
-  h.api.showHoverForEntry('sub:low-hit', anchor);
-  assert.equal(hoverEl.classList.contains('show'), true);
-  assert.match(hoverEl.innerHTML, />本次耗时<\/span>/);
-  assert.match(hoverEl.innerHTML, />上下文<em class="detail-stat-flag">超红线<\/em><\/span>/);
-  assert.match(hoverEl.innerHTML, />262k<\/span>/);
-  assert.match(hoverEl.innerHTML, />6 轮<\/span>/);
-  assert.match(hoverEl.innerHTML, />本轮消耗<\/span>/);
-  assert.match(hoverEl.innerHTML, />171k<\/span>/);
-  assert.match(hoverEl.innerHTML, />缓存命中<\/span>/);
-  assert.match(hoverEl.innerHTML, /class="detail-stat-val hit-low">27%<\/span>/);
-  assert.match(hoverEl.innerHTML, />会话累计<\/span>/);
-  assert.match(hoverEl.innerHTML, />8\.7M<\/span>/);
-  assert.match(hoverEl.innerHTML, /总命中 28%/);
-  h.api.hideHoverCard();
+  // Inline detail drawer retains ALL detailed metrics (total token / cache hit rate / turn cost / duration / turns)
+  const detailHtml: string = h.api.buildInlineDetailHtml(lowHitCritical);
+  assert.match(detailHtml, />本次耗时<\/span>/);
+  assert.match(detailHtml, />上下文<em class="detail-stat-flag">超红线<\/em><\/span>/);
+  assert.match(detailHtml, />262k<\/span>/);
+  assert.match(detailHtml, />6 轮<\/span>/);
+  assert.match(detailHtml, />本轮消耗<\/span>/);
+  assert.match(detailHtml, />171k<\/span>/);
+  assert.match(detailHtml, />缓存命中<\/span>/);
+  assert.match(detailHtml, /class="detail-stat-val hit-low">27%<\/span>/);
+  assert.match(detailHtml, />会话累计<\/span>/);
+  assert.match(detailHtml, />8\.7M<\/span>/);
+  assert.match(detailHtml, /总命中 28%/);
+  assert.doesNotMatch(detailHtml, /\btitle=/);
 
-  // Compacted card renders 上下文 已压缩
+  // Compacted card renders 上下文 已压缩 + SVG chevron
   const compactHtml: string = h.api.renderChatItem(compactNoTok, false, null, []);
-  assert.match(compactHtml, /class="meta-seg actor"[^>]*>01-招财💰<\/span>/);
-  assert.match(compactHtml, /class="metric-ctx"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num compact">已压缩<\/span><\/span>/);
+  assert.match(compactHtml, /class="meta-seg actor">01-招财💰<\/span>/);
+  assert.match(compactHtml, /class="metric-ctx metric-ctx-btn"[^>]*><span class="metric-k">上下文<\/span><span class="ctx-num compact">已压缩<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
 
-  // Missing / 0 / NaN / null context omits .metric-ctx cleanly (NEVER renders 0 / 0k / NaN in .item-meta-row)
+  // Missing / 0 / NaN / null context renders quiet fallback 详情 + SVG chevron button (NEVER renders 0 / 0k / NaN)
   for (const emptyCtxEntry of [noCtxZero, noCtxNaN, noCtxNull]) {
     const emptyCtxHtml: string = h.api.renderChatItem(emptyCtxEntry, false, null, []);
     const metaMatch = emptyCtxHtml.match(/<div class="item-meta-row">([\s\S]*?)<\/div>/);
     assert.ok(metaMatch, `Expected .item-meta-row for ${emptyCtxEntry.key}`);
     assert.match(metaMatch[1], /class="meta-seg actor"/);
-    assert.doesNotMatch(metaMatch[1], /metric-ctx|ctx-num|上下文|0k|NaN|undefined/);
+    assert.match(metaMatch[1], /class="metric-ctx metric-ctx-btn is-fallback"[^>]*><span class="metric-k">详情<\/span><svg class="inline-caret"[^>]*>.*<\/svg><\/button>/);
+    assert.doesNotMatch(metaMatch[1], /ctx-num|上下文|0k|NaN|undefined|\btitle=/);
   }
 });
