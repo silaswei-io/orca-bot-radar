@@ -907,3 +907,223 @@ test('formatStructuredCloseBlockersReason & display-only translateBotChatCloseRe
     'Orca 保护策略阻止关闭该对话（请检查会话状态或进入标签手动关闭）'
   );
 });
+
+test('v2.17.10 Reused bot_mail child C created by closed parent A attaches to open parent B on active unreplied question via bot_requests.taken_by fallback', async () => {
+  const env = createTempOrcaDbs();
+  try {
+    const parentA = '11111111-1111-4111-8111-111111111111';
+    const parentB = '22222222-2222-4222-8222-222222222222';
+    const parentClosedD = '44444444-4444-4444-8444-444444444444';
+    const childC = '33333333-3333-4333-8333-333333333333';
+
+    // Child C was originally born from closed parent A (stored permanently in agent-session-domain.db)
+    env.asd.prepare(`INSERT INTO journal_chat_state VALUES (?, 'ep1')`).run(childC);
+    env.asd.prepare(`INSERT INTO journal_items VALUES (?, 'ep1', 1, 0, 'message', 'user', ?)`).run(
+      childC,
+      JSON.stringify({
+        body: {
+          blocks: [{ text: `──── From: orca_session_id:${parentA} ────\nSubject: Old task` }],
+        },
+      })
+    );
+
+    // Historical answered question from A -> C
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_old_a', 'question', ?, ?, NULL, 'Old', 'old', 1, NULL, NULL, 10, '2026-12-29 03:28:17')`
+    ).run(`orca_session_id:${parentA}`, `orca_session_id:${childC}`);
+    env.orch.prepare(`INSERT INTO bot_requests VALUES ('msg_old_a', ?, NULL)`).run(`session:${childC}`);
+    env.orch.prepare(`INSERT INTO bot_request_outcomes VALUES ('msg_old_a', 'answered')`).run();
+
+    // New active unreplied question from open parent B -> run:run_unmapped (not in runs table!)
+    // Authoritative target session C is only present in bot_requests.taken_by (mixed case)
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_new_b', 'question', ?, 'run:run_unmapped_9d2028', NULL, 'New', 'new', 1, NULL, NULL, 20, '2026-12-31 08:40:50')`
+    ).run(`orca_session_id:${parentB}`);
+    env.orch.prepare(`INSERT INTO bot_requests VALUES ('msg_new_b', ?, 1)`).run(`SESSION:${childC.toUpperCase()}`);
+    env.orch.prepare(`INSERT INTO open_bot_requests VALUES (?, 'msg_new_b')`).run(`orca_session_id:${parentB}`);
+
+    // Even if a later active inbound came from a closed parent D, open parent B must still win
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_closed_d', 'question', ?, 'run:run_unmapped_closed', NULL, 'ClosedD', 'd', 1, NULL, NULL, 25, '2026-12-31 08:41:00')`
+    ).run(`orca_session_id:${parentClosedD}`);
+    env.orch.prepare(`INSERT INTO bot_requests VALUES ('msg_closed_d', ?, 1)`).run(`session:${childC}`);
+    env.orch.prepare(`INSERT INTO open_bot_requests VALUES (?, 'msg_closed_d')`).run(`orca_session_id:${parentClosedD}`);
+
+    const res = await resolveAuthoritativeLineage({
+      sessionIds: [parentB, childC],
+      openSids: new Set([parentB, childC]),
+      dbDir: env.dir,
+    });
+
+    const linC = res.bySession.get(childC);
+    assert.ok(linC, 'child C lineage should exist');
+    assert.equal(linC.originKind, 'bot_mail');
+    assert.equal(linC.parentSessionId, parentB, 'reused child C must attach to active open parent B, not closed birth parent A or closed D');
+    assert.equal(linC.activeHomeDelegatorSid, parentB);
+    assert.equal(res.pendingParentSids.has(parentB), true);
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('v2.17.10 Reused bot_mail and unflushed unknown child C stay attached to still-open parent B via latestOpenMailParent even after replying', async () => {
+  const env = createTempOrcaDbs();
+  try {
+    const parentA = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const parentB = 'bbbbbbbb-2222-4222-8222-222222222222';
+    const childC = 'cccccccc-3333-4333-8333-333333333333';
+    const unknownChildU = 'dddddddd-4444-4444-8444-444444444444';
+
+    // Child C born from closed parent A
+    env.asd.prepare(`INSERT INTO journal_chat_state VALUES (?, 'ep1')`).run(childC);
+    env.asd.prepare(`INSERT INTO journal_items VALUES (?, 'ep1', 1, 0, 'message', 'user', ?)`).run(
+      childC,
+      JSON.stringify({
+        body: {
+          blocks: [{ text: `──── From: orca_session_id:${parentA} ────\nSubject: Archived` }],
+        },
+      })
+    );
+
+    // Historical answered round from closed A -> C
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_a1', 'question', ?, ?, NULL, 'A', 'a', 1, NULL, NULL, 10, '2026-12-29 03:28:17')`
+    ).run(`orca_session_id:${parentA}`, `orca_session_id:${childC}`);
+    env.orch.prepare(`INSERT INTO bot_requests VALUES ('msg_a1', ?, NULL)`).run(`session:${childC}`);
+    env.orch.prepare(`INSERT INTO bot_request_outcomes VALUES ('msg_a1', 'answered')`).run();
+
+    // Recent answered round from still-open B -> C (resolved via taken_by)
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_b1', 'question', ?, 'run:run_reused_c', NULL, 'B', 'b', 1, NULL, NULL, 20, '2026-12-31 06:39:28')`
+    ).run(`orca_session_id:${parentB}`);
+    env.orch.prepare(`INSERT INTO bot_requests VALUES ('msg_b1', ?, NULL)`).run(`session:${childC}`);
+    env.orch.prepare(`INSERT INTO bot_request_outcomes VALUES ('msg_b1', 'answered')`).run();
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_b1_reply', 'status', ?, ?, NULL, 'Re: B', 'done', 1, 'msg_b1', NULL, 21, '2026-12-31 06:58:50')`
+    ).run(`orca_session_id:${childC}`, `orca_session_id:${parentB}`);
+
+    // Unflushed brand-new 'unknown' child U (no journal_items row): A earlier (closed), B later (open, answered)
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_u_a', 'question', ?, ?, NULL, 'UA', 'ua', 1, NULL, NULL, 30, '2026-12-29 03:28:17')`
+    ).run(`orca_session_id:${parentA}`, `orca_session_id:${unknownChildU}`);
+    env.orch.prepare(`INSERT INTO bot_request_outcomes VALUES ('msg_u_a', 'answered')`).run();
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_u_b', 'question', ?, 'bot:bot-3', NULL, 'UB', 'ub', 1, NULL, NULL, 35, '2026-12-31 07:00:00')`
+    ).run(`orca_session_id:${parentB}`);
+    env.orch.prepare(`INSERT INTO bot_requests VALUES ('msg_u_b', ?, NULL)`).run(`session:${unknownChildU}`);
+    env.orch.prepare(`INSERT INTO bot_request_outcomes VALUES ('msg_u_b', 'answered')`).run();
+
+    const res = await resolveAuthoritativeLineage({
+      sessionIds: [parentB, childC, unknownChildU],
+      openSids: new Set([parentB, childC, unknownChildU]),
+      dbDir: env.dir,
+    });
+
+    const linC = res.bySession.get(childC);
+    assert.ok(linC);
+    assert.equal(linC.originKind, 'bot_mail');
+    assert.equal(linC.parentSessionId, parentB, 'after replying to B, child C must remain nested under still-open B via latestOpenMailParent');
+    assert.equal(linC.activeHomeDelegatorSid, null);
+
+    const linU = res.bySession.get(unknownChildU);
+    assert.ok(linU);
+    assert.equal(linU.originKind, 'unknown');
+    assert.equal(linU.parentSessionId, parentB, 'unknown child U must follow active/latestOpenMailParent priority chain to open parent B');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('v2.17.10 Human-initiated chat is never swallowed into a parent (parentSessionId stays null) even when receiving bot mail', async () => {
+  const env = createTempOrcaDbs();
+  try {
+    const parentB = '22222222-aaaa-4aaa-8aaa-222222222222';
+    const humanH = '99999999-aaaa-4aaa-8aaa-999999999999';
+
+    env.asd.prepare(`INSERT INTO journal_chat_state VALUES (?, 'ep1')`).run(humanH);
+    env.asd.prepare(`INSERT INTO journal_items VALUES (?, 'ep1', 1, 0, 'message', 'user', ?)`).run(
+      humanH,
+      JSON.stringify({
+        body: {
+          blocks: [{ text: '帮我检查下星流控制台页面排版' }],
+        },
+      })
+    );
+
+    env.orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, subject, body, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_to_human', 'question', ?, 'run:run_human', NULL, 'Ping', 'ping', 1, NULL, NULL, 10, '2026-12-31 08:40:50')`
+    ).run(`orca_session_id:${parentB}`);
+    env.orch.prepare(`INSERT INTO bot_requests VALUES ('msg_to_human', ?, 1)`).run(`session:${humanH}`);
+    env.orch.prepare(`INSERT INTO open_bot_requests VALUES (?, 'msg_to_human')`).run(`orca_session_id:${parentB}`);
+
+    const res = await resolveAuthoritativeLineage({
+      sessionIds: [parentB, humanH],
+      openSids: new Set([parentB, humanH]),
+      dbDir: env.dir,
+    });
+
+    const linH = res.bySession.get(humanH);
+    assert.ok(linH);
+    assert.equal(linH.originKind, 'human');
+    assert.equal(linH.parentSessionId, null, 'human-initiated chat must never be swallowed under another session');
+    assert.equal(linH.activeHomeDelegatorSid, parentB, 'Home chat activeHomeDelegatorSid tracking still works');
+  } finally {
+    env.cleanup();
+  }
+});
+
+test('v2.17.10 Legacy orchestration.db where bot_requests lacks taken_by column degrades safely without throwing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bot-radar-legacy-botreq-'));
+  const orch = new DatabaseSync(join(dir, 'orchestration.db'));
+  try {
+    const parentB = '55555555-5555-4555-8555-555555555555';
+    const childC = '66666666-6666-4666-8666-666666666666';
+    orch.exec(`
+      CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        type TEXT,
+        from_handle TEXT,
+        to_handle TEXT,
+        sender_pane_key TEXT,
+        read INTEGER,
+        reply_to TEXT,
+        payload TEXT,
+        sequence INTEGER,
+        created_at TEXT
+      );
+      CREATE TABLE bot_requests (
+        message_id TEXT PRIMARY KEY,
+        awaiting INTEGER
+      );
+    `);
+    orch.prepare(
+      `INSERT INTO messages (id, type, from_handle, to_handle, sender_pane_key, read, reply_to, payload, sequence, created_at)
+       VALUES ('msg_legacy_req', 'question', ?, ?, NULL, 0, NULL, NULL, 1, '2026-12-31 08:40:50')`
+    ).run(`orca_session_id:${parentB}`, `orca_session_id:${childC}`);
+    orch.prepare(`INSERT INTO bot_requests (message_id, awaiting) VALUES ('msg_legacy_req', 1)`).run();
+
+    const res = await resolveAuthoritativeLineage({
+      sessionIds: [parentB, childC],
+      openSids: new Set([parentB, childC]),
+      dbDir: dir,
+    });
+
+    assert.equal(res.dbAvailable, true);
+    const linC = res.bySession.get(childC);
+    assert.ok(linC);
+    assert.equal(linC.parentSessionId, parentB);
+    assert.equal(res.pendingParentSids.has(parentB), true);
+  } finally {
+    try { orch.close(); } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

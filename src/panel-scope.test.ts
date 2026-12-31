@@ -402,7 +402,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.9',
+    version: '2.17.10',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -660,10 +660,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.9', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.9');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.9';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.9</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.10', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.10');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.10';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.10</);
   assert.match(
     PANEL_HTML,
     /\.toast\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s

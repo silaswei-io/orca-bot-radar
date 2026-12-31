@@ -858,7 +858,14 @@ export async function resolveAuthoritativeLineage(options: {
         .filter((s): s is string => Boolean(s))
     )
   );
-  const openSids = options.openSids ?? null;
+  const normalizedOpenSids: Set<string> | null = options.openSids
+    ? new Set(
+        Array.from(options.openSids)
+          .map((s) => normalizeSessionUuid(s))
+          .filter((s): s is string => Boolean(s))
+      )
+    : null;
+  const liveOpenSids = normalizedOpenSids ?? new Set(cleanIds);
   const dbDir = options.dbDir;
   const birthCache = options.birthCache;
 
@@ -876,6 +883,21 @@ export async function resolveAuthoritativeLineage(options: {
     orchDbExists && tables.every((t) => orchTables.has(t))
       ? queryOrcaSqliteRows('orchestration.db', sql, dbDir)
       : Promise.resolve(null);
+
+  const botReqColRows =
+    orchDbExists && orchTables.has('bot_requests')
+      ? await queryOrcaSqliteRows('orchestration.db', `PRAGMA table_info(bot_requests)`, dbDir)
+      : null;
+  const botReqCols = new Set(
+    (botReqColRows || [])
+      .map((r) => (typeof r.name === 'string' ? r.name.trim().toLowerCase() : ''))
+      .filter(Boolean)
+  );
+  const botReqSelectSql = `SELECT message_id, ${
+    botReqCols.has('taken_by') ? 'taken_by' : 'NULL AS taken_by'
+  }, ${
+    botReqCols.has('awaiting') ? 'awaiting' : 'NULL AS awaiting'
+  } FROM bot_requests`;
 
   const [
     runsRows,
@@ -976,7 +998,7 @@ export async function resolveAuthoritativeLineage(options: {
            WHERE LOWER(COALESCE(status, '')) = 'pending'`
         ),
         queryOrchIfExists(['open_bot_requests'], `SELECT from_handle, message_id FROM open_bot_requests`),
-        queryOrchIfExists(['bot_requests'], `SELECT message_id, taken_by, awaiting FROM bot_requests`),
+        queryOrchIfExists(['bot_requests'], botReqSelectSql),
         queryOrchIfExists(['bot_request_outcomes'], `SELECT message_id, outcome FROM bot_request_outcomes`),
         queryOrchIfExists(
           ['bot_conversation_acts_for'],
@@ -1192,9 +1214,16 @@ export async function resolveAuthoritativeLineage(options: {
   }
   const hasOpenBotReqTable = orchTables.has('open_bot_requests');
   const botReqById = new Map<string, { awaiting: boolean }>();
+  const botReqTakenBySidByMsgId = new Map<string, string>();
   for (const r of botReqRows || []) {
     const mid = typeof r.message_id === 'string' ? r.message_id.trim() : '';
-    if (mid) botReqById.set(mid, { awaiting: r.awaiting !== null && r.awaiting !== undefined });
+    if (!mid) continue;
+    botReqById.set(mid, { awaiting: r.awaiting !== null && r.awaiting !== undefined });
+    const rawTakenBy = typeof r.taken_by === 'string' ? r.taken_by.trim() : '';
+    if (rawTakenBy) {
+      const takenBySid = normalizeSessionUuid(rawTakenBy.replace(/^session:/i, ''));
+      if (takenBySid) botReqTakenBySidByMsgId.set(mid, takenBySid);
+    }
   }
   const settledBotReqOutcomeIds = new Set<string>();
   for (const r of botReqOutcomeRows || []) {
@@ -1208,7 +1237,10 @@ export async function resolveAuthoritativeLineage(options: {
   }
 
   const earliestMailParentByChild = new Map<string, string>();
+  const latestMailParentByChild = new Map<string, string>();
+  const latestOpenMailParentByChild = new Map<string, string>();
   const activeInboundDelegatorByTarget = new Map<string, string>();
+  const activeOpenInboundDelegatorByTarget = new Map<string, string>();
 
   for (const m of messageRows || []) {
     const typ = typeof m.type === 'string' ? m.type.trim().toLowerCase() : '';
@@ -1218,8 +1250,9 @@ export async function resolveAuthoritativeLineage(options: {
     const rawFromHandle = typeof m.from_handle === 'string' ? m.from_handle : '';
     if (isWorkerOrchestrationHandle(rawFromHandle)) continue;
 
+    const msgId = typeof m.id === 'string' ? m.id.trim() : '';
     const fromSid = resolveHandleToSid(rawFromHandle, m.sender_pane_key);
-    const toSid = resolveHandleToSid(m.to_handle);
+    const toSid = resolveHandleToSid(m.to_handle) || (msgId ? botReqTakenBySidByMsgId.get(msgId) : null) || null;
     if (!fromSid || !toSid || fromSid === toSid) continue;
 
     // Also guard against a known dispatched worker messaging its own parent coordinator
@@ -1229,10 +1262,14 @@ export async function resolveAuthoritativeLineage(options: {
     if (!earliestMailParentByChild.has(toSid)) {
       earliestMailParentByChild.set(toSid, fromSid);
     }
+    latestMailParentByChild.set(toSid, fromSid);
+    const isFromOpen = liveOpenSids.has(fromSid);
+    if (isFromOpen) {
+      latestOpenMailParentByChild.set(toSid, fromSid);
+    }
 
-    const msgId = typeof m.id === 'string' ? m.id.trim() : '';
     const isUnread = Number(m.read) === 0;
-    const isTargetOpen = !openSids || openSids.has(toSid);
+    const isTargetOpen = !normalizedOpenSids || normalizedOpenSids.has(toSid);
     const botReq = msgId ? botReqById.get(msgId) : undefined;
     const isTrackedOpenReq = Boolean(msgId && openBotReqIds.has(msgId));
     const isSettledOutcome = Boolean(msgId && settledBotReqOutcomeIds.has(msgId));
@@ -1250,6 +1287,9 @@ export async function resolveAuthoritativeLineage(options: {
     if (isUnrepliedQuestion || isPendingHandoff) {
       pendingParentSids.add(fromSid);
       activeInboundDelegatorByTarget.set(toSid, fromSid);
+      if (isFromOpen) {
+        activeOpenInboundDelegatorByTarget.set(toSid, fromSid);
+      }
     }
   }
 
@@ -1376,8 +1416,20 @@ export async function resolveAuthoritativeLineage(options: {
   for (const sid of allSids) {
     const w1 = workerInfoBySid.get(sid);
     const b2 = birthBySid.get(sid) || { kind: 'unknown' as SessionOriginKind, parentSid: null };
-    const mailParent = earliestMailParentByChild.get(sid) || dockDelegationParentByChild.get(sid) || null;
-    const activeInbound = activeInboundDelegatorByTarget.get(sid) || null;
+    const pickParent = (...candidates: Array<string | null | undefined>): string | null => {
+      for (const cand of candidates) {
+        if (cand && cand !== sid) return cand;
+      }
+      return null;
+    };
+    const earliestMailParent = earliestMailParentByChild.get(sid) || null;
+    const latestMailParent = latestMailParentByChild.get(sid) || null;
+    const latestOpenMailParent = latestOpenMailParentByChild.get(sid) || null;
+    const dockDelegationParent = dockDelegationParentByChild.get(sid) || null;
+    const mailParent = earliestMailParent || dockDelegationParent;
+    const activeOpenInbound = activeOpenInboundDelegatorByTarget.get(sid) || null;
+    const activeAnyInbound = activeInboundDelegatorByTarget.get(sid) || null;
+    const activeInbound = pickParent(activeOpenInbound, activeAnyInbound);
     const hasPendingDecisionGate = pendingGateCoordSids.has(sid);
     const isAutomationChat = automationChatSids.has(sid);
     const staleStoppedTasks = staleStoppedTasksByCoordSid.get(sid);
@@ -1388,13 +1440,14 @@ export async function resolveAuthoritativeLineage(options: {
 
     if (w1) {
       // Layer 1 dispatch_contexts is authoritative even when worker runs inside a Bot's folder
-      const parentSid =
-        w1.parentSessionId ||
-        (b2.kind === 'dispatched_worker' ? b2.parentSid : null) ||
-        mailParent;
+      const parentSid = pickParent(
+        w1.parentSessionId,
+        b2.kind === 'dispatched_worker' ? b2.parentSid : null,
+        mailParent
+      );
       bySession.set(sid, {
         originKind: 'dispatched_worker',
-        parentSessionId: parentSid && parentSid !== sid ? parentSid : null,
+        parentSessionId: parentSid,
         dispatchId: wrInfo?.ownerDispatchId || w1.dispatchId,
         dispatchTerminalHandle: w1.dispatchTerminalHandle,
         activeDispatch: w1.activeDispatch,
@@ -1406,10 +1459,10 @@ export async function resolveAuthoritativeLineage(options: {
         staleStoppedTasks,
       });
     } else if (b2.kind === 'dispatched_worker') {
-      const parentSid = b2.parentSid || mailParent;
+      const parentSid = pickParent(b2.parentSid, mailParent);
       bySession.set(sid, {
         originKind: 'dispatched_worker',
-        parentSessionId: parentSid && parentSid !== sid ? parentSid : null,
+        parentSessionId: parentSid,
         dispatchId: wrInfo?.ownerDispatchId || null,
         dispatchTerminalHandle: null,
         activeDispatch: false,
@@ -1421,16 +1474,24 @@ export async function resolveAuthoritativeLineage(options: {
         staleStoppedTasks,
       });
     } else if (b2.kind === 'bot_mail') {
-      const parentSid = b2.parentSid || mailParent;
+      const parentSid = pickParent(
+        activeOpenInbound,
+        activeAnyInbound,
+        latestOpenMailParent,
+        latestMailParent,
+        b2.parentSid,
+        earliestMailParent,
+        dockDelegationParent
+      );
       bySession.set(sid, {
         originKind: 'bot_mail',
-        parentSessionId: parentSid && parentSid !== sid ? parentSid : null,
+        parentSessionId: parentSid,
         dispatchId: null,
         dispatchTerminalHandle: null,
         activeDispatch: false,
         canWorkerRelease: false,
         workerReleaseState: null,
-        activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
+        activeHomeDelegatorSid: activeInbound,
         hasPendingDecisionGate,
         isAutomationChat,
         staleStoppedTasks,
@@ -1444,22 +1505,30 @@ export async function resolveAuthoritativeLineage(options: {
         activeDispatch: false,
         canWorkerRelease: false,
         workerReleaseState: null,
-        activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
+        activeHomeDelegatorSid: activeInbound,
         hasPendingDecisionGate,
         isAutomationChat,
         staleStoppedTasks,
       });
     } else {
-      // 'unknown' (e.g. brand-new chat before journal_items flushes): trust Layer 1 inbound mail / dock delegations
+      // 'unknown' (e.g. brand-new chat before journal_items flushes): trust Layer 1 active/latest mail / dock delegations
+      const parentSid = pickParent(
+        activeOpenInbound,
+        activeAnyInbound,
+        latestOpenMailParent,
+        latestMailParent,
+        earliestMailParent,
+        dockDelegationParent
+      );
       bySession.set(sid, {
         originKind: 'unknown',
-        parentSessionId: mailParent && mailParent !== sid ? mailParent : null,
+        parentSessionId: parentSid,
         dispatchId: null,
         dispatchTerminalHandle: null,
         activeDispatch: false,
         canWorkerRelease: false,
         workerReleaseState: null,
-        activeHomeDelegatorSid: activeInbound && activeInbound !== sid ? activeInbound : null,
+        activeHomeDelegatorSid: activeInbound,
         hasPendingDecisionGate,
         isAutomationChat,
         staleStoppedTasks,
@@ -2889,7 +2958,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.17.9';
+  const PLUGIN_VERSION = '2.17.10';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
