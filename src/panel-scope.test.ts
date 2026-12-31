@@ -401,7 +401,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.6',
+    version: '2.17.7',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -659,10 +659,14 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.6', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.6');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.6';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.6</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.7', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.7');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.7';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.7</);
+  assert.match(
+    PANEL_HTML,
+    /\.toast\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s
+  );
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
   // Narrow sidebar hoverCard popup & dead hover-popover code must be 100% removed
   assert.doesNotMatch(
@@ -2604,7 +2608,13 @@ test('v2.17.3 Zero-gutter hidden scrollbars & non-clipped inline subtask expansi
   assert.match(PANEL_HTML, /\.card-inline-subtasks\s+\.hover-tree-list\s*\{[^}]*max-height:\s*none;[^}]*overflow-y:\s*visible;/s);
 });
 
-test('v2.17.6 Focus hardening & pure-jump subbar: pickMostRecent prefers active working child, data-dispatched fallback works on stale entry, workspace_only shows guidance toast while exact stays silent', async () => {
+test('v2.17.7 Focus hardening, silent workspace_only & floating bottom toast: pickMostRecent prefers active working child, data-dispatched fallback works on stale entry, workspace_only stays silent while failures still toast without layout push', async () => {
+  assert.match(
+    PANEL_HTML,
+    /\.toast\s*\{[^}]*position:\s*fixed;[^}]*left:\s*11px;[^}]*right:\s*11px;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s
+  );
+  assert.doesNotMatch(PANEL_HTML, /受 Orca 接口限制请点选顶栏/);
+
   const now = Date.now();
   const h = createPanelHarness({
     rpcHandler: (method, data) => {
@@ -2616,6 +2626,12 @@ test('v2.17.6 Focus hardening & pure-jump subbar: pickMostRecent prefers active 
             focusMode: 'workspace_only',
             workspaceLabel: 'ca-workspace · develop_V2.2.0',
             targetTitle: '只读核查：A-0187 及 Item538',
+          };
+        }
+        if (d.key === 'wt:broken-worker') {
+          return {
+            ok: false,
+            error: '目标工作区已关闭',
           };
         }
         return { ok: true, focusMode: 'exact' };
@@ -2742,7 +2758,7 @@ test('v2.17.6 Focus hardening & pure-jump subbar: pickMostRecent prefers active 
   // exact focus stays silent (zero toast)
   assert.equal(h.elements.get('toast')!.classList.contains('show'), false);
 
-  // 4. Clicking a multi-tab Git worktree worker returning `workspace_only` displays clear guidance toast
+  // 4. Clicking a multi-tab Git worktree worker returning `workspace_only` stays 100% silent (ZERO toast!)
   const multiTabBtn = new MockElement('', 'BUTTON', 'card-subbar live', {
     'data-action': 'focus',
     'data-key': 'wt:multi-tab-worker',
@@ -2751,11 +2767,23 @@ test('v2.17.6 Focus hardening & pure-jump subbar: pickMostRecent prefers active 
     'data-dispatched': '1',
   });
   h.rpcCalls.length = 0;
+  h.elements.get('toast')!.textContent = '';
+  h.elements.get('toast')!.classList.remove('show');
   await h.clickEl(multiTabBtn);
   assert.equal(h.rpcCalls.length, 1);
+  assert.equal(h.elements.get('toast')!.classList.contains('show'), false);
+  assert.equal(h.elements.get('toast')!.textContent, '');
+
+  // 5. Real focus failure (`ok: false`) still displays error in floating bottom toast
+  const brokenBtn = new MockElement('', 'BUTTON', 'card-subbar live', {
+    'data-action': 'focus',
+    'data-key': 'wt:broken-worker',
+    'data-ws': 'repo::/tmp/missing',
+    'data-dispatched': '1',
+  });
+  h.rpcCalls.length = 0;
+  await h.clickEl(brokenBtn);
+  assert.equal(h.rpcCalls.length, 1);
   assert.equal(h.elements.get('toast')!.classList.contains('show'), true);
-  assert.equal(
-    h.elements.get('toast')!.textContent,
-    '已切到「ca-workspace · develop_V2.2.0」，受 Orca 接口限制请点选顶栏「只读核查：A-0187 及 Item538」标签'
-  );
+  assert.equal(h.elements.get('toast')!.textContent, '目标工作区已关闭');
 });

@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.6 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.7 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -443,20 +443,40 @@
     }
     .icon-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
 
-    /* Toast */
+    /* Floating Bottom Toast (Zero layout shift / never pushes list or tabs) */
     .toast {
-      display: none;
-      flex-shrink: 0;
-      padding: 7px 11px;
-      border-radius: var(--r-md);
-      background: var(--surface);
+      position: fixed;
+      left: 11px;
+      right: 11px;
+      bottom: 12px;
+      z-index: 90;
+      margin: 0 auto;
+      width: fit-content;
+      max-width: calc(100% - 22px);
+      padding: 7px 12px;
+      border-radius: 10px;
+      background: var(--toast-bg);
       border: none;
-      box-shadow: var(--shadow-card-hover);
-      color: var(--fg);
+      box-shadow: var(--toast-shadow);
+      color: var(--toast-fg);
       font-size: 11.5px;
-      line-height: 1.4;
+      font-weight: 500;
+      line-height: 1.42;
+      text-align: center;
+      text-wrap: balance;
+      word-break: break-word;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      transform: translateY(6px);
+      transition: opacity 0.16s ease, transform 0.18s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0.16s;
     }
-    .toast.show { display: block; }
+    .toast.show {
+      opacity: 1;
+      visibility: visible;
+      transform: translateY(0);
+      transition: opacity 0.16s ease, transform 0.18s cubic-bezier(.22, 1, .36, 1), visibility 0s linear 0s;
+    }
 
     /* Master-Detail Workspace Split */
     .workspace-split {
@@ -1769,6 +1789,7 @@
     .hover-tree-list > * { flex-shrink: 0; }
     @media (max-width: 340px) {
       .app { padding: 10px 8px 0; }
+      .toast { left: 8px; right: 8px; max-width: calc(100% - 16px); }
       .tree-item { --card-px-l: 11px; --card-px-r: 10px; }
       .card-inline-detail .detail-stats { gap: 4px; }
       .card-inline-detail .detail-stat { padding: 5px 4.5px 5.5px; }
@@ -2567,6 +2588,9 @@
       --subbar-muted: #71717a;
       --collapse-bg: #f9fafb;
       --collapse-hover: #f1f3f5;
+      --toast-bg: #1e293b;
+      --toast-fg: #f8fafc;
+      --toast-shadow: 0 0 0 1px rgba(15, 23, 42, 0.08), 0 8px 22px -4px rgba(15, 23, 42, 0.28);
     }
     @media (prefers-color-scheme: dark) {
       :root:not([data-radar-theme="light"]) {
@@ -2579,6 +2603,9 @@
         --subbar-muted: #8592a5;
         --collapse-bg: #181f28;
         --collapse-hover: #212a36;
+        --toast-bg: #263140;
+        --toast-fg: #f8fafc;
+        --toast-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 10px 26px rgba(0, 0, 0, 0.56);
       }
     }
     :root[data-radar-theme="dark"] {
@@ -2591,6 +2618,9 @@
       --subbar-muted: #8592a5;
       --collapse-bg: #181f28;
       --collapse-hover: #212a36;
+      --toast-bg: #263140;
+      --toast-fg: #f8fafc;
+      --toast-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 10px 26px rgba(0, 0, 0, 0.56);
     }
 
     /* Card content level: title (primary) > summary (secondary) > meta (tertiary) */
@@ -2723,7 +2753,7 @@
       </div>
     </div>
 
-    <div id="toast" class="toast"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <!-- Responsive Master-Detail: Narrow (<560px) = List + In-Card Inline Expand; Wide (>=560px) = Left List + Right Detail -->
     <div id="workspaceSplit" class="workspace-split open">
@@ -2819,7 +2849,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.6</span>
+            <span id="setCurrentVer">v2.17.7</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3036,12 +3066,6 @@
       if (res.ok === false) {
         disarmFocusReopenGuard();
         showToast(res.error || '无法跳转到该会话');
-        return;
-      }
-      if (res.focusMode === 'workspace_only') {
-        const wsLabel = res.workspaceLabel || '目标工作区';
-        const titlePart = res.targetTitle ? `「${res.targetTitle}」` : '目标会话';
-        showToast(`已切到「${wsLabel}」，受 Orca 接口限制请点选顶栏${titlePart}标签`);
       }
     }
 
@@ -4722,7 +4746,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.6';
+      const curVer = u?.currentVersion || snap?.version || '2.17.7';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
