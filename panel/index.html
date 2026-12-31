@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.8 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.9 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -2849,7 +2849,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.8</span>
+            <span id="setCurrentVer">v2.17.9</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -4125,11 +4125,9 @@
 
     function matchesBucketFor(bucketName, entry, cls) {
       if (bucketName === 'all') return true;
-      if (bucketName === 'working') return Boolean(cls && (cls.hasActiveWork || cls.isWaitingOnly || cls.hasScheduledWait));
-      if (bucketName === 'interrupted') return Boolean(cls && cls.hasInterrupted);
-      if (bucketName === 'needs_you') return Boolean(cls && cls.hasNeedsYou);
-      if (bucketName === 'just_done') return Boolean(cls && cls.isJustDone);
-      if (bucketName === 'closable') return Boolean(cls && cls.allClosable);
+      if (cls && typeof cls.primaryBucket === 'string') {
+        return cls.primaryBucket === bucketName;
+      }
       return Boolean(entry && entry.bucket === bucketName);
     }
 
@@ -4272,32 +4270,63 @@
 
       const isIdleOrClosableNode = (n) => n.bucket === 'closable' || (n.isHome && n.bucket === 'home_idle');
 
-      const classifyRootWorkItem = (entry, desc) => {
+      const classifyRootWorkItem = (entry, desc, isHomeRoot = false) => {
         const allNodes = [entry, ...desc];
         const hasInterrupted = allNodes.some((n) => n.bucket === 'interrupted');
+        const hasStaleTaskBlocked = allNodes.some((n) => n.bucket === 'stale_task_blocked');
         const hasNeedsYou = allNodes.some((n) => n.bucket === 'needs_you');
         const activeWorkingCount = allNodes.filter(isActivelyWorking).length;
         const hasActiveWork = activeWorkingCount > 0;
         const hasWaitingParent = allNodes.some(isWaitingParent);
         const hasScheduledWait = allNodes.some(isScheduledWait);
-        const isWaitingOnly = hasWaitingParent && !hasActiveWork && !hasNeedsYou && !hasInterrupted;
-        const isScheduledWaitOnly = hasScheduledWait && !hasActiveWork && !hasWaitingParent && !hasNeedsYou && !hasInterrupted;
+        const hasAutomationBound = allNodes.some((n) => Boolean(n && n.bucket === 'automation_bound'));
+        const hasJustDone = allNodes.some((n) => Boolean(n && n.bucket === 'just_done'));
+        const isWaitingOnly =
+          hasWaitingParent && !hasActiveWork && !hasNeedsYou && !hasInterrupted && !hasStaleTaskBlocked;
+        const isScheduledWaitOnly =
+          (hasScheduledWait || hasAutomationBound) && !hasActiveWork && !hasWaitingParent && !hasNeedsYou && !hasInterrupted && !hasStaleTaskBlocked;
         const allClosable = allNodes.every(isIdleOrClosableNode) && allNodes.some((n) => n.bucket === 'closable');
         const isJustDone =
-          entry.bucket === 'just_done' ||
-          (!hasInterrupted && !hasNeedsYou && !hasActiveWork && !hasWaitingParent && !hasScheduledWait && !allClosable && allNodes.some((n) => n.bucket === 'just_done'));
+          !hasInterrupted && !hasStaleTaskBlocked && !hasNeedsYou && !hasActiveWork && !hasWaitingParent && !hasScheduledWait && !hasAutomationBound && hasJustDone;
+
+        // Mutually exclusive, exhaustive primaryBucket (strict priority):
+        // 1. interrupted / stale_task_blocked -> 'interrupted'
+        // 2. needs_you -> 'needs_you'
+        // 3. working (active or waiting-parent) / scheduled_wait / automation_bound -> 'working'
+        // 4. just_done -> 'just_done'
+        // 5. Home-only exception: 0-ctx idle Home Chat (not closable) -> 'home_idle' (only in 'all')
+        // 6. closable & sub-session fallback -> 'closable'
+        let primaryBucket;
+        if (hasInterrupted || hasStaleTaskBlocked) {
+          primaryBucket = 'interrupted';
+        } else if (hasNeedsYou) {
+          primaryBucket = 'needs_you';
+        } else if (hasActiveWork || hasWaitingParent || hasScheduledWait || hasAutomationBound) {
+          primaryBucket = 'working';
+        } else if (hasJustDone) {
+          primaryBucket = 'just_done';
+        } else if (isHomeRoot && !allClosable) {
+          primaryBucket = 'home_idle';
+        } else {
+          primaryBucket = 'closable';
+        }
+
         return {
           allNodes,
           hasInterrupted,
+          hasStaleTaskBlocked,
           hasNeedsYou,
           activeWorkingCount,
           hasActiveWork,
           hasWaitingParent,
           hasScheduledWait,
+          hasAutomationBound,
+          hasJustDone,
           isWaitingOnly,
           isScheduledWaitOnly,
           allClosable,
           isJustDone,
+          primaryBucket,
         };
       };
 
@@ -4337,7 +4366,7 @@
         const e = homeEntryByBot.get(bNode.name);
         if (!e) continue;
         // Classify each Home Chat strictly by its OWN state (worker already propagates waitingOnChildren)
-        const cls = classifyRootWorkItem(e, []);
+        const cls = classifyRootWorkItem(e, [], true);
         const displayDesc = collectFullDescendants(e.key);
         const queryHit = !q || matchesSearchQuery(e, q) || bNode.shortName.toLowerCase().includes(q);
         homeRecords.push({ e, desc: [], displayDesc, cls, originBot: e.name, queryHit });
@@ -4348,7 +4377,7 @@
         if (isHomeEntry(e)) continue;
         if (subParentOfKey.has(e.key)) continue;
         const desc = collectSubDescendants(e.key);
-        const cls = classifyRootWorkItem(e, desc);
+        const cls = classifyRootWorkItem(e, desc, false);
         const originBot = resolveOriginHomeBot(e);
         const queryHit = !q || cls.allNodes.some((n) => matchesSearchQuery(n, q));
         subRecords.push({ e, desc, displayDesc: desc, cls, originBot, queryHit });
@@ -4357,7 +4386,7 @@
       const homeSearchMatched = homeRecords.filter((r) => r.queryHit);
       const subSearchMatched = subRecords.filter((r) => r.queryHit);
 
-      // Count active/waiting/scheduled-wait root cards per scope (search-linked so counts & indicator dots always agree)
+      // Count active/waiting/scheduled-wait root cards per scope (search-linked & strictly aligned with primaryBucket === 'working')
       const countWorkingBreakdown = (records) => {
         let activeWorking = 0;
         let waitingOnly = 0;
@@ -4365,8 +4394,8 @@
         for (const r of records) {
           if (!matchesBucketFor('working', r.e, r.cls)) continue;
           if (r.cls.hasActiveWork) activeWorking++;
-          else if (r.cls.isWaitingOnly) waitingOnly++;
-          else if (r.cls.hasScheduledWait) schedWait++;
+          else if (r.cls.hasWaitingParent) waitingOnly++;
+          else if (r.cls.hasScheduledWait || r.cls.hasAutomationBound) schedWait++;
         }
         return { activeWorking, waitingOnly, schedWait };
       };
@@ -4431,8 +4460,8 @@
         if (matchesBucketFor('working', e, cls)) {
           kpiWorkingRootCount++;
           if (cls.hasActiveWork) kpiActiveWorkingRootCount++;
-          else if (cls.isWaitingOnly) kpiWaitingOnlyRootCount++;
-          else if (cls.hasScheduledWait) kpiScheduledWaitRootCount++;
+          else if (cls.hasWaitingParent) kpiWaitingOnlyRootCount++;
+          else if (cls.hasScheduledWait || cls.hasAutomationBound) kpiScheduledWaitRootCount++;
         }
         if (matchesBucketFor('just_done', e, cls)) kpiJustDoneRootCount++;
         if (matchesBucketFor('closable', e, cls)) kpiClosableRootCount++;
@@ -4444,7 +4473,15 @@
           if (isHomeScope) {
             if (isHomeResettable(n)) matchedClosableHomeEntries.push(n);
           } else {
-            if (!n.isHome && n.bucket === 'closable' && !n.waitingOnChildren && n.itemStatus !== 'needs_you' && n.itemStatus !== 'waiting') {
+            if (
+              !n.isHome &&
+              n.bucket === 'closable' &&
+              !n.waitingOnChildren &&
+              n.itemStatus !== 'needs_you' &&
+              n.itemStatus !== 'waiting' &&
+              n.closeStrategy !== 'none' &&
+              n.closeStrategy !== 'stale_task_blocked'
+            ) {
               matchedClosableSideKeys.push(n.key);
             }
           }
@@ -4465,7 +4502,7 @@
         }
         const sortAnchor = entrySortAnchor(e);
         const itemObj = { record: r, e, bestScore, sortAnchor, maxCtxTokens, maxDurationMs };
-        if (cls.allClosable) closableWorkItems.push(itemObj);
+        if (cls.primaryBucket === 'closable') closableWorkItems.push(itemObj);
         else activeWorkItems.push(itemObj);
       }
 
@@ -4569,7 +4606,7 @@
         if (f === 'interrupted') {
           el.classList.toggle('has-items', kpiInterruptedRootCount > 0);
           el.classList.toggle('zero-hide', kpiInterruptedRootCount === 0 && !isSel);
-          el.title = isHomeScope ? '异常中断的主会话' : '异常中断的子会话与 Worker';
+          el.title = isHomeScope ? '异常中断或残留阻断的主会话' : '异常中断或残留阻断的子会话与 Worker';
         }
         if (f === 'needs_you') {
           el.classList.toggle('has-items', kpiNeedsRootCount > 0);
@@ -4768,7 +4805,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.8';
+      const curVer = u?.currentVersion || snap?.version || '2.17.9';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
