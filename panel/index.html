@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.12 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.13 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -2842,7 +2842,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.12</span>
+            <span id="setCurrentVer">v2.17.13</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -3138,6 +3138,30 @@
       return d.getFullYear() === nowYear ? `${md} ${pad(d.getHours())}:${pad(d.getMinutes())}` : `${d.getFullYear()}-${md}`;
     }
 
+    function fmtTriggerCountdown(triggerAt, nowMs = Date.now()) {
+      if (!triggerAt || !isFinite(triggerAt)) return '';
+      const diffMs = triggerAt - nowMs;
+      if (diffMs <= 0) return '';
+      if (diffMs < 60_000) return '（不足 1 分钟后）';
+      const totalMin = Math.round(diffMs / 60_000);
+      if (totalMin < 60) return `（约 ${totalMin} 分钟后）`;
+      const hr = Math.floor(totalMin / 60);
+      const remMin = totalMin % 60;
+      if (hr < 24) {
+        return remMin > 0 ? `（约 ${hr} 小时 ${remMin} 分钟后）` : `（约 ${hr} 小时后）`;
+      }
+      const days = Math.floor(hr / 24);
+      const remHr = hr % 24;
+      return remHr > 0 ? `（约 ${days} 天 ${remHr} 小时后）` : `（约 ${days} 天后）`;
+    }
+
+    function fmtScheduledTriggerMeta(triggerAt, nowMs = Date.now()) {
+      if (!triggerAt || !isFinite(triggerAt)) return '一次性定时等待';
+      const clockText = fmtClockShort(triggerAt);
+      const countdown = fmtTriggerCountdown(triggerAt, nowMs);
+      return `预计 ${clockText} 触发${countdown}`;
+    }
+
     function cleanPreviewText(str) {
       if (!str) return '';
       return String(str)
@@ -3169,8 +3193,15 @@
       return remHr > 0 ? `${day}天${remHr}小时` : `${day}天`;
     }
 
+    function isLiveTurnRawState(rawState) {
+      const norm = String(rawState || '').trim().toLowerCase();
+      return norm === 'working' || norm === 'running';
+    }
+
     function isWaitingParent(e) {
-      return Boolean(e && e.bucket === 'working' && (e.waitingOnChildren || e.itemStatus === 'waiting'));
+      if (!e || e.bucket !== 'working') return false;
+      if (e.waitingOnChildren) return true;
+      return e.itemStatus === 'waiting' && !isLiveTurnRawState(e.rawState);
     }
 
     function isScheduledWait(e) {
@@ -3178,7 +3209,7 @@
     }
 
     function isActivelyWorking(e) {
-      return Boolean(e && e.bucket === 'working' && !e.waitingOnChildren && e.itemStatus !== 'waiting');
+      return Boolean(e && e.bucket === 'working' && !isWaitingParent(e));
     }
 
     function isInProgressSubtask(d) {
@@ -3539,7 +3570,13 @@
         return '待确认';
       }
       if (bucket === 'working') {
-        if (waitingOnChildren || itemStatus === 'waiting' || isWaitingParent(entry)) return '等待回流';
+        if (
+          waitingOnChildren ||
+          isWaitingParent(entry) ||
+          (itemStatus === 'waiting' && !isLiveTurnRawState(rawState))
+        ) {
+          return '等待回流';
+        }
         return '工作中';
       }
       if (bucket === 'scheduled_wait') {
@@ -3798,7 +3835,7 @@
           : '';
       const schedWaitSummary =
         e.bucket === 'scheduled_wait' && e.waitName
-          ? `⏱ ${e.waitName}${e.waitUntilAt ? ` · 截至 ${fmtClockShort(e.waitUntilAt)}` : ''}`
+          ? `⏱ ${e.waitName}${e.waitUntilAt ? ` · ${fmtClockShort(e.waitUntilAt)} 触发` : ''}`
           : '';
       const displayBody = (e.bucket === 'interrupted' && e.interruptReason)
         ? `${e.interruptReason}${rawBody ? ` · ${rawBody}` : ''}`
@@ -4823,7 +4860,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.12';
+      const curVer = u?.currentVersion || snap?.version || '2.17.13';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5633,9 +5670,9 @@
       const rowsHtml = items.map((item) => {
         const metaParts = [];
         if (item.kind === 'once_wait') {
-          metaParts.push(item.triggerAt ? `截至 ${fmtDateTimeFull(item.triggerAt)}` : '一次性定时等待');
+          metaParts.push(fmtScheduledTriggerMeta(item.triggerAt));
         } else {
-          if (item.triggerAt) metaParts.push(`下次触发 ${fmtDateTimeFull(item.triggerAt)}`);
+          if (item.triggerAt) metaParts.push(`下次触发 ${fmtClockShort(item.triggerAt)}${fmtTriggerCountdown(item.triggerAt)}`);
           if (item.rrule) metaParts.push(`规则 ${item.rrule}`);
           if (metaParts.length === 0) metaParts.push('周期自动化（阻止关闭）');
         }

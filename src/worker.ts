@@ -460,6 +460,7 @@ export async function executeRemoveStaleAction(params: {
   if (
     target.bucket === 'working' ||
     target.bucket === 'needs_you' ||
+    target.bucket === 'scheduled_wait' ||
     target.waitingOnChildren ||
     target.itemStatus === 'needs_you' ||
     target.itemStatus === 'waiting'
@@ -2531,6 +2532,37 @@ export function parseSessionAutomationsMap(
   return bySid;
 }
 
+export function isLiveTurnRawState(rawState?: string | null): boolean {
+  const norm = (rawState || '').trim().toLowerCase();
+  return norm === 'working' || norm === 'running';
+}
+
+/**
+ * Pure guard deciding whether a session with active one-shot Wait(s) (`binding.activeWaits.length > 0`)
+ * should be promoted to `scheduled_wait`.
+ * - Idle/done/home_idle entries always promote.
+ * - Passive Bot Item waiting (`bucket === 'working' && itemStatus === 'waiting'`) promotes ONLY when
+ *   there are no active children (`!waitingOnChildren`) and the session is not actively running a turn.
+ * - Sessions actively running a turn (`rawState === 'working' | 'running'`) or genuinely waiting on
+ *   active children (`waitingOnChildren === true`) are NEVER overwritten.
+ */
+export function shouldPromoteToScheduledWait(entry: {
+  bucket: BucketKind;
+  rawState?: string | null;
+  waitingOnChildren?: boolean;
+  itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
+}): boolean {
+  if (entry.bucket === 'closable' || entry.bucket === 'just_done' || entry.bucket === 'home_idle') {
+    return true;
+  }
+  const isPassiveItemWaiting =
+    entry.bucket === 'working' &&
+    entry.itemStatus === 'waiting' &&
+    !entry.waitingOnChildren &&
+    !isLiveTurnRawState(entry.rawState);
+  return isPassiveItemWaiting;
+}
+
 /**
  * Single source of truth for non-Home session closability across list classification,
  * close strategy routing, single close (`closeOne`), and batch close (`closeAllClosable` / `clearRead`).
@@ -3145,7 +3177,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.17.12';
+  const PLUGIN_VERSION = '2.17.13';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -4003,7 +4035,10 @@ export default function activate(orca: OrcaWorkerApi) {
   }
 
   function isActivelyWorkingEntry(e: RadarEntry): boolean {
-    return e.bucket === 'working' && !e.waitingOnChildren && e.itemStatus !== 'waiting';
+    if (e.bucket !== 'working') return false;
+    if (e.waitingOnChildren) return false;
+    if (e.itemStatus === 'waiting' && !isLiveTurnRawState(e.rawState)) return false;
+    return true;
   }
 
   function isSystemMaintenanceChat(e: RadarEntry): boolean {
@@ -4930,7 +4965,8 @@ export default function activate(orca: OrcaWorkerApi) {
         e.itemStatus = 'waiting';
         if (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') {
           e.bucket = 'working';
-          e.waitingOnChildren = true;
+          // Keep `waitingOnChildren` strictly for real active child/dispatch waits so
+          // a passive waiting Item bound to an active one-shot Wait can promote to `scheduled_wait`.
           if (!e.lastMessage && cls.summary) e.lastMessage = cls.summary;
         }
       } else if (cls.kind === 'in_progress_active') {
@@ -5213,9 +5249,15 @@ export default function activate(orca: OrcaWorkerApi) {
       let promoted = false;
       for (const e of entries) {
         if (
-          (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') &&
+          !e.waitingOnChildren &&
           e.sessionId &&
-          activeParentSessionIds.has(e.sessionId.toLowerCase())
+          activeParentSessionIds.has(e.sessionId.toLowerCase()) &&
+          (
+            e.bucket === 'closable' ||
+            e.bucket === 'just_done' ||
+            e.bucket === 'home_idle' ||
+            (e.bucket === 'working' && e.itemStatus === 'waiting' && !isLiveTurnRawState(e.rawState))
+          )
         ) {
           e.bucket = 'working';
           e.waitingOnChildren = true;
@@ -5248,7 +5290,7 @@ export default function activate(orca: OrcaWorkerApi) {
           e.scheduledWaits = binding.activeWaits;
           e.waitUntilAt = binding.nextWaitAt;
           e.waitName = binding.primaryWaitName;
-          if (e.bucket === 'closable' || e.bucket === 'just_done' || e.bucket === 'home_idle') {
+          if (shouldPromoteToScheduledWait(e)) {
             e.bucket = 'scheduled_wait';
             e.justCompletedAt = null;
           }
@@ -6541,6 +6583,8 @@ export default function activate(orca: OrcaWorkerApi) {
       target &&
       (target.bucket === 'working' ||
         target.bucket === 'needs_you' ||
+        target.bucket === 'scheduled_wait' ||
+        target.hasActiveWait ||
         target.waitingOnChildren ||
         target.itemStatus === 'needs_you' ||
         target.itemStatus === 'waiting')
@@ -6760,6 +6804,8 @@ export default function activate(orca: OrcaWorkerApi) {
         if (
           homeEntry.bucket === 'working' ||
           homeEntry.bucket === 'needs_you' ||
+          homeEntry.bucket === 'scheduled_wait' ||
+          homeEntry.hasActiveWait ||
           homeEntry.waitingOnChildren ||
           homeEntry.itemStatus === 'needs_you' ||
           homeEntry.itemStatus === 'waiting'

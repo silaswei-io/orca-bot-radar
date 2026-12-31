@@ -18,12 +18,14 @@ import {
   formatStructuredCloseBlockersReason,
   inspectSessionStaleCloseBlockers,
   inspectSessionTabStateInProfileDb,
+  isLiveTurnRawState,
   parseBotChatsCloseOutput,
   parseSessionAutomationsMap,
   recordHiddenStaleEntry,
   resolveAuthoritativeLineage,
   resolveEntryCloseStrategy,
   sanitizeOrcaCallerIdentityEnv,
+  shouldPromoteToScheduledWait,
   shouldResetHiddenStale,
   translateBotChatCloseReason,
   type HiddenStaleMap,
@@ -1297,4 +1299,124 @@ test('v2.17.11 removeStale action (native closed vs persistent hidden fallback) 
   assert.match(workerSrc, /orca\.panels\.handle\('removeStale'/);
   assert.match(workerSrc, /await loadHiddenStale\(\);/);
   assert.match(workerSrc, /if \(shouldResetHiddenStale\(scope\)\)/);
+});
+
+test('v2.17.13 shouldPromoteToScheduledWait promotes passive itemStatus=waiting without overriding active turn or real waitingOnChildren', () => {
+  // 1. Live turn rawState helper
+  assert.equal(isLiveTurnRawState('working'), true);
+  assert.equal(isLiveTurnRawState('running'), true);
+  assert.equal(isLiveTurnRawState('WORKING'), true);
+  assert.equal(isLiveTurnRawState('done'), false);
+  assert.equal(isLiveTurnRawState('idle'), false);
+  assert.equal(isLiveTurnRawState(null), false);
+
+  // 2. Passive item waiting (`itemStatus === 'waiting'`, `!waitingOnChildren`, non-live rawState) -> MUST promote to scheduled_wait
+  assert.equal(
+    shouldPromoteToScheduledWait({
+      bucket: 'working',
+      rawState: 'done',
+      waitingOnChildren: false,
+      itemStatus: 'waiting',
+    }),
+    true
+  );
+  assert.equal(
+    shouldPromoteToScheduledWait({
+      bucket: 'working',
+      rawState: 'idle',
+      waitingOnChildren: false,
+      itemStatus: 'waiting',
+    }),
+    true
+  );
+
+  // 3. Standard idle/closable/just_done/home_idle entries -> promote to scheduled_wait
+  for (const bucket of ['closable', 'just_done', 'home_idle'] as const) {
+    assert.equal(
+      shouldPromoteToScheduledWait({
+        bucket,
+        rawState: 'done',
+        waitingOnChildren: false,
+        itemStatus: null,
+      }),
+      true
+    );
+  }
+
+  // 4. Real waitingOnChildren === true -> MUST stay working (等待回流), NEVER overwritten
+  assert.equal(
+    shouldPromoteToScheduledWait({
+      bucket: 'working',
+      rawState: 'done',
+      waitingOnChildren: true,
+      itemStatus: 'waiting',
+    }),
+    false
+  );
+  assert.equal(
+    shouldPromoteToScheduledWait({
+      bucket: 'working',
+      rawState: 'done',
+      waitingOnChildren: true,
+      itemStatus: null,
+    }),
+    false
+  );
+
+  // 5. Actively running a turn (`rawState === 'working' | 'running'`) -> MUST stay working (工作中), NEVER overwritten
+  for (const rawState of ['working', 'running'] as const) {
+    assert.equal(
+      shouldPromoteToScheduledWait({
+        bucket: 'working',
+        rawState,
+        waitingOnChildren: false,
+        itemStatus: 'waiting',
+      }),
+      false
+    );
+    assert.equal(
+      shouldPromoteToScheduledWait({
+        bucket: 'working',
+        rawState,
+        waitingOnChildren: false,
+        itemStatus: null,
+      }),
+      false
+    );
+  }
+
+  // 6. Other priority states (needs_you, interrupted, stale_task_blocked) -> NEVER overwritten
+  for (const bucket of ['needs_you', 'interrupted', 'stale_task_blocked'] as const) {
+    assert.equal(
+      shouldPromoteToScheduledWait({
+        bucket,
+        rawState: 'done',
+        waitingOnChildren: false,
+        itemStatus: 'waiting',
+      }),
+      false
+    );
+  }
+
+  // 7. Close guard on promoted scheduled_wait with itemStatus === 'waiting' still blocks close with scheduled_wait reason
+  const guardRes = evaluateEntryCloseGuard({
+    isHome: false,
+    waitingOnChildren: false,
+    itemStatus: 'waiting',
+    bucket: 'scheduled_wait',
+    rawState: 'done',
+    hasActiveWait: true,
+    waitName: '验收星流 Windows CI 17:50 重跑产物上传',
+  });
+  assert.equal(guardRes.allowed, false);
+  assert.match(guardRes.reason || '', /定时等待任务（验收星流 Windows CI 17:50 重跑产物上传）/);
+
+  // 8. Source contract: worker uses shouldPromoteToScheduledWait, does not blindly force waitingOnChildren for cls.kind === 'waiting',
+  //    and still propagates real activeParentSessionIds into waitingOnChildren when bucket === 'working' && itemStatus === 'waiting'
+  const workerSrc = readFileSync(join(HERE, 'worker.ts'), 'utf8');
+  assert.match(workerSrc, /if \(shouldPromoteToScheduledWait\(e\)\)/);
+  const waitingBranchMatch = workerSrc.match(/else if \(cls\.kind === 'waiting'\) \{[\s\S]*?\} else if \(cls\.kind === 'in_progress_active'\)/);
+  assert.ok(waitingBranchMatch, 'cls.kind === waiting branch must exist');
+  assert.doesNotMatch(waitingBranchMatch[0], /e\.waitingOnChildren\s*=\s*true/);
+  assert.match(workerSrc, /\(e\.bucket === 'working' && e\.itemStatus === 'waiting' && !isLiveTurnRawState\(e\.rawState\)\)/);
 });

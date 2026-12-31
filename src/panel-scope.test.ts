@@ -344,11 +344,19 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       renderChatItem: (entry, isDel, groupKeys, desc) => renderChatItem(entry, isDel, groupKeys, desc),
       resolveContextBarVisual: (entry) => resolveContextBarVisual(entry),
       hasStatusInlineDetail: (entry) => hasStatusInlineDetail(entry),
+      buildStatusInlineDetailHtml: (entry) => buildStatusInlineDetailHtml(entry),
       buildInlineDetailHtml: (entry) => buildInlineDetailHtml(entry),
       buildInlineSubtaskTreeHtml: (entry, desc) => buildInlineSubtaskTreeHtml(entry, desc),
       handleOuterCardHover: (ev) => handleOuterCardHover(ev),
       matchesBucketFor: (bucketName, entry, cls) => matchesBucketFor(bucketName, entry, cls),
       isInProgressSubtask: (entry) => isInProgressSubtask(entry),
+      isWaitingParent: (entry) => isWaitingParent(entry),
+      isActivelyWorking: (entry) => isActivelyWorking(entry),
+      isLiveDurationEntry: (entry) => isLiveDurationEntry(entry),
+      bucketLabel: (bucket, rawState, waitingOnChildren, itemStatus, entry) => bucketLabel(bucket, rawState, waitingOnChildren, itemStatus, entry),
+      badgeClassFor: (entry, fallback) => badgeClassFor(entry, fallback),
+      fmtTriggerCountdown: (triggerAt, nowMs) => fmtTriggerCountdown(triggerAt, nowMs),
+      fmtScheduledTriggerMeta: (triggerAt, nowMs) => fmtScheduledTriggerMeta(triggerAt, nowMs),
     })`,
     context
   );
@@ -403,7 +411,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.12',
+    version: '2.17.13',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -661,10 +669,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.12', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.12');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.12';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.12</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.13', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.13');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.13';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.13</);
   assert.match(
     PANEL_HTML,
     /\.toast\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s
@@ -1757,7 +1765,8 @@ test('Structured Automations UI: both active one-shot Wait (scheduled_wait) and 
     assert.match(detailHtml, /class="detail-wait-box"/);
     assert.match(detailHtml, /定时等待 · 等待触发/);
     assert.match(detailHtml, /客户端v2\.0\.3打包结束后立即接棒去毛边锐化/);
-    assert.match(detailHtml, /截至 /);
+    assert.match(detailHtml, /预计 .* 触发/);
+    assert.doesNotMatch(detailHtml, /截至/);
   }
 
   // 5. Recurring enabled automation card shows 定时任务, NO closeOne, empty footer collapsed, and detail box shows rule
@@ -3882,4 +3891,170 @@ test('v2.17.12 Subtask M/N in-progress counter: collapsed card-subbar, semantic 
   // Narrow-sidebar non-overflow/non-wrap CSS guard assertions
   assert.match(PANEL_HTML, /\.card-subbar\s*\{[^}]*overflow:\s*hidden;[^}]*white-space:\s*nowrap;/s);
   assert.match(PANEL_HTML, /\.card-subbar-count\s*\{[^}]*flex-shrink:\s*0;[^}]*white-space:\s*nowrap;/s);
+});
+
+test('v2.17.13 Scheduled Wait priority over passive itemStatus=waiting & explicit trigger time/countdown display', () => {
+  const h = createPanelHarness();
+  const now = Date.now();
+  const trigger18m = now + 18 * 60_000;
+
+  // Helper to format expected HH:mm (same-day) or date+HH:mm for deterministic local clock matching
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const d18 = new Date(trigger18m);
+  const hm18 = `${pad(d18.getHours())}:${pad(d18.getMinutes())}`;
+
+  // 1. Promoted scheduled_wait with itemStatus === 'waiting', !waitingOnChildren, non-live rawState:
+  //    MUST render teal `定时等待 HH:mm`, isWaitingParent === false, isLiveDurationEntry === false,
+  //    NOT tick purple `已跑`, and classify KPI as `定时等待` (NOT `等待回流`).
+  const promotedWaitEntry = {
+    key: 'sub:v21713-promoted',
+    workspaceId: 'folder:bot1',
+    sessionId: '11111111-1111-4111-8111-111111111111',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: false,
+    closeStrategy: 'none',
+    title: '星流 Windows CI 验收',
+    bucket: 'scheduled_wait',
+    rawState: 'done',
+    waitingOnChildren: false,
+    itemStatus: 'waiting',
+    hasActiveWait: true,
+    hasEnabledAutomation: true,
+    waitUntilAt: trigger18m,
+    waitName: '验收星流 Windows CI 17:50 重跑产物上传',
+    scheduledWaits: [
+      {
+        id: 'wait-win-ci',
+        name: '验收星流 Windows CI 17:50 重跑产物上传',
+        kind: 'once_wait',
+        triggerAt: trigger18m,
+        rrule: null,
+      },
+    ],
+    enabledAutomations: [
+      {
+        id: 'wait-win-ci',
+        name: '验收星流 Windows CI 17:50 重跑产物上传',
+        kind: 'once_wait',
+        triggerAt: trigger18m,
+        rrule: null,
+      },
+    ],
+    lastHumanPromptAt: now - 25 * 60_000,
+    lastTurnCompletedAt: now - 20 * 60_000,
+    lastTurnDurationMs: 5 * 60_000,
+    turnCount: 2,
+    updatedAt: now - 20 * 60_000,
+    contextTokens: 54_000,
+    contextLevel: 'ok',
+  };
+
+  assert.equal(h.api.isWaitingParent(promotedWaitEntry), false);
+  assert.equal(h.api.isActivelyWorking(promotedWaitEntry), false);
+  assert.equal(h.api.isLiveDurationEntry(promotedWaitEntry), false);
+  assert.equal(h.api.badgeClassFor(promotedWaitEntry), 'scheduled-wait');
+  assert.match(
+    h.api.bucketLabel(promotedWaitEntry.bucket, promotedWaitEntry.rawState, promotedWaitEntry.waitingOnChildren, promotedWaitEntry.itemStatus, promotedWaitEntry),
+    new RegExp(`^定时等待 .*${hm18}$`)
+  );
+
+  // KPI classifies promoted scheduled_wait as teal 定时等待 (NOT purple 等待回流)
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [promotedWaitEntry],
+  });
+  assert.equal(h.elements.get('kpiWorking')!.textContent, '1');
+  assert.equal(h.elements.get('kpiWorkingLabel')!.textContent, '定时等待');
+
+  // Collapsed card: teal chip + `HH:mm 触发` summary, zero `截至`, zero `等待回流`
+  const collapsedHtml: string = h.api.renderChatItem(promotedWaitEntry, false, null, []);
+  assert.match(collapsedHtml, /class="status-chip scheduled-wait">/);
+  assert.match(collapsedHtml, new RegExp(`定时等待 .*${hm18}`));
+  assert.match(collapsedHtml, new RegExp(`⏱ 验收星流 Windows CI 17:50 重跑产物上传 · .*${hm18} 触发`));
+  assert.doesNotMatch(collapsedHtml, /等待回流|截至/);
+
+  // Expanded inline detail & wide side inspector: `预计 ... 触发（约 18 分钟后）`, real past duration `耗时 5分` (NOT live purple `已跑`)
+  const inlineStatusHtml: string = h.api.buildStatusInlineDetailHtml(promotedWaitEntry);
+  const sideDetailHtml: string = h.api.buildEntryDetailHtml(promotedWaitEntry, 'side');
+  const statsHtml: string = h.api.buildDetailStatsHtml(promotedWaitEntry);
+  for (const html of [inlineStatusHtml, sideDetailHtml]) {
+    assert.match(html, /class="detail-wait-box"/);
+    assert.match(html, new RegExp(`预计 .*${hm18} 触发（约 18 分钟后）`));
+    assert.doesNotMatch(html, /截至/);
+  }
+  assert.match(statsHtml, /耗时 5分/);
+  assert.doesNotMatch(statsHtml, /已跑|data-live-dur-key|detail-stat-val wait/);
+
+  // 2. itemStatus === 'waiting' + waitingOnChildren === true + activeWaits -> stays working (等待回流), NOT overwritten
+  const waitingChildEntry = {
+    ...promotedWaitEntry,
+    key: 'sub:v21713-waiting-child',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    itemStatus: 'waiting',
+  };
+  assert.equal(h.api.isWaitingParent(waitingChildEntry), true);
+  assert.equal(h.api.isActivelyWorking(waitingChildEntry), false);
+  assert.equal(h.api.isLiveDurationEntry(waitingChildEntry), true);
+  assert.equal(h.api.badgeClassFor(waitingChildEntry), 'working waiting-parent');
+  assert.equal(
+    h.api.bucketLabel(waitingChildEntry.bucket, waitingChildEntry.rawState, waitingChildEntry.waitingOnChildren, waitingChildEntry.itemStatus, waitingChildEntry),
+    '等待回流'
+  );
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [waitingChildEntry],
+  });
+  assert.equal(h.elements.get('kpiWorkingLabel')!.textContent, '等回流');
+
+  // 3. itemStatus === 'waiting' + rawState === 'working' + activeWaits -> stays working (工作中), NOT overwritten
+  const activeTurnEntry = {
+    ...promotedWaitEntry,
+    key: 'sub:v21713-active-turn',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    itemStatus: 'waiting',
+  };
+  assert.equal(h.api.isActivelyWorking(activeTurnEntry), true);
+  assert.equal(h.api.isWaitingParent(activeTurnEntry), false);
+  assert.equal(h.api.isLiveDurationEntry(activeTurnEntry), true);
+  assert.equal(h.api.badgeClassFor(activeTurnEntry), 'working active-working');
+  assert.equal(
+    h.api.bucketLabel(activeTurnEntry.bucket, activeTurnEntry.rawState, activeTurnEntry.waitingOnChildren, activeTurnEntry.itemStatus, activeTurnEntry),
+    '工作中'
+  );
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [activeTurnEntry],
+  });
+  assert.equal(h.elements.get('kpiWorkingLabel')!.textContent, '进行中');
+
+  // 4. Relative countdown formatting across all time spans + zero `截至` left in panel/index.html
+  assert.equal(h.api.fmtTriggerCountdown(now - 5_000, now), '');
+  assert.equal(h.api.fmtTriggerCountdown(now + 30_000, now), '（不足 1 分钟后）');
+  assert.equal(h.api.fmtTriggerCountdown(now + 15 * 60_000, now), '（约 15 分钟后）');
+  assert.equal(h.api.fmtTriggerCountdown(now + 60 * 60_000, now), '（约 1 小时后）');
+  assert.equal(h.api.fmtTriggerCountdown(now + 95 * 60_000, now), '（约 1 小时 35 分钟后）');
+  assert.equal(h.api.fmtTriggerCountdown(now + 24 * 60 * 60_000, now), '（约 1 天后）');
+  assert.equal(h.api.fmtTriggerCountdown(now + 27 * 60 * 60_000, now), '（约 1 天 3 小时后）');
+
+  const metaLess1m: string = h.api.fmtScheduledTriggerMeta(now + 20_000, now);
+  assert.match(metaLess1m, /^预计 .+ 触发（不足 1 分钟后）$/);
+  const meta2h10m: string = h.api.fmtScheduledTriggerMeta(now + 130 * 60_000, now);
+  assert.match(meta2h10m, /^预计 .+ 触发（约 2 小时 10 分钟后）$/);
+  const metaPast: string = h.api.fmtScheduledTriggerMeta(now - 10_000, now);
+  assert.match(metaPast, /^预计 .+ 触发$/);
+  assert.doesNotMatch(metaPast, /后）/);
+
+  // Global guard: zero `截至` wording remaining in panel/index.html
+  assert.doesNotMatch(PANEL_HTML, /截至/);
 });
