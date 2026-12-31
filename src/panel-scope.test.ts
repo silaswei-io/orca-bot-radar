@@ -402,7 +402,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.10',
+    version: '2.17.11',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -660,10 +660,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.10', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.10');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.10';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.10</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.11', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.11');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.11';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.11</);
   assert.match(
     PANEL_HTML,
     /\.toast\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s
@@ -1548,7 +1548,7 @@ test('Finalized UI contract: outer card shows Bot + Context ONLY (no total token
   assert.doesNotMatch(noTokDetailHtml, /最新进展|你的提问|完成结果/);
 });
 
-test('Plan A UI: stale_task_blocked shows 残留任务阻断 + runId/taskId + 复制恢复命令 (NO red Close button, excluded from 可关闭 & batch close)', async () => {
+test('v2.17.11 Stale Task UI: stale_task_blocked shows 残留任务阻断 + concise human summary + red 删除 button (NO 复制恢复命令 / CLI code block, excluded from 可关闭 & batch close)', async () => {
   const now = Date.now();
   const h = createPanelHarness();
   const recoveryCmd =
@@ -1615,47 +1615,29 @@ test('Plan A UI: stale_task_blocked shows 残留任务阻断 + runId/taskId + �
   const kpiClosableBtn = h.kpiButtons.find((k) => k.getAttribute('data-filter') === 'closable')!;
   await h.clickEl(kpiClosableBtn);
   const closableListHtml = h.elements.get('treeContent')!.innerHTML;
-  assert.doesNotMatch(closableListHtml, /ff25de35|残留任务阻断|task_d762c0565e6a/);
+  assert.doesNotMatch(closableListHtml, /ff25de35|残留任务阻断|removeStale/);
   assert.match(closableListHtml, /sub:normal-closable/);
 
-  // 3. Back in 全部, card shows 残留任务阻断, runId/taskId, 复制恢复命令 button, and NO closeOne button
+  // 3. Back in 全部, collapsed card shows 残留任务阻断, concise summary, red 删除 button (removeStale), NO copyRecoveryCmd / raw IDs / CLI command
   const kpiAllBtn = h.kpiButtons.find((k) => k.getAttribute('data-filter') === 'all')!;
   await h.clickEl(kpiAllBtn);
   const cardHtml: string = h.api.renderChatItem(staleBlockedEntry, false, null, []);
   assert.match(cardHtml, /class="status-chip stale-blocked">/);
   assert.doesNotMatch(cardHtml, /status-chip[^"]*is-toggleable/);
   assert.match(cardHtml, />残留任务阻断<\/span>/);
-  assert.match(cardHtml, /task_d762c0565e6a/);
-  assert.match(cardHtml, /run_9762fe8f72a3/);
-  assert.match(cardHtml, /data-action="copyRecoveryCmd"/);
-  assert.match(cardHtml, />复制恢复命令<\/button>/);
-  assert.doesNotMatch(cardHtml, /data-action="closeOne"|mini-btn danger/);
+  assert.match(cardHtml, /存在 1 条已停 Worker 残留任务/);
+  assert.match(cardHtml, /class="mini-btn danger"[^>]*data-action="removeStale"[^>]*>删除<\/button>/);
+  assert.doesNotMatch(cardHtml, /data-action="closeOne"|data-action="copyRecoveryCmd"|复制恢复命令|orca orchestration run-use|task_d762c0565e6a|run_9762fe8f72a3/);
 
-  // 4. Hover & side detail render .detail-stale-box with exact IDs, command, and complete timing stats
+  // 4. Expanded card & side detail render concise human .detail-stale-box WITHOUT CLI command block or copyRecoveryCmd
   for (const mode of ['hover', 'side'] as const) {
     const detailHtml: string = h.api.buildEntryDetailHtml(staleBlockedEntry, mode);
     assert.match(detailHtml, /class="detail-stale-box"/);
-    assert.match(detailHtml, /runId: run_9762fe8f72a3/);
-    assert.match(detailHtml, /taskId: task_d762c0565e6a/);
-    assert.match(detailHtml, /orca orchestration run-use --id run_9762fe8f72a3/);
+    assert.match(detailHtml, /存在 1 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台。/);
+    assert.doesNotMatch(detailHtml, /copyRecoveryCmd|复制恢复命令|orca orchestration run-use|detail-stale-cmd|run_9762fe8f72a3|task_d762c0565e6a/);
     assert.match(detailHtml, /detail-stats-primary/);
     assert.match(detailHtml, />3 轮<\/span>/);
   }
-
-  // 5. Clicking 复制恢复命令 triggers reliable copy (native worker copyToClipboard fallback) & switches button to ✓ 已复制
-  const copyBtn = new MockElement('', 'BUTTON', 'mini-btn primary', {
-    'data-action': 'copyRecoveryCmd',
-    'data-key': 'sub:ff25de35',
-    'data-cmd': recoveryCmd,
-  });
-  await h.clickEl(copyBtn);
-  const copyRpc = h.rpcCalls.find((c) => c.method === 'copyToClipboard');
-  if (!copyRpc) throw new Error('must invoke copyToClipboard native fallback when browser clipboard is unavailable');
-  assert.equal((copyRpc.data as { text?: string })?.text, recoveryCmd);
-  assert.equal(h.api.getState().copiedCmdKey, 'sub:ff25de35');
-  assert.match(h.elements.get('toast')!.textContent, /已复制终端恢复命令/);
-  const copiedCardHtml: string = h.api.renderChatItem(staleBlockedEntry, false, null, []);
-  assert.match(copiedCardHtml, /class="mini-btn copied"[^>]*>✓ 已复制<\/button>/);
 });
 
 test('Structured Automations UI: both active one-shot Wait (scheduled_wait) and recurring enabled automation (automation_bound) enter 进行中 as 定时等待 (NOT 等待回流) and block 可关闭', async () => {
@@ -2269,7 +2251,8 @@ test('v2.17.5 Unified card architecture: pure read-only status-chip, Zero-Shift 
   const subTreeExpandedHtml = h.elements.get('treeContent')!.innerHTML;
   assert.doesNotMatch(subTreeExpandedHtml, /status-chip[^"]*is-toggleable|status-chip[^>]*data-action=/);
   assert.match(subTreeExpandedHtml, /class="detail-wait-box"[\s\S]*等待发版完成后回归/);
-  assert.match(subTreeExpandedHtml, /class="detail-stale-box"[\s\S]*run_abc[\s\S]*task_xyz[\s\S]*class="card-expanded-bar"[\s\S]*打开对话 ↗[\s\S]*复制恢复命令[\s\S]*收起/);
+  assert.match(subTreeExpandedHtml, /class="detail-stale-box"[\s\S]*存在 1 条已停 Worker 残留任务阻断关闭[\s\S]*class="card-expanded-bar"[\s\S]*打开对话 ↗[\s\S]*class="mini-btn danger"[^>]*data-action="removeStale"[^>]*>删除<\/button>[\s\S]*收起/);
+  assert.doesNotMatch(subTreeExpandedHtml, /copyRecoveryCmd|复制恢复命令|orca orchestration run-use/);
   assert.match(subTreeExpandedHtml, /class="detail-status-box interrupted"[\s\S]*上游模型连接超时[\s\S]*class="card-expanded-bar"[\s\S]*打开对话 ↗[\s\S]*重试[\s\S]*忽略[\s\S]*关闭[\s\S]*收起/);
   // needs_you expanded bar upgrades left button to 去处理 ↗ and MUST NOT render a duplicate 去处理 → or 打开对话 ↗ button!
   const needsStart = subTreeExpandedHtml.indexOf('data-hover-entry="sub:needs-1"');
@@ -3606,4 +3589,121 @@ test('v2.17.9 Complete primaryBucket rules: stale_task_blocked->interrupted, aut
   assert.equal(countRenderedRootCards(h.elements.get('treeContent')!.innerHTML), 1);
   assert.match(h.elements.get('treeContent')!.innerHTML, /data-key="home:closable-02"/);
   assert.doesNotMatch(h.elements.get('treeContent')!.innerHTML, /data-key="home:idle-01"/);
+});
+
+test('v2.17.11 removeStale interaction: in-flight disabled 删除中... + double-click guard + closed/hidden toasts + immediate KPI refresh + error recovery', async () => {
+  const now = Date.now();
+  const staleEntry = {
+    key: 'sub:stale-rm-1',
+    workspaceId: 'folder:bot4',
+    sessionId: '77777777-7777-4777-8777-777777777771',
+    name: 'MacMini-04-功能开发⚙️',
+    botName: 'MacMini-04-功能开发⚙️',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: false,
+    closeStrategy: 'stale_task_blocked',
+    title: '残留任务阻断测试卡片',
+    bucket: 'stale_task_blocked',
+    rawState: 'done',
+    waitingOnChildren: false,
+    staleBlockedTasks: [
+      { runId: 'run_111', taskId: 'task_111', status: 'blocked' },
+      { runId: 'run_222', taskId: 'task_222', status: 'blocked' },
+    ],
+    staleTaskRecoveryCommand: 'orca orchestration run-use --id run_111',
+    updatedAt: now - 10_000,
+  };
+
+  // 1. In-flight disabled state + double-click prevention + mode === 'hidden'
+  let resolveRpc!: (val: unknown) => void;
+  const hHidden = createPanelHarness({
+    rpcHandler: (method) => {
+      if (method === 'getState') return null;
+      if (method === 'removeStale') {
+        return new Promise((res) => {
+          resolveRpc = res;
+        });
+      }
+      return { ok: true };
+    },
+  });
+  hHidden.setSnapshot({ ...makeSampleSnapshot(), updatedAt: now, entries: [staleEntry] });
+  assert.equal(hHidden.elements.get('kpiInterrupted')!.textContent, '1');
+  assert.match(hHidden.elements.get('treeContent')!.innerHTML, /存在 2 条已停 Worker 残留任务/);
+  assert.doesNotMatch(PANEL_HTML, /copyRecoveryCmd|复制恢复命令/);
+
+  const rmBtn = new MockElement('', 'BUTTON', 'mini-btn danger', {
+    'data-action': 'removeStale',
+    'data-key': staleEntry.key,
+    'data-sid': staleEntry.sessionId,
+    'data-bot': staleEntry.botName,
+    'data-ws': staleEntry.workspaceId,
+  });
+
+  const firstClick = hHidden.clickEl(rmBtn);
+  // While RPC is in-flight: button switches to disabled 删除中...
+  const inFlightHtml = hHidden.elements.get('treeContent')!.innerHTML;
+  assert.match(inFlightHtml, /class="mini-btn danger" disabled[^>]*data-action="removeStale"[^>]*>删除中\.\.\.<\/button>/);
+
+  // Double-click while in-flight MUST NOT dispatch a second RPC
+  await hHidden.clickEl(rmBtn);
+  const removeCalls = hHidden.rpcCalls.filter((c) => c.method === 'removeStale');
+  assert.equal(removeCalls.length, 1);
+  assert.deepEqual(
+    { ...(removeCalls[0].data as Record<string, unknown>) },
+    {
+      key: staleEntry.key,
+      sessionId: staleEntry.sessionId,
+      botName: staleEntry.botName,
+      workspaceId: staleEntry.workspaceId,
+    }
+  );
+
+  resolveRpc({
+    ok: true,
+    mode: 'hidden',
+    snapshot: { ...makeSampleSnapshot(), updatedAt: now + 1000, entries: [] },
+  });
+  await firstClick;
+  assert.equal(hHidden.elements.get('kpiInterrupted')!.textContent, '0');
+  assert.equal(hHidden.elements.get('kpiAll')!.textContent, '0');
+  assert.equal(hHidden.elements.get('toast')!.textContent, '已从工作台移除');
+  assert.equal(hHidden.api.getState().removingStaleKeys.size, 0);
+
+  // 2. mode === 'closed' -> toast '已关闭' & refreshes KPI to 0
+  const hClosed = createPanelHarness({
+    rpcHandler: async (method) => {
+      if (method === 'getState') return null;
+      if (method === 'removeStale') {
+        return {
+          ok: true,
+          mode: 'closed',
+          snapshot: { ...makeSampleSnapshot(), updatedAt: now + 2000, entries: [] },
+        };
+      }
+      return { ok: true };
+    },
+  });
+  hClosed.setSnapshot({ ...makeSampleSnapshot(), updatedAt: now, entries: [staleEntry] });
+  await hClosed.clickEl(rmBtn);
+  assert.equal(hClosed.elements.get('kpiInterrupted')!.textContent, '0');
+  assert.equal(hClosed.elements.get('toast')!.textContent, '已关闭');
+
+  // 3. Error response -> restores enabled 删除 button & shows error toast
+  const hErr = createPanelHarness({
+    rpcHandler: async (method) => {
+      if (method === 'getState') return null;
+      if (method === 'removeStale') {
+        return { ok: false, error: '该对话当前正在运行或待确认，已取消删除' };
+      }
+      return { ok: true };
+    },
+  });
+  hErr.setSnapshot({ ...makeSampleSnapshot(), updatedAt: now, entries: [staleEntry] });
+  await hErr.clickEl(rmBtn);
+  assert.equal(hErr.api.getState().removingStaleKeys.size, 0);
+  assert.match(hErr.elements.get('toast')!.textContent, /已取消删除/);
+  assert.match(hErr.elements.get('treeContent')!.innerHTML, /class="mini-btn danger" aria-label="删除残留任务阻断条目" data-action="removeStale"[^>]*>删除<\/button>/);
 });

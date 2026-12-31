@@ -319,6 +319,195 @@ interface OpenAgentItem {
 }
 
 const JUST_COMPLETED_STORAGE_KEY = 'justCompletedMap';
+export const HIDDEN_STALE_STORAGE_KEY = 'botRadar.hiddenStale.v1';
+export const HIDDEN_STALE_UPDATED_TOLERANCE_MS = 2000;
+
+export interface HiddenStaleRecord {
+  hiddenAt: number;
+  updatedAt: number;
+}
+
+export type HiddenStaleMap = Record<string, HiddenStaleRecord>;
+
+export function deserializeHiddenStaleMap(raw: unknown): HiddenStaleMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: HiddenStaleMap = {};
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof k !== 'string' || k.trim().length === 0) continue;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const rec = v as Record<string, unknown>;
+    const hiddenAt = typeof rec.hiddenAt === 'number' ? rec.hiddenAt : Number(rec.hiddenAt);
+    const updatedAt = typeof rec.updatedAt === 'number' ? rec.updatedAt : Number(rec.updatedAt);
+    if (!Number.isFinite(hiddenAt) || hiddenAt <= 0) continue;
+    if (!Number.isFinite(updatedAt) || updatedAt < 0) continue;
+    result[k] = { hiddenAt, updatedAt };
+  }
+  return result;
+}
+
+export function shouldResetHiddenStale(scope: string | undefined): boolean {
+  const s = scope || 'all';
+  return s === 'dismissed' || s === 'ignored' || s === 'all';
+}
+
+export function recordHiddenStaleEntry(
+  map: HiddenStaleMap,
+  params: { key?: string | null; sessionId?: string | null; updatedAt: number; now?: number }
+): HiddenStaleRecord {
+  const hiddenAt = typeof params.now === 'number' && Number.isFinite(params.now) && params.now > 0
+    ? params.now
+    : Date.now();
+  const updatedAt = typeof params.updatedAt === 'number' && Number.isFinite(params.updatedAt) && params.updatedAt >= 0
+    ? params.updatedAt
+    : hiddenAt;
+  const rec: HiddenStaleRecord = { hiddenAt, updatedAt };
+  const key = (params.key || '').trim();
+  if (key) map[key] = rec;
+  const cleanSid = normalizeSessionUuid(params.sessionId || null);
+  if (cleanSid) map[`sid:${cleanSid}`] = rec;
+  return rec;
+}
+
+export function applyHiddenStaleFilter<
+  T extends { key: string; sessionId?: string | null; bucket: BucketKind; updatedAt: number }
+>(
+  entries: readonly T[],
+  map: HiddenStaleMap,
+  toleranceMs = HIDDEN_STALE_UPDATED_TOLERANCE_MS
+): { entries: T[]; removedCount: number; unhiddenCount: number; changed: boolean } {
+  const kept: T[] = [];
+  let removedCount = 0;
+  let unhiddenCount = 0;
+  let changed = false;
+
+  for (const e of entries) {
+    const key = (e.key || '').trim();
+    const cleanSid = normalizeSessionUuid(e.sessionId || null);
+    const sidKey = cleanSid ? `sid:${cleanSid}` : '';
+    const recByKey = key ? map[key] : undefined;
+    const recBySid = sidKey ? map[sidKey] : undefined;
+    const rec =
+      recByKey && recBySid
+        ? (recByKey.hiddenAt >= recBySid.hiddenAt ? recByKey : recBySid)
+        : (recByKey || recBySid);
+
+    if (!rec) {
+      kept.push(e);
+      continue;
+    }
+
+    if (e.bucket === 'stale_task_blocked' && e.updatedAt <= rec.updatedAt + toleranceMs) {
+      removedCount++;
+      continue;
+    }
+
+    // Auto-unhide when session leaves `stale_task_blocked` OR has new activity (`updatedAt > record.updatedAt + 2000`)
+    if (key && key in map) {
+      delete map[key];
+      changed = true;
+    }
+    if (sidKey && sidKey in map) {
+      delete map[sidKey];
+      changed = true;
+    }
+    unhiddenCount++;
+    kept.push(e);
+  }
+
+  return { entries: kept, removedCount, unhiddenCount, changed };
+}
+
+export interface RemoveStaleTarget {
+  key: string;
+  sessionId?: string | null;
+  botName?: string | null;
+  workspaceId?: string;
+  isBot?: boolean;
+  isHome?: boolean;
+  isDispatchedWorker?: boolean;
+  bucket: BucketKind;
+  waitingOnChildren?: boolean;
+  itemStatus?: 'needs_you' | 'waiting' | 'in_progress' | null;
+  updatedAt: number;
+}
+
+export async function executeRemoveStaleAction(params: {
+  target: RemoveStaleTarget | null | undefined;
+  payloadKey?: string | null;
+  payloadSessionId?: string | null;
+  payloadBotName?: string | null;
+  hiddenStaleMap: HiddenStaleMap;
+  now?: number;
+  tryNativeClose?: (botName: string, sessionId: string) => Promise<{ closed: boolean; focusShifted?: boolean }>;
+  onClosed?: (key: string, sessionId: string | null) => void;
+  onSaveHiddenStale: () => Promise<void>;
+}): Promise<{ ok: boolean; mode?: 'closed' | 'hidden'; focusShifted?: boolean; error?: string }> {
+  const now = typeof params.now === 'number' && Number.isFinite(params.now) && params.now > 0
+    ? params.now
+    : Date.now();
+  const payloadKey = (params.payloadKey || '').trim();
+  const cleanPayloadSid = normalizeSessionUuid(params.payloadSessionId || null);
+
+  if (!params.target) {
+    const alreadyHidden = Boolean(
+      (payloadKey && payloadKey in params.hiddenStaleMap) ||
+      (cleanPayloadSid && `sid:${cleanPayloadSid}` in params.hiddenStaleMap)
+    );
+    return { ok: true, mode: alreadyHidden ? 'hidden' : 'closed' };
+  }
+
+  const target = params.target;
+  if (
+    target.bucket === 'working' ||
+    target.bucket === 'needs_you' ||
+    target.waitingOnChildren ||
+    target.itemStatus === 'needs_you' ||
+    target.itemStatus === 'waiting'
+  ) {
+    return { ok: false, error: '该对话当前正在运行或待确认，已取消删除' };
+  }
+
+  const cleanSid = normalizeSessionUuid(target.sessionId || params.payloadSessionId || null);
+  const botName = (target.botName || params.payloadBotName || '').trim();
+  const canTryNativeBotClose = Boolean(
+    target.isBot && !target.isHome && !target.isDispatchedWorker && cleanSid && botName && params.tryNativeClose
+  );
+
+  let focusShifted = false;
+  if (canTryNativeBotClose) {
+    try {
+      const nativeRes = await params.tryNativeClose!(botName, cleanSid!);
+      if (nativeRes.focusShifted) focusShifted = true;
+      if (nativeRes.closed) {
+        params.onClosed?.(target.key, cleanSid);
+        let clearedHidden = false;
+        if (target.key && target.key in params.hiddenStaleMap) {
+          delete params.hiddenStaleMap[target.key];
+          clearedHidden = true;
+        }
+        if (cleanSid && `sid:${cleanSid}` in params.hiddenStaleMap) {
+          delete params.hiddenStaleMap[`sid:${cleanSid}`];
+          clearedHidden = true;
+        }
+        if (clearedHidden) {
+          await params.onSaveHiddenStale();
+        }
+        return { ok: true, mode: 'closed', focusShifted };
+      }
+    } catch {
+      // Fall through to persistent workspace hiding when native close fails or is blocked
+    }
+  }
+
+  recordHiddenStaleEntry(params.hiddenStaleMap, {
+    key: target.key || payloadKey,
+    sessionId: cleanSid,
+    updatedAt: target.updatedAt,
+    now,
+  });
+  await params.onSaveHiddenStale();
+  return { ok: true, mode: 'hidden', focusShifted };
+}
 const JUST_COMPLETED_TTL_MS = 24 * 60 * 60 * 1000;
 const JUST_DONE_FRESH_MS = 15 * 60 * 1000;
 const NOTIFY_COOLDOWN_MS = 30 * 1000;
@@ -2382,13 +2571,11 @@ export function evaluateEntryCloseGuard(
     return { allowed: false, reason: '该对话当前正在运行或等待确认，已禁止关闭' };
   }
   if (entry.bucket === 'stale_task_blocked' || (Array.isArray(entry.staleBlockedTasks) && entry.staleBlockedTasks.length > 0)) {
-    const tasks = entry.staleBlockedTasks || [];
-    const detail = tasks.length > 0
-      ? `（${tasks.map((t) => `${t.taskId} / ${t.runId}`).join('，')}）`
-      : '';
+    const count = entry.staleBlockedTasks?.length || 0;
+    const prefix = count > 0 ? `该对话存在 ${count} 条已停 Worker 残留任务阻断关闭` : '该对话存在已停 Worker 残留任务阻断关闭';
     return {
       allowed: false,
-      reason: `该对话存在已停止但未取消的残留任务${detail}，受 Orca 权限边界限制插件无法代取消，请复制终端恢复命令执行后再关闭`,
+      reason: `${prefix}；可在对话内让 Bot 取消，或点击「删除」直接移出工作台`,
     };
   }
   const allowInterrupted = options?.allowInterrupted ?? true;
@@ -2578,8 +2765,7 @@ export function formatStructuredCloseBlockersReason(
     return `该对话${labels.join('、')}，暂不可关闭`;
   }
   if (Array.isArray(staleTasks) && staleTasks.length > 0) {
-    const taskDesc = staleTasks.map((t) => `${t.taskId} / ${t.runId}`).join('，');
-    return `该对话存在已停止但未取消的残留任务（${taskDesc}），受 Orca 权限边界限制插件无法代取消，请复制终端恢复命令执行后再关闭`;
+    return `该对话存在 ${staleTasks.length} 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台`;
   }
   return 'Orca 保护策略阻止关闭该对话';
 }
@@ -2930,6 +3116,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let justCompletedMap: Record<string, number> = {};
   const recentClosedAt = new Map<string, number>();
   let ignoredAlertsMap: Record<string, number> = {};
+  let hiddenStaleMap: HiddenStaleMap = {};
   const latestBotHomeChatIds = new Map<string, string>();
   const canonicalBotNameByWorkspaceId = new Map<string, string>();
   const originBirthCache = new Map<string, { envelope: SessionBirthEnvelope; fetchedAt: number }>();
@@ -2958,7 +3145,7 @@ export default function activate(orca: OrcaWorkerApi) {
   let focusVerifyProbeTimer3: ReturnType<typeof setTimeout> | null = null;
   let focusVerifyTimeoutTimer: ReturnType<typeof setTimeout> | null = null;
   let activeFocusVerifyProbe: { seq: number; probe: number } | null = null;
-  const PLUGIN_VERSION = '2.17.10';
+  const PLUGIN_VERSION = '2.17.11';
   let latestSnapshot: RadarSnapshot = {
     version: PLUGIN_VERSION,
     updatedAt: Date.now(),
@@ -3793,6 +3980,23 @@ export default function activate(orca: OrcaWorkerApi) {
     ignoredAlertsMap = pruned;
     try {
       await orca.storage.set(IGNORED_ALERTS_STORAGE_KEY, pruned);
+    } catch {
+      // ignore
+    }
+  }
+
+  async function loadHiddenStale(): Promise<void> {
+    try {
+      const saved = await orca.storage.get(HIDDEN_STALE_STORAGE_KEY);
+      hiddenStaleMap = deserializeHiddenStaleMap(saved);
+    } catch {
+      hiddenStaleMap = {};
+    }
+  }
+
+  async function saveHiddenStale(): Promise<void> {
+    try {
+      await orca.storage.set(HIDDEN_STALE_STORAGE_KEY, hiddenStaleMap);
     } catch {
       // ignore
     }
@@ -5099,8 +5303,6 @@ export default function activate(orca: OrcaWorkerApi) {
       }
     }
     const ctxMetricsMap = await fetchSessionsContextMetrics(sessionIdsForContext, forceItems, dispatchedWorkerSids);
-    let heavyContextCount = 0;
-    let maxContextTokens = 0;
 
     for (const e of entries) {
       const cleanSid = e.sessionId
@@ -5151,9 +5353,6 @@ export default function activate(orca: OrcaWorkerApi) {
           );
           e.contextLevel = cls.level;
           e.contextPercent = cls.percent;
-          if (metric.tokens > maxContextTokens) {
-            maxContextTokens = metric.tokens;
-          }
         } else {
           e.contextLevel = null;
           e.contextPercent = null;
@@ -5185,10 +5384,6 @@ export default function activate(orca: OrcaWorkerApi) {
         e.contextLevel = null;
         e.lastCompactedAt = null;
         e.justCompacted = false;
-      }
-
-      if (e.contextLevel === 'high' || e.contextLevel === 'critical') {
-        heavyContextCount++;
       }
 
       // Promote non-empty idle Home Chats into `closable` (`可清空`) so marking a Home Chat read enters the cleanup queue,
@@ -5277,6 +5472,27 @@ export default function activate(orca: OrcaWorkerApi) {
         strategy === 'bot_chat_native' ||
         strategy === 'worker_release_native' ||
         strategy === 'terminal_native';
+    }
+
+    // Apply persistent hiddenStale filter AFTER `stale_task_blocked` bucket & DB-anchored `updatedAt` are finalized
+    const hiddenFilter = applyHiddenStaleFilter(entries, hiddenStaleMap);
+    if (hiddenFilter.removedCount > 0) {
+      entries.length = 0;
+      entries.push(...hiddenFilter.entries);
+    }
+    if (hiddenFilter.changed) {
+      await saveHiddenStale();
+    }
+
+    let heavyContextCount = 0;
+    let maxContextTokens = 0;
+    for (const e of entries) {
+      if (e.contextLevel === 'high' || e.contextLevel === 'critical') {
+        heavyContextCount++;
+      }
+      if (!e.justCompacted && typeof e.contextTokens === 'number' && e.contextTokens > maxContextTokens) {
+        maxContextTokens = e.contextTokens;
+      }
     }
 
     // Final deterministic sort AFTER DB turn timestamps anchor `updatedAt`
@@ -6451,6 +6667,56 @@ export default function activate(orca: OrcaWorkerApi) {
     return { snapshot: snap, closed, permissionError, error: closeError };
   });
 
+  orca.panels.handle('removeStale', async (payload: unknown, context) => {
+    const p = (payload || {}) as {
+      key?: string;
+      sessionId?: string | null;
+      botName?: string | null;
+      workspaceId?: string;
+    };
+    if (batchRunning) {
+      return { ok: false, error: '当前有批量关闭任务正在进行中，请稍后再试', snapshot: latestSnapshot };
+    }
+    const fresh = await refreshNow(true);
+    const cleanPayloadSid = normalizeSessionUuid(p.sessionId || null);
+    const target =
+      (p.key ? fresh.entries.find((e) => e.key === p.key) : undefined) ||
+      (cleanPayloadSid ? fresh.entries.find((e) => normalizeSessionUuid(e.sessionId) === cleanPayloadSid) : undefined);
+
+    const s = await readSettings();
+    const bin = resolveOrcaCli(s.orcaCliPath);
+    const result = await executeRemoveStaleAction({
+      target,
+      payloadKey: p.key,
+      payloadSessionId: p.sessionId,
+      payloadBotName: p.botName,
+      hiddenStaleMap,
+      tryNativeClose: bin
+        ? async (bName, sid) => {
+            const nativeRes = await closeBotChatsNativeForWorker(bin, bName, [sid], latestBotHomeChatIds.get(bName));
+            return {
+              closed: !nativeRes.unsupportedCommand && nativeRes.closedIds.has(sid),
+              focusShifted: Boolean(nativeRes.focusShifted),
+            };
+          }
+        : undefined,
+      onClosed: (key, sid) => markRecentlyClosed(key, sid),
+      onSaveHiddenStale: saveHiddenStale,
+    });
+
+    if (result.focusShifted || result.mode === 'closed') {
+      await ensurePanelVisibleAfterAction(context?.panel?.id || null, Boolean(result.focusShifted));
+    }
+
+    const snap = await refreshNow(true);
+    return {
+      ok: result.ok,
+      mode: result.mode,
+      error: result.error,
+      snapshot: snap,
+    };
+  });
+
   orca.panels.handle('stopBatchClose', async () => {
     batchCancelRequested = true;
     return { ok: true };
@@ -6814,6 +7080,10 @@ export default function activate(orca: OrcaWorkerApi) {
     if (scope === 'ignored' || scope === 'all') {
       ignoredAlertsMap = {};
       await saveIgnoredAlerts();
+    }
+    if (shouldResetHiddenStale(scope)) {
+      hiddenStaleMap = {};
+      await saveHiddenStale();
     }
     if (scope === 'all') {
       justCompletedMap = {};
@@ -7323,6 +7593,7 @@ export default function activate(orca: OrcaWorkerApi) {
     await loadJustCompleted();
     await purgeLegacyDismissed();
     await loadIgnoredAlerts();
+    await loadHiddenStale();
     const s = await readSettings();
     const bin = resolveOrcaCli(s.orcaCliPath);
     if (bin) void inspectInstalledSelf(bin);

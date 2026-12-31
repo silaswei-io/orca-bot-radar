@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.10 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.11 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -1475,9 +1475,8 @@
     .mini-btn.warn { background: var(--warn-bg); box-shadow: none; color: var(--warn); font-weight: 650; }
     .mini-btn.danger { background: var(--danger-bg); box-shadow: none; color: var(--danger); font-weight: 650; }
     .mini-btn.danger:hover:not(:disabled) { background: var(--danger); color: #ffffff; }
-    .mini-btn.copied { background: var(--ok-bg); box-shadow: none; color: var(--ok); font-weight: 650; }
 
-    /* Plan A: Stale Blocked Task recovery card & Scheduled Wait info card inside Hover/Side Detail */
+    /* Stale Blocked Task info card & Scheduled Wait info card inside Inline/Side Detail */
     .detail-stale-box {
       display: flex;
       flex-direction: column;
@@ -1505,27 +1504,6 @@
       font-size: 10.5px;
       line-height: 1.4;
       color: var(--muted);
-    }
-    .detail-stale-ids {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px 8px;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 10px;
-      color: var(--fg-2);
-    }
-    .detail-stale-cmd {
-      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-      font-size: 10px;
-      line-height: 1.45;
-      padding: 6px 8px;
-      border-radius: 7px;
-      background: var(--surface);
-      box-shadow: 0 0 0 1px var(--hairline-strong);
-      color: var(--fg);
-      word-break: normal;
-      overflow-wrap: break-word;
-      user-select: all;
     }
     .detail-wait-box {
       display: flex;
@@ -2849,7 +2827,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.10</span>
+            <span id="setCurrentVer">v2.17.11</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -2991,8 +2969,7 @@
       resettingHomeKeys: new Set(),
       confirmResetHomeKey: null,
       confirmResetHomeTimer: null,
-      copiedCmdKey: null,
-      copiedCmdTimer: null,
+      removingStaleKeys: new Set(),
       batchModalOpen: false,
       batchModalMode: 'side',
       batchModalSideKeys: [],
@@ -3771,9 +3748,10 @@
       const rawBody =
         cleanPreviewText(e.lastMessage) ||
         (e.lastHumanPrompt && e.lastHumanPrompt !== displayTitle ? `你：${cleanPreviewText(e.lastHumanPrompt)}` : '');
+      const staleCount = Array.isArray(e.staleBlockedTasks) ? e.staleBlockedTasks.length : 0;
       const staleSummary =
-        e.bucket === 'stale_task_blocked' && Array.isArray(e.staleBlockedTasks) && e.staleBlockedTasks.length > 0
-          ? `残留任务 ${e.staleBlockedTasks.map((t) => `${t.taskId} (${t.runId})`).join('、')}`
+        e.bucket === 'stale_task_blocked'
+          ? (staleCount > 0 ? `存在 ${staleCount} 条已停 Worker 残留任务` : '存在已停 Worker 残留任务')
           : '';
       const schedWaitSummary =
         e.bucket === 'scheduled_wait' && e.waitName
@@ -3808,11 +3786,8 @@
         const btnLabel = isResetting ? '清空中...' : (isConfirming ? '确认清空?' : '清空');
         ops.push(`<button class="${btnCls}"${isResetting ? ' disabled' : ''} aria-label="清空主会话上下文" data-action="resetHome" data-key="${esc(homeKey)}" data-bot="${esc(e.botName || e.name || '')}">${btnLabel}</button>`);
       } else if (e.bucket === 'stale_task_blocked') {
-        const cmd = e.staleTaskRecoveryCommand || '';
-        if (cmd) {
-          const isCopied = state.copiedCmdKey === e.key;
-          ops.push(`<button type="button" class="mini-btn${isCopied ? ' copied' : ' primary'}" aria-label="复制终端恢复命令" data-action="copyRecoveryCmd" data-key="${esc(e.key)}" data-cmd="${esc(cmd)}">${isCopied ? '✓ 已复制' : '复制恢复命令'}</button>`);
-        }
+        const isRemoving = state.removingStaleKeys.has(e.key);
+        ops.push(`<button type="button" class="mini-btn danger"${isRemoving ? ' disabled' : ''} aria-label="删除残留任务阻断条目" data-action="removeStale" data-key="${esc(e.key)}" data-sid="${esc(e.sessionId || '')}" data-bot="${esc(e.botName || '')}" data-ws="${esc(e.workspaceId || '')}">${isRemoving ? '删除中...' : '删除'}</button>`);
       } else if (e.bucket === 'closable' && !e.isHome) {
         if (Array.isArray(groupCloseKeys) && groupCloseKeys.length >= 2) {
           const disabledAttr = state.batchProgress.running ? ' disabled' : '';
@@ -3848,7 +3823,7 @@
           : (e.bucket === 'scheduled_wait'
             ? '等待定时触发…'
             : (e.bucket === 'stale_task_blocked'
-              ? '存在已停 Worker 残留任务，需终端取消后再关闭'
+              ? '存在已停 Worker 残留任务'
               : (e.isHome && e.bucket === 'home_idle' ? '0 上下文，随时可开始新对话' : '暂无回复摘要'))));
       // Suppress duplicate summary line in expanded state when the structured status diagnostic box already displays it
       const diagnosticOwnsSummary = Boolean(
@@ -4805,7 +4780,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.10';
+      const curVer = u?.currentVersion || snap?.version || '2.17.11';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5395,30 +5370,38 @@
         }
         return;
       }
-      if (action === 'copyRecoveryCmd') {
+      if (action === 'removeStale') {
         ev.stopPropagation();
         const key = target.getAttribute('data-key') || '';
-        const cmd = target.getAttribute('data-cmd') || '';
-        if (!cmd) return;
-        const ok = await copyTextReliably(cmd);
-        if (ok) {
-          state.copiedCmdKey = key;
-          if (state.copiedCmdTimer) clearTimeout(state.copiedCmdTimer);
-          state.copiedCmdTimer = setTimeout(() => {
-            state.copiedCmdTimer = null;
-            if (state.copiedCmdKey === key) {
-              state.copiedCmdKey = null;
-              state.lastTreeHtml = '';
-              state.lastWideHtml = '';
-              render();
-            }
-          }, 2400);
+        if (!key || state.removingStaleKeys.has(key)) return;
+        const liveEntry = hoverEntryMap.get(key) || (state.snapshot?.entries || []).find((x) => x.key === key) || null;
+        state.removingStaleKeys.add(key);
+        state.lastTreeHtml = '';
+        state.lastWideHtml = '';
+        armFocusReopenGuard(3200);
+        render();
+        try {
+          const res = await rpc('removeStale', {
+            key,
+            sessionId: liveEntry?.sessionId || target.getAttribute('data-sid') || null,
+            botName: liveEntry?.botName || target.getAttribute('data-bot') || null,
+            workspaceId: liveEntry?.workspaceId || target.getAttribute('data-ws') || '',
+          });
+          if (res?.snapshot) state.snapshot = res.snapshot;
+          if (res?.ok) {
+            state.expandedCardKeys.delete(key);
+            if (state.wideActiveKey === key) state.wideActiveKey = null;
+            showToast(res.mode === 'closed' ? '已关闭' : '已从工作台移除');
+          } else {
+            showToast(res?.error || '删除失败');
+          }
+        } catch (err) {
+          showToast(`删除失败：${err?.message || err}`);
+        } finally {
+          state.removingStaleKeys.delete(key);
           state.lastTreeHtml = '';
           state.lastWideHtml = '';
           render();
-          showToast('已复制终端恢复命令，请粘贴到 Orca 终端执行后再关闭');
-        } else {
-          showToast('复制失败，请展开详情选中命令手动复制');
         }
         return;
       }
@@ -5579,26 +5562,19 @@
       return rows;
     }
 
-    function buildStaleTaskDetailBoxHtml(e, includeCopyBtn = true) {
+    function buildStaleTaskDetailBoxHtml(e) {
       const tasks = Array.isArray(e?.staleBlockedTasks) ? e.staleBlockedTasks : [];
-      const cmd = e?.staleTaskRecoveryCommand || '';
-      if (tasks.length === 0 && !cmd) return '';
-      const isCopied = state.copiedCmdKey === e.key;
-      const idsHtml = tasks
-        .map((t) => `<span>runId: ${esc(t.runId)} · taskId: ${esc(t.taskId)}</span>`)
-        .join('');
-      const copyBtn = (includeCopyBtn && cmd)
-        ? `<button type="button" class="mini-btn${isCopied ? ' copied' : ' primary'}" data-action="copyRecoveryCmd" data-key="${esc(e.key)}" data-cmd="${esc(cmd)}">${isCopied ? '✓ 已复制' : '复制恢复命令'}</button>`
-        : '';
+      if (e?.bucket !== 'stale_task_blocked' && tasks.length === 0) return '';
+      const count = tasks.length;
+      const noteText = count > 0
+        ? `存在 ${count} 条已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台。`
+        : '存在已停 Worker 残留任务阻断关闭；可在对话内让 Bot 取消，或点击「删除」直接移出工作台。';
       return `
         <div class="detail-stale-box">
           <div class="detail-stale-head">
             <span class="detail-stale-title">残留任务阻断</span>
-            ${copyBtn}
           </div>
-          <div class="detail-stale-note">插件无权代取消，请复制下方命令在终端执行后再关闭</div>
-          ${idsHtml ? `<div class="detail-stale-ids">${idsHtml}</div>` : ''}
-          ${cmd ? `<code class="detail-stale-cmd">${esc(cmd)}</code>` : ''}
+          <div class="detail-stale-note">${esc(noteText)}</div>
         </div>
       `;
     }
@@ -5740,8 +5716,8 @@
       if (!e) return false;
       if (Array.isArray(e.scheduledWaits) && e.scheduledWaits.length > 0) return true;
       if (Array.isArray(e.enabledAutomations) && e.enabledAutomations.length > 0) return true;
+      if (e.bucket === 'stale_task_blocked') return true;
       if (Array.isArray(e.staleBlockedTasks) && e.staleBlockedTasks.length > 0) return true;
-      if (e.staleTaskRecoveryCommand) return true;
       if (e.bucket === 'interrupted') {
         return Boolean(e.interruptReason || cleanPreviewText(e.lastMessage));
       }
@@ -5754,7 +5730,7 @@
     function buildStatusInlineDetailHtml(e) {
       if (!e) return '';
       const blocks = [];
-      const staleBoxHtml = buildStaleTaskDetailBoxHtml(e, false);
+      const staleBoxHtml = buildStaleTaskDetailBoxHtml(e);
       if (staleBoxHtml) blocks.push(staleBoxHtml);
       const waitBoxHtml = buildScheduledWaitDetailBoxHtml(e);
       if (waitBoxHtml) blocks.push(waitBoxHtml);

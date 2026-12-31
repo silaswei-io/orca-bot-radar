@@ -6,19 +6,27 @@ import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import {
+  HIDDEN_STALE_STORAGE_KEY,
+  HIDDEN_STALE_UPDATED_TOLERANCE_MS,
   ORCA_CALLER_IDENTITY_ENV_KEYS,
+  applyHiddenStaleFilter,
   buildStaleTaskRecoveryCommand,
   closeBotChatsNative,
+  deserializeHiddenStaleMap,
   evaluateEntryCloseGuard,
+  executeRemoveStaleAction,
   formatStructuredCloseBlockersReason,
   inspectSessionStaleCloseBlockers,
   inspectSessionTabStateInProfileDb,
   parseBotChatsCloseOutput,
   parseSessionAutomationsMap,
+  recordHiddenStaleEntry,
   resolveAuthoritativeLineage,
   resolveEntryCloseStrategy,
   sanitizeOrcaCallerIdentityEnv,
+  shouldResetHiddenStale,
   translateBotChatCloseReason,
+  type HiddenStaleMap,
 } from './worker.ts';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -291,8 +299,9 @@ test('evaluateEntryCloseGuard & resolveEntryCloseStrategy align strictly across 
   };
   const staleGuard = evaluateEntryCloseGuard(staleBlocked, { allowInterrupted: true });
   assert.equal(staleGuard.allowed, false);
-  assert.match(staleGuard.reason || '', /task_d762c0565e6a/);
-  assert.match(staleGuard.reason || '', /run_9762fe8f72a3/);
+  assert.match(staleGuard.reason || '', /1 条已停 Worker 残留任务阻断关闭/);
+  assert.match(staleGuard.reason || '', /删除/);
+  assert.doesNotMatch(staleGuard.reason || '', /复制终端恢复命令|task_d762c0565e6a|run_9762fe8f72a3/);
   assert.equal(resolveEntryCloseStrategy(staleBlocked), 'stale_task_blocked');
 
   // Active one-shot Wait (`scheduled_wait`) is blocked from closing and distinct from waitingOnChildren
@@ -546,9 +555,9 @@ test('Plan A DB inspection & closeBotChatsNative: detects ff25de35 orphaned bloc
         { runId, taskId: 'task_d762c0565e6a', status: 'blocked' },
       ]);
       const msg = closeRes.refused.get(sid) || '';
-      assert.match(msg, /task_d762c0565e6a/);
-      assert.match(msg, /run_9762fe8f72a3/);
-      assert.match(msg, /请复制终端恢复命令/);
+      assert.match(msg, /1 条已停 Worker 残留任务阻断关闭/);
+      assert.match(msg, /删除/);
+      assert.doesNotMatch(msg, /请复制终端恢复命令|task_d762c0565e6a|run_9762fe8f72a3/);
       for (const k of ORCA_CALLER_IDENTITY_ENV_KEYS) {
         assert.equal(calls[0].env?.[k], undefined);
       }
@@ -894,10 +903,10 @@ test('formatStructuredCloseBlockersReason & display-only translateBotChatCloseRe
     formatStructuredCloseBlockersReason(['pinned_tab', 'active_scheduled_wait']),
     '该对话标签已固定（Pinned），请先取消固定、存在启用中的定时等待任务，暂不可关闭'
   );
-  assert.match(
-    formatStructuredCloseBlockersReason([], [{ runId: 'run_1', taskId: 'task_1', status: 'blocked' }]),
-    /task_1 \/ run_1/
-  );
+  const staleReason = formatStructuredCloseBlockersReason([], [{ runId: 'run_1', taskId: 'task_1', status: 'blocked' }]);
+  assert.match(staleReason, /1 条已停 Worker 残留任务阻断关闭/);
+  assert.match(staleReason, /删除/);
+  assert.doesNotMatch(staleReason, /复制终端恢复命令|task_1|run_1/);
   assert.equal(
     translateBotChatCloseReason('It is a Home Chat.'),
     '这是 Bot 主入口（Home Chat），不可关闭'
@@ -1126,4 +1135,166 @@ test('v2.17.10 Legacy orchestration.db where bot_requests lacks taken_by column 
     try { orch.close(); } catch {}
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('v2.17.11 hiddenStaleMap fault-tolerant deserialization, snapshot filtering, and auto-unhide on new activity or bucket change', () => {
+  assert.equal(HIDDEN_STALE_STORAGE_KEY, 'botRadar.hiddenStale.v1');
+  assert.equal(HIDDEN_STALE_UPDATED_TOLERANCE_MS, 2000);
+
+  // Fault-tolerant deserialization ignores corrupt/non-object payloads cleanly
+  assert.deepEqual(deserializeHiddenStaleMap(null), {});
+  assert.deepEqual(deserializeHiddenStaleMap(['bad']), {});
+  assert.deepEqual(
+    deserializeHiddenStaleMap({
+      '': { hiddenAt: 1000, updatedAt: 500 },
+      bad1: null,
+      bad2: { hiddenAt: 'NaN', updatedAt: 500 },
+      bad3: { hiddenAt: 0, updatedAt: 500 },
+      bad4: { hiddenAt: 1000, updatedAt: -1 },
+      'ws::ok': { hiddenAt: 200_000, updatedAt: 100_000 },
+    }),
+    { 'ws::ok': { hiddenAt: 200_000, updatedAt: 100_000 } }
+  );
+
+  const sid = '88888888-8888-4888-8888-888888888881';
+  const map: HiddenStaleMap = {};
+  recordHiddenStaleEntry(map, {
+    key: `folder:bot4::${sid}`,
+    sessionId: sid,
+    updatedAt: 100_000,
+    now: 200_000,
+  });
+
+  // 1. stale_task_blocked with updatedAt <= record.updatedAt + 2000 -> filtered out completely
+  const atBoundary = applyHiddenStaleFilter(
+    [
+      { key: `folder:bot4::${sid}`, sessionId: sid, bucket: 'stale_task_blocked', updatedAt: 102_000 },
+      { key: 'folder:bot4::other', sessionId: null, bucket: 'closable', updatedAt: 100_000 },
+    ],
+    map
+  );
+  assert.equal(atBoundary.removedCount, 1);
+  assert.equal(atBoundary.unhiddenCount, 0);
+  assert.equal(atBoundary.changed, false);
+  assert.deepEqual(atBoundary.entries.map((e) => e.key), ['folder:bot4::other']);
+
+  // 2. stale_task_blocked with updatedAt > record.updatedAt + 2000 -> auto-unhidden & deleted from map
+  const onNewActivity = applyHiddenStaleFilter(
+    [{ key: `folder:bot4::${sid}`, sessionId: sid, bucket: 'stale_task_blocked', updatedAt: 102_001 }],
+    map
+  );
+  assert.equal(onNewActivity.removedCount, 0);
+  assert.equal(onNewActivity.unhiddenCount, 1);
+  assert.equal(onNewActivity.changed, true);
+  assert.equal(onNewActivity.entries.length, 1);
+  assert.deepEqual(map, {});
+
+  // 3. Re-hide and transition bucket !== 'stale_task_blocked' (even without updatedAt increase) -> auto-unhidden & restored
+  recordHiddenStaleEntry(map, {
+    key: `folder:bot4::${sid}`,
+    sessionId: sid,
+    updatedAt: 100_000,
+    now: 210_000,
+  });
+  const onBucketChange = applyHiddenStaleFilter(
+    [{ key: `open::${sid}`, sessionId: sid, bucket: 'working', updatedAt: 100_000 }],
+    map
+  );
+  assert.equal(onBucketChange.removedCount, 0);
+  assert.equal(onBucketChange.unhiddenCount, 1);
+  assert.equal(onBucketChange.changed, true);
+  assert.equal(onBucketChange.entries.length, 1);
+  assert.equal(`sid:${sid}` in map, false);
+});
+
+test('v2.17.11 removeStale action (native closed vs persistent hidden fallback) and resetCaches restore contract', async () => {
+  const sid = '99999999-9999-4999-8999-999999999991';
+  const baseTarget = {
+    key: `folder:bot4::${sid}`,
+    sessionId: sid,
+    botName: 'MacMini-04-功能开发⚙️',
+    workspaceId: 'folder:bot4',
+    isBot: true,
+    isHome: false,
+    isDispatchedWorker: false,
+    bucket: 'stale_task_blocked' as const,
+    waitingOnChildren: false,
+    itemStatus: null,
+    updatedAt: 500_000,
+  };
+
+  // Case A: Native close succeeds -> mode === 'closed', calls markRecentlyClosed, does NOT persist hiddenStale
+  {
+    const map: HiddenStaleMap = {};
+    const closedMarks: Array<{ key: string; sid: string | null }> = [];
+    let saveCalls = 0;
+    const res = await executeRemoveStaleAction({
+      target: baseTarget,
+      hiddenStaleMap: map,
+      now: 600_000,
+      tryNativeClose: async () => ({ closed: true, focusShifted: false }),
+      onClosed: (key, s) => closedMarks.push({ key, sid: s }),
+      onSaveHiddenStale: async () => {
+        saveCalls++;
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'closed');
+    assert.deepEqual(closedMarks, [{ key: baseTarget.key, sid }]);
+    assert.equal(saveCalls, 0);
+    assert.deepEqual(map, {});
+  }
+
+  // Case B: Still blocked by Orca stale task -> degrades to persistent hiddenStaleMap & returns mode === 'hidden'
+  {
+    const map: HiddenStaleMap = {};
+    let saveCalls = 0;
+    const res = await executeRemoveStaleAction({
+      target: baseTarget,
+      hiddenStaleMap: map,
+      now: 610_000,
+      tryNativeClose: async () => ({ closed: false }),
+      onSaveHiddenStale: async () => {
+        saveCalls++;
+      },
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.mode, 'hidden');
+    assert.equal(saveCalls, 1);
+    assert.deepEqual(map[baseTarget.key], { hiddenAt: 610_000, updatedAt: 500_000 });
+    assert.deepEqual(map[`sid:${sid}`], { hiddenAt: 610_000, updatedAt: 500_000 });
+
+    // Filtered out on next snapshot build
+    const hiddenPass = applyHiddenStaleFilter([baseTarget], map);
+    assert.equal(hiddenPass.removedCount, 1);
+    assert.equal(hiddenPass.entries.length, 0);
+
+    // resetCaches clears hiddenStaleMap for 'dismissed', 'ignored', and 'all' -> entry restores immediately
+    assert.equal(shouldResetHiddenStale('dismissed'), true);
+    assert.equal(shouldResetHiddenStale('ignored'), true);
+    assert.equal(shouldResetHiddenStale('all'), true);
+    assert.equal(shouldResetHiddenStale(undefined), true);
+    for (const k of Object.keys(map)) delete map[k];
+    const restoredPass = applyHiddenStaleFilter([baseTarget], map);
+    assert.equal(restoredPass.removedCount, 0);
+    assert.equal(restoredPass.entries.length, 1);
+  }
+
+  // Case C: Active working entry refuses removal safely
+  {
+    const map: HiddenStaleMap = {};
+    const res = await executeRemoveStaleAction({
+      target: { ...baseTarget, bucket: 'working' },
+      hiddenStaleMap: map,
+      onSaveHiddenStale: async () => {},
+    });
+    assert.equal(res.ok, false);
+    assert.deepEqual(map, {});
+  }
+
+  // Case D: Source contract verifies worker wires removeStale RPC, loadHiddenStale, and resetCaches
+  const workerSrc = readFileSync(join(HERE, 'worker.ts'), 'utf8');
+  assert.match(workerSrc, /orca\.panels\.handle\('removeStale'/);
+  assert.match(workerSrc, /await loadHiddenStale\(\);/);
+  assert.match(workerSrc, /if \(shouldResetHiddenStale\(scope\)\)/);
 });
