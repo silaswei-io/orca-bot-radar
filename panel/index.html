@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.7 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.8 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -2849,7 +2849,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.7</span>
+            <span id="setCurrentVer">v2.17.8</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -4123,6 +4123,16 @@
       }
     }
 
+    function matchesBucketFor(bucketName, entry, cls) {
+      if (bucketName === 'all') return true;
+      if (bucketName === 'working') return Boolean(cls && (cls.hasActiveWork || cls.isWaitingOnly || cls.hasScheduledWait));
+      if (bucketName === 'interrupted') return Boolean(cls && cls.hasInterrupted);
+      if (bucketName === 'needs_you') return Boolean(cls && cls.hasNeedsYou);
+      if (bucketName === 'just_done') return Boolean(cls && cls.isJustDone);
+      if (bucketName === 'closable') return Boolean(cls && cls.allClosable);
+      return Boolean(entry && entry.bucket === bucketName);
+    }
+
     let hoverTreeChildrenMap = new Map();
 
     function renderTreeList(snap) {
@@ -4297,15 +4307,7 @@
         return originBot === state.parentBotFilter;
       };
 
-      const matchesBucketFilter = (entry, cls) => {
-        if (state.filterBucket === 'all') return true;
-        if (state.filterBucket === 'working') return cls.hasActiveWork || cls.isWaitingOnly || cls.hasScheduledWait;
-        if (state.filterBucket === 'interrupted') return cls.hasInterrupted;
-        if (state.filterBucket === 'needs_you') return cls.hasNeedsYou;
-        if (state.filterBucket === 'just_done') return cls.isJustDone;
-        if (state.filterBucket === 'closable') return cls.allClosable;
-        return entry.bucket === state.filterBucket;
-      };
+      const matchesBucketFilter = (entry, cls) => matchesBucketFor(state.filterBucket, entry, cls);
 
       const renderRootWorkItem = (record) => {
         const entry = record.e;
@@ -4355,13 +4357,27 @@
       const homeSearchMatched = homeRecords.filter((r) => r.queryHit);
       const subSearchMatched = subRecords.filter((r) => r.queryHit);
 
-      // Count active/waiting/scheduled-wait items per scope (search-linked so counts & indicator dots always agree)
-      const homeActiveWorking = homeSearchMatched.reduce((acc, r) => acc + r.cls.activeWorkingCount, 0);
-      const homeWaitingOnly = homeSearchMatched.filter((r) => r.cls.isWaitingOnly).length;
-      const homeSchedOnly = homeSearchMatched.filter((r) => r.cls.isScheduledWaitOnly).length;
-      const subActiveWorking = subSearchMatched.reduce((acc, r) => acc + r.cls.activeWorkingCount, 0);
-      const subWaitingOnly = subSearchMatched.filter((r) => r.cls.isWaitingOnly).length;
-      const subSchedOnly = subSearchMatched.filter((r) => r.cls.isScheduledWaitOnly).length;
+      // Count active/waiting/scheduled-wait root cards per scope (search-linked so counts & indicator dots always agree)
+      const countWorkingBreakdown = (records) => {
+        let activeWorking = 0;
+        let waitingOnly = 0;
+        let schedWait = 0;
+        for (const r of records) {
+          if (!matchesBucketFor('working', r.e, r.cls)) continue;
+          if (r.cls.hasActiveWork) activeWorking++;
+          else if (r.cls.isWaitingOnly) waitingOnly++;
+          else if (r.cls.hasScheduledWait) schedWait++;
+        }
+        return { activeWorking, waitingOnly, schedWait };
+      };
+      const homeWorkBreakdown = countWorkingBreakdown(homeSearchMatched);
+      const subWorkBreakdown = countWorkingBreakdown(subSearchMatched);
+      const homeActiveWorking = homeWorkBreakdown.activeWorking;
+      const homeWaitingOnly = homeWorkBreakdown.waitingOnly;
+      const homeSchedOnly = homeWorkBreakdown.schedWait;
+      const subActiveWorking = subWorkBreakdown.activeWorking;
+      const subWaitingOnly = subWorkBreakdown.waitingOnly;
+      const subSchedOnly = subWorkBreakdown.schedWait;
 
       // Update peer scope tabs: `主会话 <N>` | `子会话 <M>` + unselected active dot
       updateScopeTabsUi(
@@ -4397,9 +4413,10 @@
       let kpiAllRootCount = 0;
       let kpiInterruptedRootCount = 0;
       let kpiNeedsRootCount = 0;
-      let kpiActiveWorkingCount = 0;
+      let kpiWorkingRootCount = 0;
+      let kpiActiveWorkingRootCount = 0;
       let kpiWaitingOnlyRootCount = 0;
-      let kpiScheduledWaitOnlyRootCount = 0;
+      let kpiScheduledWaitRootCount = 0;
       let kpiJustDoneRootCount = 0;
       let kpiClosableRootCount = 0;
 
@@ -4408,14 +4425,17 @@
         allActiveScopeEntryByKey.set(e.key, r);
         if (!matchesParentScope(originBot)) continue;
 
-        kpiAllRootCount++;
-        if (cls.hasInterrupted) kpiInterruptedRootCount++;
-        if (cls.hasNeedsYou) kpiNeedsRootCount++;
-        kpiActiveWorkingCount += cls.activeWorkingCount;
-        if (cls.isWaitingOnly) kpiWaitingOnlyRootCount++;
-        if (cls.isScheduledWaitOnly) kpiScheduledWaitOnlyRootCount++;
-        if (cls.isJustDone) kpiJustDoneRootCount++;
-        if (cls.allClosable) kpiClosableRootCount++;
+        if (matchesBucketFor('all', e, cls)) kpiAllRootCount++;
+        if (matchesBucketFor('interrupted', e, cls)) kpiInterruptedRootCount++;
+        if (matchesBucketFor('needs_you', e, cls)) kpiNeedsRootCount++;
+        if (matchesBucketFor('working', e, cls)) {
+          kpiWorkingRootCount++;
+          if (cls.hasActiveWork) kpiActiveWorkingRootCount++;
+          else if (cls.isWaitingOnly) kpiWaitingOnlyRootCount++;
+          else if (cls.hasScheduledWait) kpiScheduledWaitRootCount++;
+        }
+        if (matchesBucketFor('just_done', e, cls)) kpiJustDoneRootCount++;
+        if (matchesBucketFor('closable', e, cls)) kpiClosableRootCount++;
 
         for (const n of cls.allNodes) {
           if (n.bucket === 'needs_you') matchedScopeNeedsEntries.push(n);
@@ -4522,10 +4542,12 @@
         batchHintText,
       });
 
-      // Sync KPI badges strictly with active scope & search query
-      const kpiWorkingDisplayCount = kpiActiveWorkingCount + kpiWaitingOnlyRootCount + kpiScheduledWaitOnlyRootCount;
-      const isWorkingWaitingOnly = kpiActiveWorkingCount === 0 && kpiWaitingOnlyRootCount > 0 && kpiScheduledWaitOnlyRootCount === 0;
-      const isWorkingSchedOnly = kpiActiveWorkingCount === 0 && kpiWaitingOnlyRootCount === 0 && kpiScheduledWaitOnlyRootCount > 0;
+      // Sync KPI badges strictly with active scope & search query (100% same-source as matchesBucketFor, per root card)
+      const kpiWorkingDisplayCount = kpiWorkingRootCount;
+      const isWorkingWaitingOnly =
+        kpiWorkingRootCount > 0 && kpiActiveWorkingRootCount === 0 && kpiWaitingOnlyRootCount === kpiWorkingRootCount;
+      const isWorkingSchedOnly =
+        kpiWorkingRootCount > 0 && kpiActiveWorkingRootCount === 0 && kpiScheduledWaitRootCount === kpiWorkingRootCount;
       $('kpiAll').textContent = String(kpiAllRootCount);
       $('kpiInterrupted').textContent = String(kpiInterruptedRootCount);
       $('kpiNeeds').textContent = String(kpiNeedsRootCount);
@@ -4559,9 +4581,9 @@
           el.classList.toggle('waiting-only', isWorkingWaitingOnly);
           el.classList.toggle('sched-only', isWorkingSchedOnly);
           const detailBits = [];
-          if (kpiActiveWorkingCount > 0) detailBits.push(`${kpiActiveWorkingCount} 个正在干活`);
+          if (kpiActiveWorkingRootCount > 0) detailBits.push(`${kpiActiveWorkingRootCount} 个正在干活`);
           if (kpiWaitingOnlyRootCount > 0) detailBits.push(`${kpiWaitingOnlyRootCount} 条等待回流`);
-          if (kpiScheduledWaitOnlyRootCount > 0) detailBits.push(`${kpiScheduledWaitOnlyRootCount} 条定时等待`);
+          if (kpiScheduledWaitRootCount > 0) detailBits.push(`${kpiScheduledWaitRootCount} 条定时等待`);
           el.title = detailBits.length > 0
             ? `当前有 ${detailBits.join('，')}的${scopeNoun}`
             : `当前进行中或定时等待的${scopeNoun}`;
@@ -4746,7 +4768,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.7';
+      const curVer = u?.currentVersion || snap?.version || '2.17.8';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };

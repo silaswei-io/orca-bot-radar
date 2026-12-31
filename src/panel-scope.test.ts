@@ -347,6 +347,7 @@ function createPanelHarness(opts: HarnessOptions = {}) {
       buildInlineDetailHtml: (entry) => buildInlineDetailHtml(entry),
       buildInlineSubtaskTreeHtml: (entry, desc) => buildInlineSubtaskTreeHtml(entry, desc),
       handleOuterCardHover: (ev) => handleOuterCardHover(ev),
+      matchesBucketFor: (bucketName, entry, cls) => matchesBucketFor(bucketName, entry, cls),
     })`,
     context
   );
@@ -401,7 +402,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.7',
+    version: '2.17.8',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -659,10 +660,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.7', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.7');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.7';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.7</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.8', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.8');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.8';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.8</);
   assert.match(
     PANEL_HTML,
     /\.toast\s*\{[^}]*position:\s*fixed;[^}]*bottom:\s*12px;[^}]*z-index:\s*90;[^}]*pointer-events:\s*none;/s
@@ -2786,4 +2787,459 @@ test('v2.17.7 Focus hardening, silent workspace_only & floating bottom toast: pi
   assert.equal(h.rpcCalls.length, 1);
   assert.equal(h.elements.get('toast')!.classList.contains('show'), true);
   assert.equal(h.elements.get('toast')!.textContent, '目标工作区已关闭');
+});
+
+function countRenderedRootCards(html: string): number {
+  const matches = html.match(/class="work-item-wrap\b/g);
+  return matches ? matches.length : 0;
+}
+
+test('v2.17.8 KPI root-card counting parity: 1 big session with 3 active working children counts as working=1 (not 4), scope tab counts root=1, subbar shows child count', async () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+
+  const homeBot1 = {
+    key: 'home:01',
+    workspaceId: 'ws-bot-01',
+    sessionId: '10000000-0000-4000-8000-000000000001',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: true,
+    hasHomeContext: true,
+    canDirectClose: false,
+    title: '主对话',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    lastMessage: '主会话运行中',
+    updatedAt: now - 10_000,
+    stateStartedAt: now - 30_000,
+  };
+
+  // 1 big sub-session root (active or waiting parent) with 3 actively working child workers
+  const bigRoot = {
+    key: 'sub:big-root',
+    workspaceId: 'ws-bot-04',
+    sessionId: '20000000-0000-4000-8000-000000000001',
+    name: 'MacMini-04-功能开发',
+    botName: 'MacMini-04-功能开发',
+    project: 'orca-bot-radar',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: '大会话协调任务',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    delegatedFrom: 'MacMini-01-招财',
+    delegatedFromSessionId: homeBot1.sessionId,
+    lastMessage: '正在协调 3 个子任务',
+    updatedAt: now - 5_000,
+    stateStartedAt: now - 60_000,
+  };
+
+  const makeChildWorker = (idx: number) => ({
+    key: `sub:big-child-${idx}`,
+    workspaceId: `repo::/tmp/wt-${idx}`,
+    sessionId: `20000000-0000-4000-8000-00000000010${idx}`,
+    name: `worker-${idx}`,
+    botName: null,
+    project: 'ca-workspace',
+    isBot: false,
+    isHome: false,
+    isDispatchedWorker: true,
+    canDirectClose: true,
+    title: `并行子任务 ${idx}`,
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    delegatedFromSessionId: bigRoot.sessionId,
+    lastMessage: `执行子任务 ${idx}`,
+    updatedAt: now - idx * 1_000,
+    stateStartedAt: now - 30_000,
+  });
+
+  const makeClosableSub = (idx: number) => ({
+    key: `sub:closable-${idx}`,
+    workspaceId: 'ws-bot-02',
+    sessionId: `20000000-0000-4000-8000-00000000020${idx}`,
+    name: 'MacMini-02-调研分析',
+    botName: 'MacMini-02-调研分析',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: `已完成子任务 ${idx}`,
+    bucket: 'closable',
+    rawState: 'done',
+    waitingOnChildren: false,
+    delegatedFrom: 'MacMini-01-招财',
+    delegatedFromSessionId: homeBot1.sessionId,
+    lastMessage: '已完成',
+    updatedAt: now - (100 + idx) * 1_000,
+  });
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [
+      homeBot1,
+      bigRoot,
+      makeChildWorker(1),
+      makeChildWorker(2),
+      makeChildWorker(3),
+      makeClosableSub(1),
+      makeClosableSub(2),
+      makeClosableSub(3),
+      makeClosableSub(4),
+      makeClosableSub(5),
+      makeClosableSub(6),
+    ],
+  });
+
+  // Top scope & KPI pills: 7 root sub-sessions = 1 working + 6 closable (NEVER 4 working!)
+  assert.equal(h.elements.get('scopeSubCount')!.textContent, '7');
+  assert.equal(h.elements.get('kpiAll')!.textContent, '7');
+  assert.equal(h.elements.get('kpiWorking')!.textContent, '1');
+  assert.equal(h.elements.get('kpiWorkingLabel')!.textContent, '进行中');
+  assert.equal(h.elements.get('kpiJustDone')!.textContent, '0');
+  assert.equal(h.elements.get('kpiClosable')!.textContent, '6');
+
+  // Scope tab tooltip uses root count (1), NOT descendant sum (4)
+  assert.match(h.elements.get('tabScopeSub')!.title, /（1 个进行中）/);
+  assert.match(h.elements.get('tabScopeHome')!.title, /（1 个进行中）/);
+
+  // Click working pill -> renders EXACTLY 1 root card with collapsed subbar displaying child counts
+  const workingBtn = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'working')!;
+  await h.clickEl(workingBtn);
+  const workingHtml = h.elements.get('treeContent')!.innerHTML;
+  assert.equal(countRenderedRootCards(workingHtml), 1);
+  assert.match(workingHtml, /data-key="sub:big-root"/);
+  assert.match(workingHtml, /等 3 个工作中/);
+  assert.match(workingHtml, /<span class="card-subbar-count">共 3 项 →<\/span>/);
+
+  // Expanding bigRoot shows 子任务链路 (3)
+  h.api.getState().expandedCardKeys.add('sub:big-root');
+  h.api.render();
+  assert.match(h.elements.get('treeContent')!.innerHTML, /子任务链路 \(3\)/);
+  h.api.getState().expandedCardKeys.delete('sub:big-root');
+
+  // Click closable pill -> renders EXACTLY 6 root cards
+  const closableBtn = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'closable')!;
+  await h.clickEl(closableBtn);
+  assert.equal(countRenderedRootCards(h.elements.get('treeContent')!.innerHTML), 6);
+
+  // Click all pill -> renders EXACTLY 7 root cards (1 active + 6 closable)
+  const allBtn = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'all')!;
+  await h.clickEl(allBtn);
+  assert.equal(countRenderedRootCards(h.elements.get('treeContent')!.innerHTML), 7);
+});
+
+test('v2.17.8 Mixed state hasScheduledWait + hasInterrupted (without activeWork): working & interrupted KPI pills strictly equal rendered root card counts', async () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+
+  // Pure unit verification of matchesBucketFor
+  assert.equal(
+    h.api.matchesBucketFor('working', { bucket: 'scheduled_wait' }, {
+      hasActiveWork: false,
+      isWaitingOnly: false,
+      hasScheduledWait: true,
+      hasInterrupted: true,
+      hasNeedsYou: false,
+      isJustDone: false,
+      allClosable: false,
+    }),
+    true
+  );
+
+  const mixedRoot = {
+    key: 'sub:mixed-sched-int',
+    workspaceId: 'ws-bot-01',
+    sessionId: '30000000-0000-4000-8000-000000000001',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: false,
+    title: '定时等待且有中断子任务的大会话',
+    bucket: 'scheduled_wait',
+    rawState: 'done',
+    waitingOnChildren: false,
+    hasActiveWait: true,
+    waitName: '等待打包完成',
+    waitUntilAt: now + 180_000,
+    updatedAt: now - 10_000,
+  };
+  const interruptedChild = {
+    key: 'sub:mixed-int-child',
+    workspaceId: 'ws-bot-04',
+    sessionId: '30000000-0000-4000-8000-000000000002',
+    name: 'MacMini-04-功能开发',
+    botName: 'MacMini-04-功能开发',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: '异常中断的子任务',
+    bucket: 'interrupted',
+    rawState: 'done',
+    interruptReason: '请求超时',
+    delegatedFromSessionId: mixedRoot.sessionId,
+    updatedAt: now - 20_000,
+  };
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [mixedRoot, interruptedChild],
+  });
+
+  // Both working (via hasScheduledWait) and interrupted (via interruptedChild) MUST count 1 root card
+  assert.equal(h.elements.get('kpiAll')!.textContent, '1');
+  assert.equal(h.elements.get('kpiWorking')!.textContent, '1');
+  assert.equal(h.elements.get('kpiWorkingLabel')!.textContent, '定时等待');
+  assert.equal(h.elements.get('kpiInterrupted')!.textContent, '1');
+
+  const workingBtn = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'working')!;
+  assert.equal(workingBtn.classList.contains('sched-only'), true);
+  assert.equal(workingBtn.classList.contains('waiting-only'), false);
+  await h.clickEl(workingBtn);
+  assert.equal(countRenderedRootCards(h.elements.get('treeContent')!.innerHTML), 1);
+  assert.match(h.elements.get('treeContent')!.innerHTML, /data-key="sub:mixed-sched-int"/);
+
+  const interruptedBtn = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'interrupted')!;
+  await h.clickEl(interruptedBtn);
+  assert.equal(countRenderedRootCards(h.elements.get('treeContent')!.innerHTML), 1);
+  assert.match(h.elements.get('treeContent')!.innerHTML, /data-key="sub:mixed-sched-int"/);
+
+  // Switch to home scope: unselected sub tab dot reflects sched wait cleanly
+  await h.clickEl(h.elements.get('tabScopeHome')!);
+  assert.equal(h.elements.get('scopeSubDot')!.className, 'scope-tab-dot sched');
+  assert.match(h.elements.get('tabScopeSub')!.title, /（1 个定时等待）/);
+});
+
+test('v2.17.8 Strict invariant across all 6 KPI buckets with nested descendants & mixed states, while batch action buttons keep exact underlying session counts', async () => {
+  const now = Date.now();
+  const h = createPanelHarness();
+
+  // Root 1: active working root + 2 active working children (root counts as 1 working)
+  const r1 = {
+    key: 'sub:r1-working',
+    workspaceId: 'ws-bot-04',
+    sessionId: '40000000-0000-4000-8000-000000000001',
+    name: 'MacMini-04-功能开发',
+    botName: 'MacMini-04-功能开发',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: '进行中大会话',
+    bucket: 'working',
+    rawState: 'working',
+    waitingOnChildren: false,
+    updatedAt: now - 1_000,
+  };
+  const r1c1 = {
+    ...r1,
+    key: 'sub:r1-c1',
+    sessionId: '40000000-0000-4000-8000-000000000101',
+    title: '进行中子任务1',
+    delegatedFromSessionId: r1.sessionId,
+  };
+  const r1c2 = {
+    ...r1,
+    key: 'sub:r1-c2',
+    sessionId: '40000000-0000-4000-8000-000000000102',
+    title: '进行中子任务2',
+    delegatedFromSessionId: r1.sessionId,
+  };
+
+  // Root 2: waiting-only parent + closable child (root counts as 1 working)
+  const r2 = {
+    key: 'sub:r2-waiting',
+    workspaceId: 'ws-bot-02',
+    sessionId: '40000000-0000-4000-8000-000000000002',
+    name: 'MacMini-02-调研分析',
+    botName: 'MacMini-02-调研分析',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: '等回流大会话',
+    bucket: 'working',
+    rawState: 'done',
+    waitingOnChildren: true,
+    updatedAt: now - 2_000,
+  };
+  const r2c1 = {
+    ...r2,
+    key: 'sub:r2-c1',
+    sessionId: '40000000-0000-4000-8000-000000000201',
+    title: '已完子任务',
+    bucket: 'closable',
+    waitingOnChildren: false,
+    delegatedFromSessionId: r2.sessionId,
+  };
+
+  // Root 3: scheduled_wait root + interrupted child (root counts as 1 working AND 1 interrupted; batch retry has 2 interrupted across root+child if both interrupted)
+  const r3 = {
+    key: 'sub:r3-mixed',
+    workspaceId: 'ws-bot-01',
+    sessionId: '40000000-0000-4000-8000-000000000003',
+    name: 'MacMini-01-招财',
+    botName: 'MacMini-01-招财',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: false,
+    title: '混合态定时等待',
+    bucket: 'scheduled_wait',
+    rawState: 'done',
+    hasActiveWait: true,
+    waitName: '等待下游',
+    updatedAt: now - 3_000,
+  };
+  const r3c1 = {
+    ...r3,
+    key: 'sub:r3-c1',
+    sessionId: '40000000-0000-4000-8000-000000000301',
+    title: '异常子任务1',
+    bucket: 'interrupted',
+    hasActiveWait: false,
+    delegatedFromSessionId: r3.sessionId,
+  };
+  const r3c2 = {
+    ...r3,
+    key: 'sub:r3-c2',
+    sessionId: '40000000-0000-4000-8000-000000000302',
+    title: '异常子任务2',
+    bucket: 'interrupted',
+    hasActiveWait: false,
+    delegatedFromSessionId: r3.sessionId,
+  };
+
+  // Root 4: needs_you root + needs_you child (root counts as 1 needs_you)
+  const r4 = {
+    key: 'sub:r4-needs',
+    workspaceId: 'ws-bot-05',
+    sessionId: '40000000-0000-4000-8000-000000000004',
+    name: 'MacMini-05-测试',
+    botName: 'MacMini-05-测试',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: '待确认大会话',
+    bucket: 'needs_you',
+    rawState: 'needs_you',
+    updatedAt: now - 4_000,
+  };
+  const r4c1 = {
+    ...r4,
+    key: 'sub:r4-c1',
+    sessionId: '40000000-0000-4000-8000-000000000401',
+    title: '待确认子任务',
+    delegatedFromSessionId: r4.sessionId,
+  };
+
+  // Root 5: just_done root + just_done child (root counts as 1 just_done)
+  const r5 = {
+    key: 'sub:r5-done',
+    workspaceId: 'ws-bot-03',
+    sessionId: '40000000-0000-4000-8000-000000000005',
+    name: 'MacMini-03-设计',
+    botName: 'MacMini-03-设计',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: '新完成大会话',
+    bucket: 'just_done',
+    rawState: 'done',
+    justCompletedAt: now - 5_000,
+    updatedAt: now - 5_000,
+  };
+  const r5c1 = {
+    ...r5,
+    key: 'sub:r5-c1',
+    sessionId: '40000000-0000-4000-8000-000000000501',
+    title: '新完成子任务',
+    delegatedFromSessionId: r5.sessionId,
+  };
+
+  // Root 6: closable root + 2 closable children (root counts as 1 closable; batch close counts all 3 closable + r2c1 = 4 underlying sessions)
+  const r6 = {
+    key: 'sub:r6-closable',
+    workspaceId: 'ws-bot-06',
+    sessionId: '40000000-0000-4000-8000-000000000006',
+    name: 'MacMini-06-文案策划',
+    botName: 'MacMini-06-文案策划',
+    project: 'Bots',
+    isBot: true,
+    isHome: false,
+    canDirectClose: true,
+    title: '可关闭整组大会话',
+    bucket: 'closable',
+    rawState: 'done',
+    updatedAt: now - 6_000,
+  };
+  const r6c1 = {
+    ...r6,
+    key: 'sub:r6-c1',
+    sessionId: '40000000-0000-4000-8000-000000000601',
+    title: '可关闭子任务1',
+    delegatedFromSessionId: r6.sessionId,
+  };
+  const r6c2 = {
+    ...r6,
+    key: 'sub:r6-c2',
+    sessionId: '40000000-0000-4000-8000-000000000602',
+    title: '可关闭子任务2',
+    delegatedFromSessionId: r6.sessionId,
+  };
+
+  h.setSnapshot({
+    ...makeSampleSnapshot(),
+    updatedAt: now,
+    entries: [r1, r1c1, r1c2, r2, r2c1, r3, r3c1, r3c2, r4, r4c1, r5, r5c1, r6, r6c1, r6c2],
+  });
+
+  // Verify exact expected root KPI numbers
+  const expectedByBucket: Array<{ filter: string; kpiId: string; expected: number }> = [
+    { filter: 'all', kpiId: 'kpiAll', expected: 6 },
+    { filter: 'interrupted', kpiId: 'kpiInterrupted', expected: 1 },
+    { filter: 'needs_you', kpiId: 'kpiNeeds', expected: 1 },
+    { filter: 'working', kpiId: 'kpiWorking', expected: 3 }, // r1 (active) + r2 (waiting-only) + r3 (scheduled_wait)
+    { filter: 'just_done', kpiId: 'kpiJustDone', expected: 1 },
+    { filter: 'closable', kpiId: 'kpiClosable', expected: 1 },
+  ];
+
+  // Mixed working state (1 active + 1 waiting + 1 sched) -> label stays 进行中 with neither waiting-only nor sched-only
+  assert.equal(h.elements.get('kpiWorkingLabel')!.textContent, '进行中');
+  const workingPill = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'working')!;
+  assert.equal(workingPill.classList.contains('waiting-only'), false);
+  assert.equal(workingPill.classList.contains('sched-only'), false);
+  assert.match(workingPill.title, /1 个正在干活，1 条等待回流，1 条定时等待/);
+
+  // Hard invariant: for EVERY bucket, badge count === rendered top-level root card count
+  for (const { filter, kpiId, expected } of expectedByBucket) {
+    assert.equal(h.elements.get(kpiId)!.textContent, String(expected), `KPI ${kpiId} must equal ${expected}`);
+    const btn = h.kpiButtons.find((b) => b.getAttribute('data-filter') === filter)!;
+    await h.clickEl(btn);
+    const renderedCount = countRenderedRootCards(h.elements.get('treeContent')!.innerHTML);
+    assert.equal(renderedCount, expected, `Bucket "${filter}" rendered cards (${renderedCount}) MUST strictly equal KPI count (${expected})`);
+  }
+
+  // Batch action buttons still operate on exact underlying actionable sessions (NOT root-collapsed counts)
+  // On 'closable' (currently active): r2c1 + r6 + r6c1 + r6c2 = 4 underlying closable side sessions
+  assert.equal(h.elements.get('btnBatchClose')!.textContent, '批量关闭 (4)');
+
+  // On 'interrupted': r3c1 + r3c2 = 2 underlying interrupted sessions
+  const intBtn = h.kpiButtons.find((b) => b.getAttribute('data-filter') === 'interrupted')!;
+  await h.clickEl(intBtn);
+  assert.equal(h.elements.get('btnBatchRetry')!.textContent, '批量重试 (2)');
 });
