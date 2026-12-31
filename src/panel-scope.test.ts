@@ -399,7 +399,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.17.2',
+    version: '2.17.3',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,10 +657,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.2', () => {
-  assert.equal(MANIFEST_JSON.version, '2.17.2');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.2';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.2</);
+test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.17.3', () => {
+  assert.equal(MANIFEST_JSON.version, '2.17.3');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.3';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.3</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
   // Narrow sidebar hoverCard popup & dead hover-popover code must be 100% removed
   assert.doesNotMatch(
@@ -2517,4 +2517,20 @@ test('v2.17.1 Inline detail deduplication: single in-place expanded .item-msg, s
   await h.clickEl(expandedMsgEl);
   assert.equal(h.rpcCalls.length, 1, 'empty selection MUST allow normal click-to-jump');
   assert.equal(h.rpcCalls[0].method, 'focus');
+});
+
+test('v2.17.3 Zero-gutter hidden scrollbars & non-clipped inline subtask expansion: zero scrollbar width squeeze and no nested subtask scrollbar', () => {
+  // Global and container scrollbars MUST never reserve layout width (zero scrollbar-width: thin / 4px webkit-scrollbar)
+  assert.doesNotMatch(PANEL_HTML, /scrollbar-width:\s*thin\b/);
+  assert.doesNotMatch(PANEL_HTML, /::-webkit-scrollbar\s*\{[^}]*width:\s*[1-9]/s);
+  assert.match(PANEL_HTML, /\*\s*\{[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s);
+  assert.match(PANEL_HTML, /\*::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s);
+  assert.match(PANEL_HTML, /\.list-shell\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s);
+  assert.match(PANEL_HTML, /\.side-inspector\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s);
+  assert.match(PANEL_HTML, /\.settings-shell\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s);
+  assert.match(PANEL_HTML, /\.hover-tree-list\s*\{[^}]*overflow-y:\s*auto;[^}]*scrollbar-width:\s*none;[^}]*-ms-overflow-style:\s*none;/s);
+  assert.match(PANEL_HTML, /\.list-shell::-webkit-scrollbar,\s*\.side-inspector::-webkit-scrollbar,\s*\.settings-shell::-webkit-scrollbar,\s*\.hover-tree-list::-webkit-scrollbar\s*\{[^}]*display:\s*none;[^}]*width:\s*0;[^}]*height:\s*0;/s);
+
+  // In-card inline subtask tree MUST expand naturally without local max-height scrolling or nested scrollbar clipping
+  assert.match(PANEL_HTML, /\.card-inline-subtasks\s+\.hover-tree-list\s*\{[^}]*max-height:\s*none;[^}]*overflow-y:\s*visible;/s);
 });

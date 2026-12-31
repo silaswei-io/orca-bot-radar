@@ -6,7 +6,7 @@
   <title>Bot 工作台</title>
   <style>
     /*
-     * Bot 工作台 v2.17.2 — Pure-White Tactile Visual Card System
+     * Bot 工作台 v2.17.3 — Pure-White Tactile Visual Card System
      * Fuses impeccable (Operate clarity), apple-design (fluid micro-interactions & optical rhythm),
      * and cn-app-theme-design (pure translucent chassis + recessed wells + tactile keycaps + zero hard-box nesting).
      */
@@ -303,16 +303,14 @@
 
     * { box-sizing: border-box; }
     * {
-      scrollbar-width: thin;
-      scrollbar-color: color-mix(in srgb, var(--fg) 18%, transparent) transparent;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
     }
-    *::-webkit-scrollbar { width: 4px; height: 4px; }
-    *::-webkit-scrollbar-track { background: transparent; }
-    *::-webkit-scrollbar-thumb {
-      background: color-mix(in srgb, var(--fg) 18%, transparent);
-      border-radius: 999px;
+    *::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
     }
-    *::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--fg) 32%, transparent); }
 
     html, body {
       margin: 0;
@@ -485,6 +483,16 @@
       padding: 2px 3px 10px;
       overflow-y: auto;
       overflow-x: hidden;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .list-shell::-webkit-scrollbar,
+    .side-inspector::-webkit-scrollbar,
+    .settings-shell::-webkit-scrollbar,
+    .hover-tree-list::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
     }
 
     .side-inspector {
@@ -498,6 +506,8 @@
       align-self: flex-start;
       overflow-y: auto;
       overflow-x: hidden;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
       background: var(--surface);
       border: none;
       border-radius: var(--r-lg);
@@ -1611,7 +1621,8 @@
       gap: 5px;
     }
     .card-inline-subtasks .hover-tree-list {
-      max-height: 220px;
+      max-height: none;
+      overflow-y: visible;
       gap: 5px;
     }
     .card-inline-subtasks .hover-tree-title {
@@ -1770,6 +1781,8 @@
       gap: 5px;
       max-height: 220px;
       overflow-y: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
       padding: 0;
     }
     .hover-tree-node {
@@ -1963,6 +1976,8 @@
       flex: 1;
       min-height: 0;
       overflow-y: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
       flex-direction: column;
       gap: 9px;
       padding: 2px 3px 8px;
@@ -2678,7 +2693,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.17.2</span>
+            <span id="setCurrentVer">v2.17.3</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -4508,7 +4523,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.17.2';
+      const curVer = u?.currentVersion || snap?.version || '2.17.3';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
