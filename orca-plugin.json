@@ -2,13 +2,34 @@
   "manifestVersion": 2,
   "id": "bot-radar",
   "name": "Bot 工作台",
-  "version": "2.17.13",
-  "description": "跨平台（macOS/Windows/Linux）Orca 多 Bot 任务层级管理、上下文占用监测、新完成提醒与异常重试工作台。",
+  "version": "2.17.14",
+  "description": "跨平台 Orca 多 Bot 任务工作台：主/子会话分离与互斥状态分段、父子层级 M/N 进度聚合、250k 上下文红线与 Token 缓存命中监测、定时等待倒计时、异常一键重试与安全批量清理。",
   "author": {
     "name": "silaswei"
   },
   "license": "MIT",
   "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "Bot 工作台（Bot Radar）16:10 商店封面：多 Bot 层级雷达、250k 上下文红线监测、定时等待倒计时与 6 格 Token 缓存命中图卡"
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-light.png",
+      "alt": "Bot 工作台浅色模式主览：子会话与主会话双视图分离、互斥状态分段、M/N 进行中子任务条与 250k 上下文红线",
+      "caption": "主/子会话分离 · 互斥状态分段 · M/N 进行中进度与青绿定时等待"
+    },
+    {
+      "path": "assets/screenshot-detail.png",
+      "alt": "Bot 工作台展开态完整详情：6 格耗时与 Token 缓存命中图卡、平铺子任务链路、定时等待预计触发倒计时与吸底操作栏",
+      "caption": "原地展开详情 · 6 格 Token 与缓存命中 · 平铺子任务链路与定时触发倒计时"
+    },
+    {
+      "path": "assets/screenshot-dark-wide.png",
+      "alt": "Bot 工作台暗黑模式宽屏双栏协同视图：左侧任务列表与右侧详情面板实时同步联动",
+      "caption": "暗黑模式 · 宽屏 Master-Detail 双栏协同与右侧详情固定"
+    }
+  ],
   "execution": "trusted-worker",
   "pluginApi": 1,
   "engines": {
