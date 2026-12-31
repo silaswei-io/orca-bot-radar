@@ -1549,9 +1549,21 @@
       transform: translateY(3px);
     }
     .hover-card.show { opacity: 1; transform: translateY(0); pointer-events: auto; }
-    .hover-card.show[data-hover-part="metrics"],
-    .hover-card.show[data-hover-part="text"]:not([data-scrollable="1"]) {
-      pointer-events: none;
+    /* Browse popovers (metrics / text): stay open on hover with selectable text & calm cursor (zero false-click chrome) */
+    .hover-card[data-hover-part="metrics"],
+    .hover-card[data-hover-part="text"] {
+      cursor: default;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+    .hover-card[data-hover-part="metrics"] .detail-stat-val,
+    .hover-card[data-hover-part="metrics"] .detail-stat-sub,
+    .hover-card[data-hover-part="metrics"] .detail-timing-line,
+    .hover-card[data-hover-part="metrics"] .detail-foot,
+    .hover-card[data-hover-part="text"] .detail-fulltext-title,
+    .hover-card[data-hover-part="text"] .detail-fulltext-body,
+    .hover-card[data-hover-part="text"] .detail-fulltext-prompt {
+      cursor: text;
     }
     .hover-card-beak {
       position: absolute;
@@ -2625,7 +2637,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.8</span>
+            <span id="setCurrentVer">v2.16.9</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -4533,7 +4545,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.8';
+      const curVer = u?.currentVersion || snap?.version || '2.16.9';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5290,11 +5302,9 @@
       if (typeof hoverCardEl.removeAttribute === 'function') {
         hoverCardEl.removeAttribute('data-placement');
         hoverCardEl.removeAttribute('data-hover-part');
-        hoverCardEl.removeAttribute('data-scrollable');
       } else {
         hoverCardEl.setAttribute('data-placement', '');
         hoverCardEl.setAttribute('data-hover-part', '');
-        hoverCardEl.setAttribute('data-scrollable', '');
       }
     }
 
@@ -5409,7 +5419,6 @@
         hoverCardEl.style.maxHeight = `${maxH}px`;
         hoverCardEl.style.top = `${topPx}px`;
         hoverCardEl.style.bottom = 'auto';
-        hoverCardEl.setAttribute('data-scrollable', naturalH > maxH + 1 ? '1' : '0');
       } else {
         let bottomEdge = Math.ceil(anchorRect.top - gap);
         const prevRect = findAdjacentCardRect(cardEl, 'above');
@@ -5421,7 +5430,6 @@
         hoverCardEl.style.maxHeight = `${maxH}px`;
         hoverCardEl.style.top = 'auto';
         hoverCardEl.style.bottom = `${Math.ceil(vh - bottomEdge)}px`;
-        hoverCardEl.setAttribute('data-scrollable', naturalH > maxH + 1 ? '1' : '0');
       }
       return true;
     }

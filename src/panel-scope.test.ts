@@ -399,7 +399,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.8',
+    version: '2.16.9',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,10 +657,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.8', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.8');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.8';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.8</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.9', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.9');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.9';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.9</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -1768,7 +1768,7 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
   assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
 });
 
-test('Hover Popover v2.16.8 component-scoped split contract & 500ms anti-regression guard: cancels whole-card hover, enforces 500ms open delay & 220/180ms hide debounce, triggers 4 lightweight part popovers with trigger-aligned SVG beak, zero native title collisions', () => {
+test('Hover Popover v2.16.9 component-scoped split contract & 500ms anti-regression guard: all 4 popovers stay open on hover (pointer-events: auto), browse vs action feedback, 500ms open & 220/180ms hide debounce, trigger-aligned SVG beak, zero native title collisions', () => {
   // 0. Hover delay anti-regression constants (500ms open, 220ms list leave, 180ms card leave — NEVER shorten or 0ms-switch!)
   assert.match(PANEL_HTML, /const HOVER_OPEN_DELAY_MS = 500;/);
   assert.match(PANEL_HTML, /const HOVER_HIDE_LIST_LEAVE_MS = 220;/);
@@ -1787,7 +1787,11 @@ test('Hover Popover v2.16.8 component-scoped split contract & 500ms anti-regress
   assert.match(PANEL_HTML, /\.hover-card-beak\s*\{[^}]*left:\s*var\(--beak-left,\s*50%\);[^}]*top:\s*-7px;/s);
   assert.match(PANEL_HTML, /\.hover-card\[data-placement="above"\]\s+\.hover-card-beak\s*\{[^}]*bottom:\s*-7px;[^}]*scaleY\(-1\);/s);
   assert.match(PANEL_HTML, /\.detail-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/s);
-  assert.match(PANEL_HTML, /\.hover-card\.show\[data-hover-part="metrics"\],\s*\.hover-card\.show\[data-hover-part="text"\]:not\(\[data-scrollable="1"\]\)\s*\{\s*pointer-events:\s*none;\s*\}/s);
+  // All 4 split popovers stay interactive/open on hover (pointer-events: auto, NEVER pointer-events: none run-away!); browse popovers support text selection
+  assert.match(PANEL_HTML, /\.hover-card\.show\s*\{[^}]*pointer-events:\s*auto;/s);
+  assert.doesNotMatch(PANEL_HTML, /\.hover-card\.show\[data-hover-part="metrics"\]/);
+  assert.doesNotMatch(PANEL_HTML, /\.hover-card\.show\[data-hover-part="text"\]/);
+  assert.match(PANEL_HTML, /\.hover-card\[data-hover-part="metrics"\],\s*\.hover-card\[data-hover-part="text"\]\s*\{[^}]*user-select:\s*text;/s);
   assert.doesNotMatch(PANEL_HTML, /\.hover-card-header|\.hover-card\s+\.detail-stats-primary/);
 
   // 3. Build rich snapshot with all 4 triggerable component types + regular non-detail status card
@@ -1994,6 +1998,19 @@ test('Hover Popover v2.16.8 component-scoped split contract & 500ms anti-regress
   assert.match(hoverEl.innerHTML, />90%<\/span>/);
   assert.doesNotMatch(hoverEl.innerHTML, /hover-tree|detail-head|<filter|<mask/);
 
+  // (b2) Moving pointer into metrics popover MUST keep it open (never vanish on hover!), and leaving hides after 180ms
+  h.api.handleOuterCardHover({ target: cardEl, clientX: 250, clientY: 145 }); // stepped across card padding -> scheduled hide
+  hoverEl.dispatchEvent('mouseenter', {});
+  h.flushTimers();
+  assert.equal(hoverEl.classList.contains('show'), true, 'moving pointer into metrics popover MUST keep it open');
+  assert.equal(hoverEl.getAttribute('data-hover-part'), 'metrics');
+  hoverEl.dispatchEvent('mouseleave', {});
+  assert.ok(
+    Array.from(h.pendingTimers.values()).some((t) => t.ms === 180),
+    'leaving metrics popover MUST schedule 180ms hide debounce'
+  );
+  h.pendingTimers.clear();
+
   // (c) Moving from metrics -> subtasks on same card (or across cards) MUST NOT 0ms-flash; enforces 500ms delay before switching!
   const subbarEl = new MockElement('', 'BUTTON', 'card-subbar', { 'data-hover-part': 'subtasks' });
   subbarEl.parent = cardEl;
@@ -2086,6 +2103,16 @@ test('Hover Popover v2.16.8 component-scoped split contract & 500ms anti-regress
   assert.match(hoverEl.innerHTML, /class="detail-fulltext-title"[^>]*>超长任务标题用于验证截断后才弹出完整全文轻量悬浮窗<\/div>/);
   assert.match(hoverEl.innerHTML, /class="detail-fulltext-body"[^>]*>正在执行多组件分体悬浮窗改造并同步回归测试<\/div>/);
   assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|hover-tree/);
+
+  // Moving pointer into fulltext popover MUST keep it open for reading/copying
+  h.api.handleOuterCardHover({ target: cardEl, clientX: 80, clientY: 112 });
+  hoverEl.dispatchEvent('mouseenter', {});
+  h.flushTimers();
+  assert.equal(hoverEl.classList.contains('show'), true, 'moving pointer into fulltext popover MUST keep it open');
+  assert.equal(hoverEl.getAttribute('data-hover-part'), 'text');
+  hoverEl.dispatchEvent('mouseleave', {});
+  h.flushTimers();
+  assert.equal(hoverEl.classList.contains('show'), false);
 
   h.api.hideHoverCard();
   assert.equal(hoverEl.classList.contains('show'), false);
