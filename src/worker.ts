@@ -4165,13 +4165,13 @@ export default function activate(orca: OrcaWorkerApi) {
         : '';
     const waitTip = waiting > 0 ? ` | 等待回流: ${waiting}` : '';
     const schedTip = scheduledWait > 0 ? ` | 定时等待: ${scheduledWait}` : '';
-    const tooltip = `Bot 工作台 — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip}${schedTip} | 未读完成: ${justCompleted} | 可清理: ${closable}${ctxTip}（点击刷新）`;
+    const tooltip = `Bot Radar — 异常: ${interrupted} | 待确认: ${needsYou} | 工作中: ${working}${waitTip}${schedTip} | 未读完成: ${justCompleted} | 可清理: ${closable}${ctxTip}（点击刷新）`;
     const sbKey = `${text}|${tooltip}`;
     if (sbKey === lastStatusBarKey) return;
     lastStatusBarKey = sbKey;
     await orca.host.call('statusBar.update', {
       id: 'bot-radar-status',
-      icon: 'bot',
+      icon: 'activity',
       text,
       tone: 'neutral',
       tooltip,
@@ -6704,7 +6704,7 @@ export default function activate(orca: OrcaWorkerApi) {
     if (closed) {
       markRecentlyClosed(target.key, target.sessionId);
     }
-    // Always verify/keep Bot 工作台 panel open after ANY close (Orca can collapse the right sidebar when an active tab closes!)
+    // Always verify/keep Bot Radar panel open after ANY close (Orca can collapse the right sidebar when an active tab closes!)
     await ensurePanelVisibleAfterAction(context?.panel?.id || null, touchedGui || focusShifted);
 
     const snap = await refreshNow(true);
@@ -7029,7 +7029,7 @@ export default function activate(orca: OrcaWorkerApi) {
       batchRunning = false;
       batchCancelRequested = false;
       orca.panels.post('batchProgress', { running: false, current: 0, total: 0, title: '' });
-      // Always restore & verify Bot 工作台 panel stays open after batch close completes!
+      // Always restore & verify Bot Radar panel stays open after batch close completes!
       await ensurePanelVisibleAfterAction(callerPanelId || null, touchedGui || focusShifted);
       const snap = await refreshNow(true);
       orca.panels.post('batchDone', {

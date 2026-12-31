@@ -1,12 +1,12 @@
-# Bot 工作台 (`orca-bot-radar`)
+# Bot Radar (`orca-bot-radar`)
 
 <p align="center">
-  <img src="assets/cover.png" alt="Bot 工作台（Bot Radar）封面" width="100%" />
+  <img src="assets/cover.png" alt="Bot Radar 封面" width="100%" />
 </p>
 
-跨平台（macOS / Windows / Linux）Orca 多 Bot 任务协同工作台插件：提供主/子会话分离视图、父子任务层级聚合、250k 上下文红线与 Token 缓存命中监测、定时等待精确倒计时，以及一键异常重试与安全批量清理。
+**Bot Radar** 是一款跨平台（macOS / Windows / Linux）Orca 多 Bot 实时任务雷达插件：提供主/子会话分离视图、父子任务层级 M/N 聚合、250k 上下文红线与 6 格 Token 缓存命中监测、定时等待精确倒计时，以及一键异常重试与安全批量清理。
 
-Cross-platform (macOS / Windows / Linux) Orca multi-Bot task radar plugin featuring Home/Sub scope separation, parent-child subtask aggregation, 250k context redline & Token cache monitoring, scheduled wait countdowns, one-click interrupted retries, and safe batch cleanup.
+**Bot Radar** is a cross-platform (macOS / Windows / Linux) multi-Bot task radar plugin for Orca, featuring Home/Sub scope separation, parent-child M/N subtask aggregation, 250k context redline & 6-tile Token cache monitoring, scheduled wait countdowns, one-click interrupted retries, and safe batch cleanup.
 
 ---
 

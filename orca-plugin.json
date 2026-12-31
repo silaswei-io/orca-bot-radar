@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
   "id": "bot-radar",
-  "name": "Bot 工作台",
+  "name": "Bot Radar",
   "version": "2.17.14",
-  "description": "跨平台 Orca 多 Bot 任务工作台：主/子会话分离与互斥状态分段、父子层级 M/N 进度聚合、250k 上下文红线与 Token 缓存命中监测、定时等待倒计时、异常一键重试与安全批量清理。",
+  "description": "Bot Radar：跨平台 Orca 多 Bot 实时任务雷达——主/子会话分离与互斥状态分段、父子层级 M/N 进度聚合、250k 上下文红线与 6 格 Token 缓存命中监测、定时等待倒计时、异常一键重试与安全批量清理。",
   "author": {
     "name": "silaswei"
   },
@@ -11,23 +11,23 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "Bot 工作台（Bot Radar）16:10 商店封面：多 Bot 层级雷达、250k 上下文红线监测、定时等待倒计时与 6 格 Token 缓存命中图卡"
+    "alt": "Bot Radar 16:10 商店封面：原生实机极简质感，展示多 Bot 主/子会话分离、M/N 进行中进度条、青绿定时等待与展开态 6 格 Token 缓存命中图卡"
   },
   "screenshots": [
     {
       "path": "assets/screenshot-light.png",
-      "alt": "Bot 工作台浅色模式主览：子会话与主会话双视图分离、互斥状态分段、M/N 进行中子任务条与 250k 上下文红线",
-      "caption": "主/子会话分离 · 互斥状态分段 · M/N 进行中进度与青绿定时等待"
+      "alt": "Bot Radar 浅色实机界面全景：主/子会话分离、互斥状态分段、等待回流与 M/N 进行中子任务条、青绿定时等待倒计时与 250k 上下文红线",
+      "caption": "原生浅色实机主览 · 主/子会话分离 · 等待回流 M/N 进度与青绿定时等待"
     },
     {
       "path": "assets/screenshot-detail.png",
-      "alt": "Bot 工作台展开态完整详情：6 格耗时与 Token 缓存命中图卡、平铺子任务链路、定时等待预计触发倒计时与吸底操作栏",
-      "caption": "原地展开详情 · 6 格 Token 与缓存命中 · 平铺子任务链路与定时触发倒计时"
+      "alt": "Bot Radar 实机展开态与状态治理视图：6 格耗时与 Token 缓存命中图卡、平铺子任务链路、吸底操作栏与定时等待预计触发倒计时",
+      "caption": "实机原地展开详情 · 6 格 Token 与缓存命中 · 平铺链路与定时触发倒计时"
     },
     {
       "path": "assets/screenshot-dark-wide.png",
-      "alt": "Bot 工作台暗黑模式宽屏双栏协同视图：左侧任务列表与右侧详情面板实时同步联动",
-      "caption": "暗黑模式 · 宽屏 Master-Detail 双栏协同与右侧详情固定"
+      "alt": "Bot Radar 暗黑模式宽屏 Master-Detail 双栏实机界面：左侧多状态会话列表与右侧实时同步详情面板",
+      "caption": "暗黑模式宽屏双栏 · Master-Detail 实时联动与右侧详情固定"
     }
   ],
   "execution": "trusted-worker",
@@ -48,8 +48,10 @@
     "panels": [
       {
         "id": "radar",
-        "title": "Bot 工作台",
-        "icon": "bot",
+        "title": "Bot Radar",
+        "icon": {
+          "path": "M20.86 13.56A9 9 0 1 1 14.48 3.35M16.72 12.84A4.8 4.8 0 1 1 13.34 7.39M12 12L18.36 5.64M12.9 12A0.9 0.9 0 1 0 11.1 12A0.9 0.9 0 1 0 12.9 12M19.9 9.4A0.8 0.8 0 1 0 18.3 9.4A0.8 0.8 0 1 0 19.9 9.4"
+        },
         "entry": "panel/index.html",
         "ui": "html",
         "whenHidden": "keep"
@@ -59,9 +61,9 @@
       {
         "id": "bot-radar-status",
         "text": "扫描中...",
-        "icon": "bot",
+        "icon": "activity",
         "tone": "neutral",
-        "tooltip": "Bot 工作台：点击立即刷新状态",
+        "tooltip": "Bot Radar：点击立即刷新状态",
         "command": "botRadar.refresh"
       }
     ],
@@ -74,22 +76,22 @@
     "commands": [
       {
         "id": "botRadar.refresh",
-        "title": "Bot 工作台: 立即刷新全部 Bot 与任务",
+        "title": "Bot Radar: 立即刷新全部 Bot 与任务",
         "when": "global"
       },
       {
         "id": "botRadar.focusNextNeedsYou",
-        "title": "Bot 工作台: 跳转到下一个待确认对话",
+        "title": "Bot Radar: 跳转到下一个待确认对话",
         "when": "global"
       },
       {
         "id": "botRadar.toggleNotify",
-        "title": "Bot 工作台: 开关桌面通知",
+        "title": "Bot Radar: 开关桌面通知",
         "when": "global"
       },
       {
         "id": "botRadar.clearRead",
-        "title": "Bot 工作台: 归档全部已完成对话",
+        "title": "Bot Radar: 归档全部已完成对话",
         "when": "global"
       }
     ],

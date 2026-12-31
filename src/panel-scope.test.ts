@@ -670,8 +670,15 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
 }
 
 test('HTML/CSS layout contract: no homeDock, no narrow hoverCard popover, peer scope tabs ordered home->sub left of sort, narrow guards, floating bottom toast, version 2.17.14', () => {
+  assert.equal(MANIFEST_JSON.id, 'bot-radar');
+  assert.equal(MANIFEST_JSON.name, 'Bot Radar');
+  assert.equal(MANIFEST_JSON.contributes.panels[0].title, 'Bot Radar');
+  assert.equal(typeof MANIFEST_JSON.contributes.panels[0].icon?.path, 'string');
+  assert.match(MANIFEST_JSON.contributes.panels[0].icon.path, /^M/);
+  assert.equal(MANIFEST_JSON.contributes.statusBarItems[0].icon, 'activity');
   assert.equal(MANIFEST_JSON.version, '2.17.14');
   assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.17\.14';/);
+  assert.match(PANEL_HTML, /<title>Bot Radar<\/title>/);
   assert.match(PANEL_HTML, /id="setCurrentVer">v2\.17\.14</);
   assert.match(
     PANEL_HTML,
@@ -1575,7 +1582,7 @@ test('v2.17.11 Stale Task UI: stale_task_blocked shows 残留任务阻断 + conc
     isHome: false,
     canDirectClose: false,
     closeStrategy: 'stale_task_blocked',
-    title: 'Bot 工作台新增 AGY Token 用量统计模块',
+    title: 'Bot Radar 新增 AGY Token 用量统计模块',
     bucket: 'stale_task_blocked',
     rawState: 'done',
     waitingOnChildren: false,
@@ -1812,7 +1819,7 @@ test('v2.17.5 Unified card architecture: pure read-only status-chip, Zero-Shift 
     isHome: true,
     hasHomeContext: true,
     canDirectClose: false,
-    title: 'Bot 工作台取消 Hover 弹窗改原地展开',
+    title: 'Bot Radar 取消 Hover 弹窗改原地展开',
     bucket: 'working',
     rawState: 'working',
     waitingOnChildren: false,
@@ -2068,7 +2075,7 @@ test('v2.17.5 Unified card architecture: pure read-only status-chip, Zero-Shift 
   // - Collapsed outer card subbar is ALWAYS a direct focus button (NEVER toggleCard, zero downward caret):
   //   multi shows M/N 进行中 →, single shows 直达 →, both carry data-dispatched
   assert.match(treeHtml, /<div class="item-eyebrow">[\s\S]*<span class="meta-seg actor">01-招财💰<\/span><span class="eyebrow-sep" aria-hidden="true">·<\/span><span class="eyebrow-ctx ctx-num high">174k<\/span>[\s\S]*<span class="status-chip working active-working"><span class="dot live"><\/span>工作中<\/span>[\s\S]*<button type="button" class="card-expand-btn" data-action="toggleCard" data-key="home:parent-multi" aria-expanded="false" aria-label="展开卡片详情"><svg class="expand-chevron"/);
-  assert.match(treeHtml, /<div class="item-title">Bot 工作台取消 Hover 弹窗改原地展开<\/div>/);
+  assert.match(treeHtml, /<div class="item-title">Bot Radar 取消 Hover 弹窗改原地展开<\/div>/);
   assert.match(treeHtml, /<span class="meta-seg actor">05-测试<\/span>\s*<\/div>\s*<div class="item-eyebrow-right">\s*<span class="status-chip home_idle">/);
   assert.doesNotMatch(treeHtml, /item-meta-row|detail-toggle-btn|is-toggleable|role="button"|subbar-caret|card-subbar-main|card-subbar-jump/);
   assert.match(treeHtml, /class="card-subbar live" data-subbar-mode="multi" data-action="focus" data-key="sub:child-1"[^>]*data-dispatched="0"[^>]*>(?:(?!<\/button>)[\s\S])*<span class="card-subbar-count is-live">1\/2 进行中 →<\/span><\/span><\/button>/);
