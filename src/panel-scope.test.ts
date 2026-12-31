@@ -399,7 +399,7 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   const subWaitingOnly = overrides?.subWaitingOnly ?? false;
 
   return {
-    version: '2.16.7',
+    version: '2.16.8',
     updatedAt: now,
     platform: 'darwin',
     cliAvailable: true,
@@ -657,10 +657,10 @@ function makeSampleSnapshot(overrides?: Partial<{ homeWorking: boolean; homeWait
   };
 }
 
-test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.7', () => {
-  assert.equal(MANIFEST_JSON.version, '2.16.7');
-  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.7';/);
-  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.7</);
+test('HTML/CSS layout contract: no homeDock, peer scope tabs ordered home->sub left of sort, narrow guards, version 2.16.8', () => {
+  assert.equal(MANIFEST_JSON.version, '2.16.8');
+  assert.match(WORKER_TS, /const PLUGIN_VERSION = '2\.16\.8';/);
+  assert.match(PANEL_HTML, /id="setCurrentVer">v2\.16\.8</);
   assert.doesNotMatch(PANEL_HTML, /id="homeDock"|\.home-dock\s*\{|\.home-tile\s*\{/);
 
   const homeTabIdx = PANEL_HTML.indexOf('id="tabScopeHome"');
@@ -1768,7 +1768,11 @@ test('Structured Automations UI: active one-shot Wait enters 进行中 as 定时
   assert.match(recurDetailHtml, /FREQ=HOURLY;BYMINUTE=0/);
 });
 
-test('Hover Popover v2.16.7 component-scoped split contract: cancels whole-card hover, triggers 4 lightweight part popovers with trigger-aligned SVG beak, zero native title collisions, seamless switch', () => {
+test('Hover Popover v2.16.8 component-scoped split contract & 500ms anti-regression guard: cancels whole-card hover, enforces 500ms open delay & 220/180ms hide debounce, triggers 4 lightweight part popovers with trigger-aligned SVG beak, zero native title collisions', () => {
+  // 0. Hover delay anti-regression constants (500ms open, 220ms list leave, 180ms card leave — NEVER shorten or 0ms-switch!)
+  assert.match(PANEL_HTML, /const HOVER_OPEN_DELAY_MS = 500;/);
+  assert.match(PANEL_HTML, /const HOVER_HIDE_LIST_LEAVE_MS = 220;/);
+  assert.match(PANEL_HTML, /const HOVER_HIDE_CARD_LEAVE_MS = 180;/);
   // 1. Dedicated elevated floating shadow & seamless beak stroke tokens in BOTH light & dark themes
   assert.match(PANEL_HTML, /--popover-beak-stroke:\s*rgba\(15,\s*23,\s*42,\s*0\.14\);/);
   assert.match(PANEL_HTML, /--shadow-hover-popover:\s*0 0 0 1px rgba\(15,\s*23,\s*42,\s*0\.14\),\s*0 18px 42px/);
@@ -1964,12 +1968,17 @@ test('Hover Popover v2.16.7 component-scoped split contract: cancels whole-card 
   h.flushTimers();
   assert.equal(hoverEl.classList.contains('show'), false);
 
-  // (b) Hovering .metric-ctx opens ONLY metrics popover (6-tile grid, NO subtask tree, beak aligned right toward metrics!)
+  // (b) Hovering .metric-ctx enforces 500ms intent delay before opening metrics popover (6-tile grid, NO subtask tree, beak aligned right toward metrics!)
   const metricsEl = new MockElement('', 'SPAN', 'metric-ctx', { 'data-hover-part': 'metrics' });
   metricsEl.parent = cardEl;
   metricsEl.getBoundingClientRect = () => ({ top: 124, bottom: 142, left: 226, right: 294, width: 68, height: 18 });
+  h.pendingTimers.clear();
   h.api.handleOuterCardHover({ target: metricsEl, clientX: 260, clientY: 132 });
-  assert.equal(hoverEl.classList.contains('show'), false, 'initial hover respects debounce timer before opening');
+  assert.equal(hoverEl.classList.contains('show'), false, 'initial hover MUST wait 500ms before opening');
+  assert.ok(
+    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
+    'initial hover MUST schedule a 500ms open timer'
+  );
   h.flushTimers();
   assert.equal(hoverEl.classList.contains('show'), true);
   assert.equal(hoverEl.getAttribute('data-hover-part'), 'metrics');
@@ -1985,12 +1994,18 @@ test('Hover Popover v2.16.7 component-scoped split contract: cancels whole-card 
   assert.match(hoverEl.innerHTML, />90%<\/span>/);
   assert.doesNotMatch(hoverEl.innerHTML, /hover-tree|detail-head|<filter|<mask/);
 
-  // (c) Seamless instant switch from metrics -> subtasks on same card (NO debounce wait; beak moves to center; NO 6-tile grid!)
+  // (c) Moving from metrics -> subtasks on same card (or across cards) MUST NOT 0ms-flash; enforces 500ms delay before switching!
   const subbarEl = new MockElement('', 'BUTTON', 'card-subbar', { 'data-hover-part': 'subtasks' });
   subbarEl.parent = cardEl;
   subbarEl.getBoundingClientRect = () => ({ top: 146, bottom: 162, left: 24, right: 296, width: 272, height: 16 });
+  h.pendingTimers.clear();
   h.api.handleOuterCardHover({ target: subbarEl, clientX: 160, clientY: 154 });
-  // Must switch IMMEDIATELY without waiting for flushTimers!
+  assert.equal(hoverEl.getAttribute('data-hover-part'), 'metrics', 'MUST NOT switch at 0ms before 500ms timer fires');
+  assert.ok(
+    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
+    'switching to another component MUST schedule a 500ms timer'
+  );
+  h.flushTimers();
   assert.equal(hoverEl.classList.contains('show'), true);
   assert.equal(hoverEl.getAttribute('data-hover-part'), 'subtasks');
   assert.equal(hoverEl.style['--beak-left'], '148px'); // (24 + 136) - 12 = 148
@@ -2000,6 +2015,31 @@ test('Hover Popover v2.16.7 component-scoped split contract: cancels whole-card 
   assert.match(hoverEl.innerHTML, /分体悬浮窗样式精修/);
   assert.match(hoverEl.innerHTML, /data-action="focus"/);
   assert.doesNotMatch(hoverEl.innerHTML, /detail-stats|会话累计|缓存命中/);
+
+  // (c2) Cross-card hover switch & leave debounce delays (500ms open, 220ms list leave, 180ms hoverCard leave)
+  const crossWaitChip = new MockElement('', 'SPAN', 'status-chip', { 'data-hover-part': 'status' });
+  crossWaitChip.parent = nextSibling;
+  crossWaitChip.getBoundingClientRect = () => ({ top: 178, bottom: 198, left: 230, right: 296, width: 66, height: 20 });
+  h.pendingTimers.clear();
+  h.api.handleOuterCardHover({ target: crossWaitChip, clientX: 250, clientY: 188 });
+  assert.equal(hoverEl.getAttribute('data-hover-part'), 'subtasks', 'cross-card hover MUST NOT 0ms-flash');
+  assert.ok(
+    Array.from(h.pendingTimers.values()).some((t) => t.ms === 500),
+    'cross-card hover MUST schedule 500ms timer'
+  );
+  h.pendingTimers.clear();
+  listShellEl.dispatchEvent('mouseleave', {});
+  assert.ok(
+    Array.from(h.pendingTimers.values()).some((t) => t.ms === 220),
+    'listShell mouseleave MUST use 220ms hide debounce'
+  );
+  h.pendingTimers.clear();
+  hoverEl.dispatchEvent('mouseleave', {});
+  assert.ok(
+    Array.from(h.pendingTimers.values()).some((t) => t.ms === 180),
+    'hoverCard mouseleave MUST use 180ms hide debounce'
+  );
+  h.pendingTimers.clear();
 
   // (d) Status pill popovers: specialized statuses open dedicated cards; regular status returns empty & does NOT open
   const statusChipRegular = new MockElement('', 'SPAN', 'status-chip', { 'data-hover-part': 'status' });

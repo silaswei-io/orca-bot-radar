@@ -2625,7 +2625,7 @@
         </div>
         <div class="update-row">
           <span class="ver-pill">
-            <span id="setCurrentVer">v2.16.7</span>
+            <span id="setCurrentVer">v2.16.8</span>
             <span id="setSourceTag" class="src-tag">检测中</span>
           </span>
         </div>
@@ -4533,7 +4533,7 @@
       if (!state.settingsFormDirty) syncSettingsFormFromSnapshot(snap);
 
       const u = state.updateInfo;
-      const curVer = u?.currentVersion || snap?.version || '2.16.7';
+      const curVer = u?.currentVersion || snap?.version || '2.16.8';
       $('setCurrentVer').textContent = `v${curVer}`;
 
       const srcMap = { 'local-path': '本地仓库', git: 'Git 仓库', catalog: '插件目录', dev: '开发模式', unknown: '未知来源' };
@@ -5268,6 +5268,11 @@
     $('settingsShell').addEventListener('change', () => { state.settingsFormDirty = true; });
 
     /* Component-Scoped Split Hover Controller (Narrow Popovers / Wide Left Pane) */
+    const HOVER_OPEN_DELAY_MS = 500;
+    const HOVER_HIDE_LIST_LEAVE_MS = 220;
+    const HOVER_HIDE_CARD_LEAVE_MS = 180;
+    const HOVER_HIDE_DEFAULT_MS = 240;
+
     function clearHoverTimers() {
       if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
@@ -5304,7 +5309,7 @@
       return Boolean(card && card.getAttribute('data-hover-entry') === key);
     }
 
-    function scheduleHideHoverCard(delayMs = 140, force = false) {
+    function scheduleHideHoverCard(delayMs = HOVER_HIDE_DEFAULT_MS, force = false) {
       if (hoverShowTimer) { clearTimeout(hoverShowTimer); hoverShowTimer = null; }
       hoverPendingKey = null;
       hoverPendingPart = null;
@@ -6135,32 +6140,27 @@
             state.wideActiveKey = eKey;
             renderSideInspector(true);
           }
-        }, 500);
+        }, HOVER_OPEN_DELAY_MS);
         return;
       }
 
-      // Narrow mode: strictly component-scoped hover triggers (NO whole-card giant hover!)
+      // Narrow mode: strictly component-scoped hover triggers with 500ms intent delay (NO whole-card hover, NO 0ms twitchy switching!)
       const partEl = elTarget.closest('[data-hover-part]');
       const cardEl = partEl ? partEl.closest('[data-hover-entry]') : null;
       if (!partEl || !cardEl) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(140);
+        if (!hoverPointerInsideCard) scheduleHideHoverCard(HOVER_HIDE_CARD_LEAVE_MS);
         return;
       }
       const eKey = cardEl.getAttribute('data-hover-entry');
       const part = partEl.getAttribute('data-hover-part');
       const entry = eKey ? hoverEntryMap.get(eKey) : null;
       if (!eKey || !part || !entry || !canTriggerHoverPart(entry, part, cardEl, partEl)) {
-        if (!hoverPointerInsideCard) scheduleHideHoverCard(140);
+        if (!hoverPointerInsideCard) scheduleHideHoverCard(HOVER_HIDE_CARD_LEAVE_MS);
         return;
       }
       if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = null; }
       if (eKey === hoverActiveKey && part === hoverActivePart && hoverCardEl.classList.contains('show')) {
         hoverAnchorEl = partEl;
-        return;
-      }
-      // Seamless instant switch when moving directly from Component A to Component B while popover is open
-      if (hoverCardEl.classList.contains('show')) {
-        showHoverForPart(eKey, part, partEl);
         return;
       }
       if (eKey === hoverPendingKey && part === hoverPendingPart && hoverShowTimer) {
@@ -6184,7 +6184,7 @@
         if (liveAnchor && liveEntry && canTriggerHoverPart(liveEntry, part, liveCard, liveAnchor)) {
           showHoverForPart(eKey, part, liveAnchor);
         }
-      }, 150);
+      }, HOVER_OPEN_DELAY_MS);
     }
 
     $('listShell').addEventListener('mouseenter', () => {
@@ -6200,7 +6200,7 @@
       pointerOverList = false;
       lastPointerX = -1;
       lastPointerY = -1;
-      scheduleHideHoverCard(140, true);
+      scheduleHideHoverCard(HOVER_HIDE_LIST_LEAVE_MS, true);
       scheduleHoverUnfreeze();
     });
     $('listShell').addEventListener('scroll', () => { if (!hoverPointerInsideCard) hideHoverCard(); }, { passive: true });
@@ -6211,7 +6211,7 @@
     });
     hoverCardEl.addEventListener('mouseleave', () => {
       hoverPointerInsideCard = false;
-      scheduleHideHoverCard(140);
+      scheduleHideHoverCard(HOVER_HIDE_CARD_LEAVE_MS);
       scheduleHoverUnfreeze();
     });
     document.addEventListener('mousedown', (ev) => {
